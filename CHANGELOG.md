@@ -7,6 +7,12 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.1.1](https://github.com/r-gawronski/tagwarden/compare/v0.1.1-rc.6...v0.1.1) (2026-11-30)
+
+### Highlights
+
+Same code as 0.1.1-rc.6, promoted after it ran without problems. Since 0.1.0: SBOM generation for mirrored images (`spec.sbom` on a ClusterMirrorTarget attaches a Trivy-generated CycloneDX or SPDX SBOM per platform as an OCI 1.1 referrer), opt-in prune of tags a mirror no longer selects (`spec.tags.prune`), Harbor tag deletion through the Harbor API, per-target `maxListedTags`, per-mirror `onTagMutation` limited by the target, a `VulnerabilityExceptionApplied` Event, clearer sync status, and Go 1.26.11 with fixed dependency vulnerabilities. See the release candidates below for the full list of changes.
+
 ## [0.1.1-rc.6](https://github.com/r-gawronski/tagwarden/compare/v0.1.1-rc.5...v0.1.1-rc.6) (2026-11-20)
 
 Highlights: SBOM generation for mirrored images. Set `spec.sbom` on a ClusterMirrorTarget and every image mirror of it attaches a Trivy-generated CycloneDX or SPDX SBOM to each platform as an OCI 1.1 referrer. Upstream referrers that carry `dev.tagwarden.*` annotations are no longer copied.
