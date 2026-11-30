@@ -54,7 +54,12 @@ git switch -c chore/changelog-0.1.0 origin/main
 make changelog VERSION=0.1.0    # needs Docker and tags fetched
 ```
 
-The target turns the commits since the last tag into a
+For a pre-release (`0.2.0-rc.1`) the target takes the commits since the
+last tag. For a final release (`0.2.0`) it takes every commit since the last
+final tag and ignores the release candidate tags in between, so the final
+section lists all changes of its release candidates. Someone upgrading from
+one final release to the next reads one section. The candidate sections stay
+below it. The target turns those commits into a
 `## [0.1.0](<compare link>) (<date>)` section below `## [Unreleased]`. It
 opens with Breaking changes: the `BREAKING CHANGE:` footer of each breaking
 commit, or its subject when there is no footer. Then one section per

@@ -58,10 +58,15 @@ notice: ## Regenerate NOTICE from the NOTICE files of compiled-in Go modules.
 GIT_CLIFF_IMAGE ?= orhunp/git-cliff:2.10.0
 
 .PHONY: changelog
-changelog: ## Move the commits since the last tag into CHANGELOG.md as a VERSION section.
+# A pre-release lists the commits since the last tag. A final release lists every
+# commit since the last final tag, so its section repeats its release candidates.
+CHANGELOG_RANGE = $(if $(findstring -,$(VERSION)),--unreleased,$$(git describe --tags --abbrev=0 --exclude '*-*')..HEAD --ignore-tags 'v.*-.*')
+
+.PHONY: changelog
+changelog: ## Write the VERSION section of CHANGELOG.md from the commits since the last tag (last final tag for a final VERSION).
 	@test -n "$(VERSION)" || { echo "usage: make changelog VERSION=x.y.z" >&2; exit 1; }
 	@set -e; n=$$(mktemp); o=$$(mktemp); trap 'rm -f "$$n" "$$o"' EXIT; \
-	docker run --rm -v "$$PWD":/app -w /app $(GIT_CLIFF_IMAGE) --unreleased --tag v$(VERSION) --strip header > "$$n"; \
+	docker run --rm -v "$$PWD":/app -w /app $(GIT_CLIFF_IMAGE) $(CHANGELOG_RANGE) --tag v$(VERSION) --strip header > "$$n"; \
 	awk 'FNR==NR { new = new $$0 "\n"; next } { print } /^## \[Unreleased\]/ { sub(/\n+$$/, "\n", new); printf "\n%s", new }' "$$n" CHANGELOG.md > "$$o"; \
 	cat "$$o" > CHANGELOG.md
 
