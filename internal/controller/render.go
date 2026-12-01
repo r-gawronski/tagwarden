@@ -32,7 +32,6 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation"
-	"k8s.io/utils/ptr"
 
 	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
@@ -367,14 +366,14 @@ func renderCronJob(cj *batchv1.CronJob, t *mirrorv1alpha1.ClusterMirrorTarget, m
 	}
 	secretVolume := func(name, secret string, items ...corev1.KeyToPath) corev1.Volume {
 		return corev1.Volume{Name: name, VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{
-			SecretName: secret, Items: items, DefaultMode: ptr.To[int32](0o440),
+			SecretName: secret, Items: items, DefaultMode: new(int32(0o440)),
 		}}}
 	}
 	volumes := []corev1.Volume{
 		{Name: "spec", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{
 			LocalObjectReference: corev1.LocalObjectReference{Name: cj.Name},
 			Items:                []corev1.KeyToPath{{Key: specKey, Path: filepath.Base(syncspec.SpecFile)}},
-			DefaultMode:          ptr.To[int32](0o440),
+			DefaultMode:          new(int32(0o440)),
 		}}},
 	}
 	mounts := []corev1.VolumeMount{readOnly("spec", filepath.Dir(syncspec.SpecFile))}
@@ -432,10 +431,10 @@ func renderCronJob(cj *batchv1.CronJob, t *mirrorv1alpha1.ClusterMirrorTarget, m
 		volumes = append(volumes, corev1.Volume{Name: tok.volume, VolumeSource: corev1.VolumeSource{Projected: &corev1.ProjectedVolumeSource{
 			Sources: []corev1.VolumeProjection{{ServiceAccountToken: &corev1.ServiceAccountTokenProjection{
 				Audience:          tok.audience,
-				ExpirationSeconds: ptr.To[int64](3600),
+				ExpirationSeconds: new(int64(3600)),
 				Path:              filepath.Base(tok.file),
 			}}},
-			DefaultMode: ptr.To[int32](0o440),
+			DefaultMode: new(int32(0o440)),
 		}}})
 		mounts = append(mounts, readOnly(tok.volume, filepath.Dir(tok.file)))
 	}
@@ -475,15 +474,15 @@ func renderCronJob(cj *batchv1.CronJob, t *mirrorv1alpha1.ClusterMirrorTarget, m
 		Schedule:                   m.Spec.Schedule,
 		Suspend:                    new(m.Spec.Suspend),
 		ConcurrencyPolicy:          batchv1.ForbidConcurrent,
-		StartingDeadlineSeconds:    ptr.To[int64](300),
-		SuccessfulJobsHistoryLimit: ptr.To[int32](3),
-		FailedJobsHistoryLimit:     ptr.To[int32](3),
+		StartingDeadlineSeconds:    new(int64(300)),
+		SuccessfulJobsHistoryLimit: new(int32(3)),
+		FailedJobsHistoryLimit:     new(int32(3)),
 		JobTemplate: batchv1.JobTemplateSpec{
 			ObjectMeta: metav1.ObjectMeta{Labels: labels, Annotations: annotations},
 			Spec: batchv1.JobSpec{
-				BackoffLimit:            ptr.To[int32](jobBackoffLimit),
-				ActiveDeadlineSeconds:   ptr.To[int64](jobDeadlineSeconds),
-				TTLSecondsAfterFinished: ptr.To[int32](86400),
+				BackoffLimit:            new(int32(jobBackoffLimit)),
+				ActiveDeadlineSeconds:   new(int64(jobDeadlineSeconds)),
+				TTLSecondsAfterFinished: new(int32(86400)),
 				// A config error fails again until the config changes.
 				PodFailurePolicy: &batchv1.PodFailurePolicy{Rules: []batchv1.PodFailurePolicyRule{{
 					Action: batchv1.PodFailurePolicyActionFailJob,
@@ -502,9 +501,9 @@ func renderCronJob(cj *batchv1.CronJob, t *mirrorv1alpha1.ClusterMirrorTarget, m
 						RestartPolicy:                corev1.RestartPolicyNever,
 						SecurityContext: &corev1.PodSecurityContext{
 							RunAsNonRoot:   new(true),
-							RunAsUser:      ptr.To[int64](65532),
-							RunAsGroup:     ptr.To[int64](65532),
-							FSGroup:        ptr.To[int64](65532),
+							RunAsUser:      new(int64(65532)),
+							RunAsGroup:     new(int64(65532)),
+							FSGroup:        new(int64(65532)),
 							SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
 						},
 						InitContainers: initContainers,
@@ -584,7 +583,7 @@ func scannerSidecar(sc *sidecar, volumes []corev1.Volume, mounts []corev1.Volume
 		volumes = append(volumes, corev1.Volume{Name: "scanner-ca", VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{
 			SecretName:  s.CABundleSecretRef.Name,
 			Items:       []corev1.KeyToPath{{Key: s.CABundleSecretRef.Key, Path: filepath.Base(syncspec.ScannerCAFile)}},
-			DefaultMode: ptr.To[int32](0o440),
+			DefaultMode: new(int32(0o440)),
 		}}})
 		ca := corev1.VolumeMount{Name: "scanner-ca", MountPath: filepath.Dir(syncspec.ScannerCAFile), ReadOnly: true}
 		mounts = append(mounts, ca)
@@ -619,7 +618,7 @@ func scannerSidecar(sc *sidecar, volumes []corev1.Volume, mounts []corev1.Volume
 		Image:                    image,
 		Command:                  []string{"/bin/sh", "-c", syncspec.SidecarScript},
 		Env:                      env,
-		RestartPolicy:            ptr.To(corev1.ContainerRestartPolicyAlways),
+		RestartPolicy:            new(corev1.ContainerRestartPolicyAlways),
 		Resources:                resources,
 		TerminationMessagePolicy: corev1.TerminationMessageReadFile,
 		VolumeMounts:             scannerMounts,

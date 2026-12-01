@@ -30,7 +30,6 @@ import (
 	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
@@ -132,7 +131,7 @@ func TestGatedRender(t *testing.T) {
 		t.Fatalf("init containers = %d", len(pod.Spec.InitContainers))
 	}
 	sc, sync := pod.Spec.InitContainers[0], pod.Spec.Containers[0]
-	if sc.Name != scannerContainer || sc.Image != trivyImage || ptr.Deref(sc.RestartPolicy, "") != corev1.ContainerRestartPolicyAlways {
+	if sc.Name != scannerContainer || sc.Image != trivyImage || sc.RestartPolicy == nil || *sc.RestartPolicy != corev1.ContainerRestartPolicyAlways {
 		t.Errorf("sidecar = %s %s %v", sc.Name, sc.Image, sc.RestartPolicy)
 	}
 	if !slices.Equal(sc.Command, sidecarCommand) || sc.Args != nil {
@@ -147,7 +146,7 @@ func TestGatedRender(t *testing.T) {
 
 	checkSidecarEnv(t, sc, sync, spec.Gate.Scanner.URL)
 	checkGatedVolumes(t, pod.Spec, sc, sync)
-	if ptr.Deref(pod.Spec.AutomountServiceAccountToken, true) {
+	if pod.Spec.AutomountServiceAccountToken == nil || *pod.Spec.AutomountServiceAccountToken {
 		t.Error("the gated pod mounts a ServiceAccount token")
 	}
 }
@@ -437,7 +436,7 @@ func TestSyncSpecMaxListedTags(t *testing.T) {
 	if got := syncSpec(tg, m, nil).MaxTags; got != tags.MaxTags {
 		t.Errorf("default MaxTags = %d, want %d", got, tags.MaxTags)
 	}
-	tg.Spec.Limits = &mirrorv1alpha1.TargetLimits{MaxListedTags: ptr.To[int32](50000)}
+	tg.Spec.Limits = &mirrorv1alpha1.TargetLimits{MaxListedTags: new(int32(50000))}
 	if got := syncSpec(tg, m, nil).MaxTags; got != 50000 {
 		t.Errorf("MaxTags = %d, want 50000", got)
 	}

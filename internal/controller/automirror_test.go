@@ -13,7 +13,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/util/retry"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
@@ -39,7 +38,7 @@ var _ = Describe("auto-mirror", func() {
 				t.Spec.AllowedSources = []mirrorv1alpha1.RegistryHost{dockerHubHost, ghcrRegistry}
 				t.Spec.Projects = []mirrorv1alpha1.TargetProject{{Name: sharedProject, NamespaceSelector: &metav1.LabelSelector{}}}
 				t.Spec.AutoMirror = &mirrorv1alpha1.AutoMirror{Enabled: true, Project: sharedProject, Schedule: "0 */6 * * *",
-					MaxMirrorsPerNamespace: ptr.To[int32](2)}
+					MaxMirrorsPerNamespace: new(int32(2))}
 			})
 			createReadyTarget(plainTarget)
 		}
