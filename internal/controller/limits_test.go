@@ -28,7 +28,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
@@ -112,7 +111,7 @@ var _ = Describe("ClusterMirrorTarget limits", func() {
 			m.Spec.Schedule = "0,1 3 * * *"
 		}, ReasonScheduleTooFrequent, "runs 1m0s apart"),
 		Entry("keepLatest above 20", func(m *mirrorv1alpha1.ArtifactMirror) {
-			m.Spec.Tags.KeepLatest = ptr.To[int32](21)
+			m.Spec.Tags.KeepLatest = new(int32(21))
 		}, ReasonLimitExceeded, "tags.keepLatest 21 exceeds maxKeepLatest 20"),
 		Entry("more than 50 explicit tags", func(m *mirrorv1alpha1.ArtifactMirror) {
 			m.Spec.Tags.Tags = nil
@@ -140,11 +139,11 @@ var _ = Describe("ClusterMirrorTarget limits", func() {
 
 	It("applies the tag limits set on the target", func() {
 		t := limited("limits-tags", mirrorv1alpha1.TargetLimits{
-			MaxKeepLatest:   ptr.To[int32](50),
-			MaxExplicitTags: ptr.To[int32](1),
+			MaxKeepLatest:   new(int32(50)),
+			MaxExplicitTags: new(int32(1)),
 		})
 		m := mirrorOf(t, teamA, "tag-limits")
-		m.Spec.Tags.KeepLatest = ptr.To[int32](50)
+		m.Spec.Tags.KeepLatest = new(int32(50))
 		createMirror(m)
 		expectReady(m)
 
@@ -165,7 +164,7 @@ var _ = Describe("ClusterMirrorTarget limits", func() {
 	})
 
 	It("lets the oldest mirrors of a namespace in and the rest wait", func() {
-		t := limited("limits-count", mirrorv1alpha1.TargetLimits{MaxMirrorsPerNamespace: ptr.To[int32](2)})
+		t := limited("limits-count", mirrorv1alpha1.TargetLimits{MaxMirrorsPerNamespace: new(int32(2))})
 		a, b, c := mirrorOf(t, teamA, "count-a"), mirrorOf(t, teamA, "count-b"), mirrorOf(t, teamA, "count-c")
 		for _, m := range []*mirrorv1alpha1.ArtifactMirror{a, b, c} {
 			// Separate paths, so only the namespace count links them.
@@ -195,7 +194,7 @@ var _ = Describe("ClusterMirrorTarget limits", func() {
 	})
 
 	It("does not let a mirror over the count limit claim a path", func() {
-		t := limited("limits-claim", mirrorv1alpha1.TargetLimits{MaxMirrorsPerNamespace: ptr.To[int32](1)})
+		t := limited("limits-claim", mirrorv1alpha1.TargetLimits{MaxMirrorsPerNamespace: new(int32(1))})
 		first := mirrorOf(t, teamA, "claim-1")
 		createMirror(first)
 		expectReady(first)
@@ -275,4 +274,11 @@ func BenchmarkMinGap(b *testing.B) {
 			_, _ = cachedMinGap("*/5 * * * *", now, 5*time.Minute)
 		}
 	})
+}
+
+func resetGapCache() {
+	gapCacheMu.Lock()
+	defer gapCacheMu.Unlock()
+	clear(gapCache)
+	gapCacheDay = ""
 }
