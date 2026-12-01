@@ -22,7 +22,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -364,7 +363,7 @@ func errorsNote(r syncspec.Report) string {
 		return ""
 	}
 	first := strings.ToValidUTF8(r.Errors[0], "?")
-	if c := cut(first, maxErrorLen); c != first {
+	if c := syncspec.Cut(first, maxErrorLen); c != first {
 		first = c + "..."
 	}
 	n := max(len(r.Errors), r.Failed)
@@ -444,22 +443,11 @@ func plural(n int, noun string) string {
 func missingList(sel *syncspec.Selection) string {
 	names := make([]string, 0, len(sel.MissingTags))
 	for _, t := range sel.MissingTags {
-		names = append(names, cut(strings.ToValidUTF8(t, "?"), maxErrorLen))
+		names = append(names, syncspec.Cut(strings.ToValidUTF8(t, "?"), maxErrorLen))
 	}
 	out := strings.Join(names, ", ")
 	if more := sel.Missing - len(names); more > 0 {
 		out += fmt.Sprintf(" and %d more", more)
 	}
 	return out
-}
-
-// cut shortens s to at most n bytes without splitting a UTF-8 sequence.
-func cut(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:n]
 }

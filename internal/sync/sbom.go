@@ -305,7 +305,7 @@ func (s *syncer) generateSBOM(ctx context.Context, d v1.Hash, budget *int64) ([]
 	if b.problem != "" {
 		return nil, syncspec.SBOMGenerationFailed, b.problem
 	}
-	if d.Algorithm != "sha256" || !hexDigest.MatchString(d.Hex) {
+	if d.Algorithm != "sha256" || !syncspec.HexSHA256.MatchString(d.Hex) {
 		return nil, syncspec.SBOMGenerationFailed, "unsupported digest"
 	}
 	limit := sbom.MaxSize

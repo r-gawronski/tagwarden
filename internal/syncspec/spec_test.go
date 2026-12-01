@@ -704,3 +704,23 @@ func TestParseReportSelection(t *testing.T) {
 		}
 	}
 }
+
+func TestCut(t *testing.T) {
+	const short = "abc"
+	for _, tc := range []struct {
+		s    string
+		n    int
+		want string
+	}{
+		{short, 5, short},
+		{short, 3, short},
+		{"abcd", 2, "ab"},
+		{"aé", 2, "a"}, // é is two bytes; never split it
+		{"é", 1, ""},
+		{short, 0, ""},
+	} {
+		if got := Cut(tc.s, tc.n); got != tc.want {
+			t.Errorf("Cut(%q, %d) = %q, want %q", tc.s, tc.n, got, tc.want)
+		}
+	}
+}

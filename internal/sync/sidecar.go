@@ -22,7 +22,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -33,8 +32,6 @@ import (
 	"github.com/r-gawronski/tagwarden/internal/vuln"
 )
 
-var hexDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
-
 const defaultPoll = 200 * time.Millisecond
 
 // scanManifest hands one manifest of the layout to the sidecar and parses
@@ -42,7 +39,7 @@ const defaultPoll = 200 * time.Millisecond
 // root, must be a regular file and has a size cap. It returns the findings,
 // or a scan error reason and a short detail.
 func (g *gateState) scanManifest(ctx context.Context, d v1.Hash) ([]vuln.Finding, string, string) {
-	if d.Algorithm != "sha256" || !hexDigest.MatchString(d.Hex) {
+	if d.Algorithm != "sha256" || !syncspec.HexSHA256.MatchString(d.Hex) {
 		return nil, syncspec.GateScanFailed, "unsupported digest"
 	}
 	ready := syncspec.ScanReqDir + "/" + d.Hex + ".ready"

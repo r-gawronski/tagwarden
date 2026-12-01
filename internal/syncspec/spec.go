@@ -30,6 +30,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
@@ -776,7 +777,7 @@ func validatePruneFields(r Report) error {
 			return errors.New("report: invalid judged entry")
 		}
 	}
-	if r.JudgedFingerprint != "" && !fingerprintPattern.MatchString(r.JudgedFingerprint) {
+	if r.JudgedFingerprint != "" && !HexSHA256.MatchString(r.JudgedFingerprint) {
 		return errors.New("report: invalid judged fingerprint")
 	}
 	return nil
@@ -877,4 +878,15 @@ func (s *Spec) validateFlavor() error {
 		return fmt.Errorf("unknown targetFlavor %q", s.TargetFlavor)
 	}
 	return nil
+}
+
+// Cut shortens s to at most n bytes without splitting a UTF-8 sequence.
+func Cut(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }

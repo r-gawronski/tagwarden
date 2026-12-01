@@ -41,7 +41,6 @@ import (
 	"strings"
 	stdsync "sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
@@ -681,7 +680,7 @@ func keepFirst(errs []string) (head []string, cutAny bool) {
 	for n := keptErrorLen; ; n /= 2 {
 		head, cutAny = head[:0], false
 		for _, e := range errs[:min(keptErrors, len(errs))] {
-			c := cut(e, n)
+			c := syncspec.Cut(e, n)
 			cutAny = cutAny || c != e
 			head = append(head, c)
 		}
@@ -689,17 +688,6 @@ func keepFirst(errs []string) (head []string, cutAny bool) {
 			return head, cutAny
 		}
 	}
-}
-
-// cut shortens s to at most n bytes without splitting a rune.
-func cut(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:n]
 }
 
 // largest returns the largest k in [0, n] for which ok(k) holds, assuming

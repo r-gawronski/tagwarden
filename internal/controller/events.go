@@ -21,6 +21,8 @@ import (
 
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/tools/events"
+
+	"github.com/r-gawronski/tagwarden/internal/syncspec"
 )
 
 // noteLimit is the events.k8s.io/v1 limit for an Event note. The API server
@@ -35,7 +37,7 @@ func CapNotes(r events.EventRecorder) events.EventRecorder { return cappedRecord
 
 func (r cappedRecorder) Eventf(regarding, related runtime.Object, eventtype, reason, action, note string, args ...any) {
 	if note = fmt.Sprintf(note, args...); len(note) > noteLimit {
-		note = cut(note, noteLimit-3) + "..."
+		note = syncspec.Cut(note, noteLimit-3) + "..."
 	}
 	r.EventRecorder.Eventf(regarding, related, eventtype, reason, action, "%s", note)
 }
