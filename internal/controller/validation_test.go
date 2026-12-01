@@ -27,7 +27,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
@@ -123,7 +122,7 @@ func validMirror(name string) *mirrorv1alpha1.ArtifactMirror {
 				Include:         []string{`^\d+\.\d+$`},
 				Exclude:         []string{"-rc"},
 				SemverRange:     ">=3.9",
-				KeepLatest:      ptr.To[int32](3),
+				KeepLatest:      new(int32(3)),
 				AllowPrerelease: true,
 				Tags:            []string{"3.10"},
 			},
@@ -176,10 +175,10 @@ var _ = Describe("API validation", func() {
 			size := resource.MustParse("10Gi")
 			o.Spec.Limits = &mirrorv1alpha1.TargetLimits{
 				MinSyncInterval:        &metav1.Duration{Duration: 5 * time.Minute},
-				MaxMirrorsPerNamespace: ptr.To[int32](1),
-				MaxKeepLatest:          ptr.To[int32](100),
-				MaxExplicitTags:        ptr.To[int32](100),
-				MaxListedTags:          ptr.To[int32](100000),
+				MaxMirrorsPerNamespace: new(int32(1)),
+				MaxKeepLatest:          new(int32(100)),
+				MaxExplicitTags:        new(int32(100)),
+				MaxListedTags:          new(int32(100000)),
 				MaxArtifactSize:        &size,
 			}
 		}),
@@ -327,19 +326,19 @@ var _ = Describe("API validation", func() {
 			o.Spec.Limits = &mirrorv1alpha1.TargetLimits{MinSyncInterval: &metav1.Duration{Duration: time.Minute}}
 		}),
 		Entry("maxMirrorsPerNamespace 0", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
-			o.Spec.Limits = &mirrorv1alpha1.TargetLimits{MaxMirrorsPerNamespace: ptr.To[int32](0)}
+			o.Spec.Limits = &mirrorv1alpha1.TargetLimits{MaxMirrorsPerNamespace: new(int32(0))}
 		}),
 		Entry("maxKeepLatest 101", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
-			o.Spec.Limits = &mirrorv1alpha1.TargetLimits{MaxKeepLatest: ptr.To[int32](101)}
+			o.Spec.Limits = &mirrorv1alpha1.TargetLimits{MaxKeepLatest: new(int32(101))}
 		}),
 		Entry("maxExplicitTags 0", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
-			o.Spec.Limits = &mirrorv1alpha1.TargetLimits{MaxExplicitTags: ptr.To[int32](0)}
+			o.Spec.Limits = &mirrorv1alpha1.TargetLimits{MaxExplicitTags: new(int32(0))}
 		}),
 		Entry("maxListedTags 0", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
-			o.Spec.Limits = &mirrorv1alpha1.TargetLimits{MaxListedTags: ptr.To[int32](0)}
+			o.Spec.Limits = &mirrorv1alpha1.TargetLimits{MaxListedTags: new(int32(0))}
 		}),
 		Entry("maxListedTags 100001", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
-			o.Spec.Limits = &mirrorv1alpha1.TargetLimits{MaxListedTags: ptr.To[int32](100001)}
+			o.Spec.Limits = &mirrorv1alpha1.TargetLimits{MaxListedTags: new(int32(100001))}
 		}),
 		Entry("maxArtifactSize 0", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
 			size := resource.MustParse("0")
@@ -538,10 +537,10 @@ var _ = Describe("API validation", func() {
 			Expect(apierrors.IsInvalid(err)).To(BeTrue(), "expected Invalid, got %v", err)
 		},
 		Entry("keepLatest 0", func(o *mirrorv1alpha1.ArtifactMirror) {
-			o.Spec.Tags.KeepLatest = ptr.To[int32](0)
+			o.Spec.Tags.KeepLatest = new(int32(0))
 		}),
 		Entry("keepLatest 101", func(o *mirrorv1alpha1.ArtifactMirror) {
-			o.Spec.Tags.KeepLatest = ptr.To[int32](101)
+			o.Spec.Tags.KeepLatest = new(int32(101))
 		}),
 		Entry("invalid schedule", func(o *mirrorv1alpha1.ArtifactMirror) { o.Spec.Schedule = "every day" }),
 		Entry("@every schedule", func(o *mirrorv1alpha1.ArtifactMirror) { o.Spec.Schedule = "@every 1h" }),

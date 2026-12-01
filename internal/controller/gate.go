@@ -465,7 +465,7 @@ func setGateConditions(m *mirrorv1alpha1.ArtifactMirror, findings []mirrorv1alph
 	msg := func(prefix string, items []string) string {
 		s := prefix + strings.Join(items, "; ")
 		if n := maxGateMessage - len(suffix); len(s) > n {
-			s = cut(s, n-3) + "..."
+			s = syncspec.Cut(s, n-3) + "..."
 		}
 		return s + suffix
 	}

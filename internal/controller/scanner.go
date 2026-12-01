@@ -111,7 +111,7 @@ func capMessage(s string) string {
 	if len(s) <= maxMessage {
 		return s
 	}
-	return cut(s, maxMessage-3) + "..."
+	return syncspec.Cut(s, maxMessage-3) + "..."
 }
 
 // ScannerConfig is the Trivy server and client of the vulnerability gate.

@@ -32,6 +32,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	"github.com/r-gawronski/tagwarden/internal/syncspec"
 )
 
 const (
@@ -60,7 +61,7 @@ func manualJobName(m *mirrorv1alpha1.ArtifactMirror, value string) string {
 // pendingRequest returns the sync-now value of m that still needs
 // handling, cut to maxRequestValue bytes, or "".
 func pendingRequest(m *mirrorv1alpha1.ArtifactMirror) string {
-	v := cut(m.Annotations[mirrorv1alpha1.SyncNowAnnotation], maxRequestValue)
+	v := syncspec.Cut(m.Annotations[mirrorv1alpha1.SyncNowAnnotation], maxRequestValue)
 	if r := m.Status.LastSyncRequest; r != nil && r.Value == v && r.Result != mirrorv1alpha1.SyncRequestDeferred {
 		return ""
 	}

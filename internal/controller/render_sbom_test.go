@@ -31,7 +31,6 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/utils/ptr"
 
 	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
@@ -136,7 +135,7 @@ func TestSBOMRender(t *testing.T) {
 		t.Fatalf("init containers = %d", len(pod.Spec.InitContainers))
 	}
 	sc, sync := pod.Spec.InitContainers[0], pod.Spec.Containers[0]
-	if sc.Name != sbomContainer || sc.Image != trivyImage || ptr.Deref(sc.RestartPolicy, "") != corev1.ContainerRestartPolicyAlways {
+	if sc.Name != sbomContainer || sc.Image != trivyImage || sc.RestartPolicy == nil || *sc.RestartPolicy != corev1.ContainerRestartPolicyAlways {
 		t.Errorf("sidecar = %s %s %v", sc.Name, sc.Image, sc.RestartPolicy)
 	}
 	if !slices.Equal(sc.Command, sidecarCommand) || sc.Args != nil {
@@ -160,7 +159,7 @@ func TestSBOMRender(t *testing.T) {
 		t.Errorf("sidecar env = %+v", sc.Env)
 	}
 	checkGatedVolumes(t, pod.Spec, sc, sync)
-	if ptr.Deref(pod.Spec.AutomountServiceAccountToken, true) {
+	if pod.Spec.AutomountServiceAccountToken == nil || *pod.Spec.AutomountServiceAccountToken {
 		t.Error("the SBOM pod mounts a ServiceAccount token")
 	}
 }

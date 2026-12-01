@@ -340,10 +340,12 @@ func (g *Gate) Fingerprint(now time.Time) string {
 	return fmt.Sprintf("%x", sha256.Sum256(b))
 }
 
+// HexSHA256 matches a lowercase hex SHA-256: a digest hex or a fingerprint.
+var HexSHA256 = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
 var (
-	versionPattern     = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
-	fingerprintPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	vulnIDPattern      = regexp.MustCompile(`^[A-Z]+-[0-9A-Za-z-]{1,64}$`)
+	versionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
+	vulnIDPattern  = regexp.MustCompile(`^[A-Z]+-[0-9A-Za-z-]{1,64}$`)
 )
 
 // VulnID reports whether id fits the ID pattern of status and reports.
@@ -374,7 +376,7 @@ func (g *Gate) validate(target name.Repository) error {
 			}
 		}
 	}
-	if g.JudgedFingerprint != "" && !fingerprintPattern.MatchString(g.JudgedFingerprint) {
+	if g.JudgedFingerprint != "" && !HexSHA256.MatchString(g.JudgedFingerprint) {
 		return errors.New("judgedFingerprint: must be 64 hex characters")
 	}
 	for _, r := range g.Judged {

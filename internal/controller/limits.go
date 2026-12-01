@@ -113,13 +113,6 @@ func cachedMinGap(schedule string, now time.Time, stop time.Duration) (time.Dura
 	return g, nil
 }
 
-func resetGapCache() {
-	gapCacheMu.Lock()
-	defer gapCacheMu.Unlock()
-	clear(gapCache)
-	gapCacheDay = ""
-}
-
 // minSyncInterval is limits.minSyncInterval of t or its default.
 func minSyncInterval(t *mirrorv1alpha1.ClusterMirrorTarget) time.Duration {
 	if l := t.Spec.Limits; l != nil && l.MinSyncInterval != nil {
@@ -139,10 +132,7 @@ func limitOr(v *int32, def int32) int32 {
 // target allow (threat model T10). The oldest maxMirrorsPerNamespace
 // mirrors of a namespace that use the target are allowed.
 func (r *ArtifactMirrorReconciler) checkLimits(ctx context.Context, t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror) (string, string, error) {
-	l := t.Spec.Limits
-	if l == nil {
-		l = &mirrorv1alpha1.TargetLimits{}
-	}
+	l := limitsOf(t)
 	interval := minSyncInterval(t)
 	gap, err := cachedMinGap(m.Spec.Schedule, time.Now().UTC(), interval)
 	if err != nil {

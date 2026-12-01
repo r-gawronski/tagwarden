@@ -43,9 +43,6 @@ func argoTracking(mode, instanceLabel string, m *mirrorv1alpha1.ArtifactMirror, 
 	if mode != ArgoCDTrackingInherit {
 		return nil, nil, ""
 	}
-	if instanceLabel == "" {
-		instanceLabel = DefaultArgoCDInstanceLabel
-	}
 	options := map[string]string{
 		annotationArgoCompare: "IgnoreExtraneous",
 		annotationArgoSync:    "Prune=false,Delete=false",
@@ -73,9 +70,6 @@ func argoTracking(mode, instanceLabel string, m *mirrorv1alpha1.ArtifactMirror, 
 // desired one in the keys argoTracking manages. A hand edit keeps the
 // checksum annotation, so the checksum alone would let it persist.
 func trackingDrift(live, want map[string]string, liveLabels, wantLabels map[string]string, instanceLabel string) bool {
-	if instanceLabel == "" {
-		instanceLabel = DefaultArgoCDInstanceLabel
-	}
 	for _, k := range []string{annotationArgoTrackingID, annotationArgoCompare, annotationArgoSync} {
 		if live[k] != want[k] {
 			return true

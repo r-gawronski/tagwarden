@@ -160,7 +160,7 @@ func capCondition(s string) string {
 	if len(s) <= maxGateMessage {
 		return s
 	}
-	return cut(s, maxGateMessage-3) + "..."
+	return syncspec.Cut(s, maxGateMessage-3) + "..."
 }
 
 // targetsWithRequiredSBOM maps a changed target to the other targets that
