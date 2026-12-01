@@ -40,12 +40,6 @@ import (
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 )
 
-// credentialProvider gets registry credentials from a cloud identity:
-// Azure, AWS and Google Cloud.
-type credentialProvider interface {
-	Authenticator(ctx context.Context, reg name.Registry) (authn.Authenticator, error)
-}
-
 // cloudAuth authenticates to reg with the provider the spec names. Token
 // calls go through rt, so the proxy, CAs, host checks and the startup
 // window apply to them. Tokens stay in memory and never reach errors.
@@ -56,24 +50,24 @@ func cloudAuth(ctx context.Context, provider string, spec syncspec.Spec, o optio
 		// A redirect would carry the token request to another host.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	var p credentialProvider
+	var a authn.Authenticator
+	var err error
 	switch provider {
 	case syncspec.AuthAzureWorkloadIdentity:
-		p = azureProvider{id: *spec.Azure, tokenFile: o.azureToken, client: client, allowLoopback: o.allowLoopback}
+		a, err = azureProvider{id: *spec.Azure, tokenFile: o.azureToken, client: client, allowLoopback: o.allowLoopback}.Authenticator(ctx, reg)
 	case syncspec.AuthAWSWorkloadIdentity:
-		p = awsProvider{
+		a, err = awsProvider{
 			id: *spec.AWS, tokenFile: o.awsToken, client: client, allowLoopback: o.allowLoopback,
 			session: roleSessionName(spec.Mirror), stsURL: o.awsSTS, ecrURL: o.awsECR,
-		}
+		}.Authenticator(ctx, reg)
 	case syncspec.AuthGCPWorkloadIdentity:
-		p = gcpProvider{
+		a, err = gcpProvider{
 			id: *spec.GCP, tokenFile: o.gcpToken, client: client, allowLoopback: o.allowLoopback,
 			stsURL: o.gcpSTS, iamURL: o.gcpIAM,
-		}
+		}.Authenticator(ctx, reg)
 	default:
 		return nil, fmt.Errorf("%s credentials: unknown provider %q", what, provider)
 	}
-	a, err := p.Authenticator(ctx, reg)
 	if err != nil {
 		return nil, fmt.Errorf("%s credentials: %w", what, err)
 	}
