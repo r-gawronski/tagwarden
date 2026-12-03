@@ -163,7 +163,7 @@ func TestAttestationRoundTrip(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// The statement: subject, predicate type, predicate byte for byte.
+			// The statement: subject, predicate type, predicate (the test documents are compact and need no escaping).
 			var env struct {
 				DSSE struct {
 					Payload     []byte `json:"payload"`

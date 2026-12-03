@@ -156,7 +156,8 @@ type Attestation struct {
 }
 
 // statement is the in-toto Statement v1 of a. The SBOM document is the
-// predicate, byte for byte.
+// predicate: the same JSON value, which json.Marshal compacts and in which
+// it escapes <, > and &.
 func (a Attestation) statement() ([]byte, error) {
 	if !a.Format.Valid() {
 		return nil, fmt.Errorf("unknown format %q", a.Format)
