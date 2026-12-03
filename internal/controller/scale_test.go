@@ -322,6 +322,8 @@ func startScaleManager(t *testing.T, cfg *rest.Config, workers int) *scaleManage
 	t.Helper()
 	sm := &scaleManager{counts: &apiCounts{}}
 	mcfg := rest.CopyConfig(cfg)
+	// Like ctrl.GetConfigOrDie in the manager: no client-side rate limit.
+	mcfg.QPS, mcfg.Burst = -1, 0
 	mcfg.Wrap(sm.counts.wrap)
 	mgr, err := ctrl.NewManager(mcfg, ctrl.Options{
 		Scheme:  scheme.Scheme,
@@ -569,7 +571,12 @@ func TestScale(t *testing.T) {
 	start = time.Now()
 	sm = startScaleManager(t, cfg, workers)
 	waitIdle(t, 5*time.Second)
-	report("restart", time.Since(start), takeSnapshot(t).sub(base), sm.counts)
+	restart := takeSnapshot(t).sub(base)
+	report("restart", time.Since(start), restart, sm.counts)
+	// A manager whose controllers never started writes nothing either.
+	if restart.reconciles < float64(mirrors) {
+		t.Errorf("restart reconciled %.0f times, want at least %d", restart.reconciles, mirrors)
+	}
 	fmt.Printf("SCALE memory    after restart:    live_heap=%.0fMiB peak_rss=%.0fMiB\n", heapMiB(), maxRSSMiB())
 	if w := sm.counts.writes(); w != 0 {
 		t.Errorf("restart without changes wrote %d objects, want 0 (%s)", w, sm.counts)

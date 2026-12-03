@@ -30,16 +30,17 @@ CronJob controller), 50 namespaces, 5 targets on 2 registries, every tenth
 mirror sharing the target path of the one before it. `make test-scale`
 runs 1000 and 2000 mirrors with 1, 4 and 8 workers, one process per run.
 Figures are from one Apple M-series laptop that was also doing other work,
-so expect a spread of about 2x between runs.
+so expect a spread of about 2x between runs. The manager runs without
+client-side rate limit, like the production binary.
 
 | Mirrors | Workers | Cold start to all Ready | CPU time, cold start (upper bound) | Target change, half the mirrors re-queued |
 | --- | --- | --- | --- | --- |
 | 1000 | 1 | 5.6 s | 2.7 s | 0.5 s |
-| 1000 | 4 | 2.9 s | 3.0 s | 0.8 s |
-| 1000 | 8 | 3.0 s | 3.0 s | 0.3 s |
+| 1000 | 4 | 3.0 s | 2.7 s | 0.3 s |
+| 1000 | 8 | 1.9 s | 2.7 s | 0.3 s |
 | 2000 | 1 | 9.0 s | 5.7 s | 1.0 s |
-| 2000 | 4 | 5.1 s | 7.2 s | 0.5 s |
-| 2000 | 8 | 4.1 s | 6.9 s | 0.3 s |
+| 2000 | 4 | 4.4 s | 6.3 s | 0.5 s |
+| 2000 | 8 | 4.1 s | 6.6 s | 0.3 s |
 
 - A single reconcile takes about 2.5 to 5 ms at the median and up to
   25 ms at the 99th percentile. The envtest API server has no network
@@ -54,6 +55,11 @@ so expect a spread of about 2x between runs.
   about 100 for 1000 mirrors and 200 for 2000, the mirrors of that target.
 - The queue duration histogram stops at 10 s, so its 99th percentile in
   the test output is capped there. Use the cold start time instead.
+
+### Memory
+
+In the envtest run the live heap after the cold start was 29 MiB at 1000
+mirrors and 52 MiB at 2000, about 6 MiB plus 24 KiB per mirror.
 
 ### Memory in a cluster
 
@@ -111,13 +117,13 @@ manager:
 ```
 
 - More workers help only while the API server has spare capacity. In the
-  envtest run, eight workers were not faster than four. The manager sets no client-side
+  envtest run, eight workers gained little over four at 2000 mirrors. The manager sets no client-side
   rate limit, so each worker can have one request in flight and the API
   server's priority and fairness settings are the only brake.
 - `manager.maxConcurrentReconciles` applies to the `ArtifactMirror`
   controller only. Mirrors only read each other through the cache (path
   owner, `maxMirrorsPerNamespace`, prune holds), so any number of workers
-  gives the same result. The Auto-mirror controller counts mirrors before
+  converges to the same result. The Auto-mirror controller counts mirrors before
   it creates one and always runs one worker.
 - Mirrors with the same `schedule` start their Jobs at the same minute.
   Spread the schedules when many mirrors share a registry.

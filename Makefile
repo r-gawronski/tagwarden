@@ -93,7 +93,7 @@ SCALE_WORKERS ?= 1 4 8
 test-scale: manifests generate setup-envtest ## Measure reconcile latency, API requests and memory at SCALE_MIRRORS x SCALE_WORKERS (not part of test).
 	@for n in $(SCALE_MIRRORS); do for w in $(SCALE_WORKERS); do \
 		KUBEBUILDER_ASSETS="$(shell "$(ENVTEST)" use $(ENVTEST_K8S_VERSION) --bin-dir "$(LOCALBIN)" -p path)" \
-		SCALE_MIRRORS=$$n SCALE_WORKERS=$$w go test -v -tags=scale -run '^TestScale$$' -count=1 -timeout 60m ./internal/controller/ | grep '^SCALE\|^---\|^FAIL\|^ok' || exit 1; \
+		SCALE_MIRRORS=$$n SCALE_WORKERS=$$w go test -v -tags=scale -run '^TestScale$$' -count=1 -timeout 60m ./internal/controller/ > bin/scale-$$n-$$w.log 2>&1; rc=$$?; grep '^SCALE\|^---\|^FAIL\|^ok' bin/scale-$$n-$$w.log; [ $$rc -eq 0 ] || { echo "failed, full output: bin/scale-$$n-$$w.log"; exit 1; }; \
 	done; done
 
 # TODO(user): To use a different vendor for e2e tests, modify the setup under 'tests/e2e'.
