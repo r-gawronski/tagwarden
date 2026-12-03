@@ -117,7 +117,7 @@ func renderUngated(t *testing.T, tg *mirrorv1alpha1.ClusterMirrorTarget, m *mirr
 	renderConfigMap(cm, m, spec)
 	cj := &batchv1.CronJob{}
 	cj.Name = objectName(m)
-	renderCronJob(cj, tg, m, syncImage, spec, nil, nil, nil)
+	renderCronJob(cj, tg, m, syncImage, spec, nil, nil, nil, JobRetention{})
 	return cj, cm
 }
 

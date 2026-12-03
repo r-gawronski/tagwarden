@@ -337,7 +337,7 @@ func sidecarResources(s *mirrorv1alpha1.ScannerSpec) corev1.ResourceRequirements
 // Secret references go into the pod; tenant fields reach the Job only
 // through the spec file. sc adds the scanner sidecar of a gated Job; nil
 // renders the Job without it.
-func renderCronJob(cj *batchv1.CronJob, t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror, image string, spec []byte, sc *sidecar, trackLabels, trackAnnotations map[string]string) {
+func renderCronJob(cj *batchv1.CronJob, t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror, image string, spec []byte, sc *sidecar, trackLabels, trackAnnotations map[string]string, ret JobRetention) {
 	labels, annotations := mirrorMeta(m)
 	labels[LabelTarget] = targetLabel(t.Name)
 	if sc != nil && sc.gate != nil {
@@ -475,14 +475,14 @@ func renderCronJob(cj *batchv1.CronJob, t *mirrorv1alpha1.ClusterMirrorTarget, m
 		Suspend:                    new(m.Spec.Suspend),
 		ConcurrencyPolicy:          batchv1.ForbidConcurrent,
 		StartingDeadlineSeconds:    new(int64(300)),
-		SuccessfulJobsHistoryLimit: new(int32(3)),
-		FailedJobsHistoryLimit:     new(int32(3)),
+		SuccessfulJobsHistoryLimit: new(ret.successful()),
+		FailedJobsHistoryLimit:     new(ret.failed()),
 		JobTemplate: batchv1.JobTemplateSpec{
 			ObjectMeta: metav1.ObjectMeta{Labels: labels, Annotations: annotations},
 			Spec: batchv1.JobSpec{
 				BackoffLimit:            new(int32(jobBackoffLimit)),
 				ActiveDeadlineSeconds:   new(int64(jobDeadlineSeconds)),
-				TTLSecondsAfterFinished: new(int32(86400)),
+				TTLSecondsAfterFinished: new(ret.ttl()),
 				// A config error fails again until the config changes.
 				PodFailurePolicy: &batchv1.PodFailurePolicy{Rules: []batchv1.PodFailurePolicyRule{{
 					Action: batchv1.PodFailurePolicyActionFailJob,
@@ -657,3 +657,29 @@ func securityDrift(live, want *corev1.PodTemplateSpec) bool {
 	}
 	return !equality.Semantic.DeepEqual(fields(live), fields(want))
 }
+
+// Defaults of JobRetention.
+const (
+	DefaultJobTTLSeconds   int32 = 86400
+	DefaultJobHistoryLimit int32 = 3
+)
+
+// JobRetention sets how long finished sync Jobs stay. A zero field means
+// the default. The manager flags reject values below 1, because a Job that
+// is deleted before the controller applied its result loses that result.
+type JobRetention struct {
+	TTLSeconds, SuccessfulHistory, FailedHistory int32
+}
+
+func orDefault(v, d int32) int32 {
+	if v == 0 {
+		return d
+	}
+	return v
+}
+
+func (r JobRetention) ttl() int32 { return orDefault(r.TTLSeconds, DefaultJobTTLSeconds) }
+func (r JobRetention) successful() int32 {
+	return orDefault(r.SuccessfulHistory, DefaultJobHistoryLimit)
+}
+func (r JobRetention) failed() int32 { return orDefault(r.FailedHistory, DefaultJobHistoryLimit) }

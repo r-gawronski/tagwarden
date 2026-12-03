@@ -53,6 +53,7 @@ feature; the other lines are the minimum the object needs.
 | [Audit log](#audit-log) | - | always on | sync Job stdout |
 | [Argo CD integration](#argo-cd-integration) | platform | off | `argocd-cm`, chart `argocd` |
 | [RBAC helper roles](#rbac-helper-roles) | platform | off | chart `rbac.helpers.enabled` |
+| [Sync Job retention](#sync-job-retention) | platform | 1 day, 3 + 3 Jobs | chart `syncJob` |
 
 ## Mirroring
 
@@ -877,6 +878,24 @@ argocd:
 ```
 
 More: [argocd.md](argocd.md).
+
+### Sync Job retention
+
+Owner: platform. Finished sync Jobs are kept for one day, at most 3
+successful and 3 failed per mirror. Change the retention for all mirrors with:
+
+```yaml
+# Helm chart values.yaml
+syncJob:
+  ttlSecondsAfterFinished: 3600     # <- minimum 60
+  successfulJobsHistoryLimit: 1     # <- minimum 1
+  failedJobsHistoryLimit: 5         # <- minimum 1
+```
+
+Mirror status is read from finished Jobs, so a Job removed before the
+controller applied its result loses that result. That is why the chart
+rejects lower values. Check with `kubectl get cronjob -n tagwarden-system -o yaml`.
+The Job `backoffLimit` (2) stays fixed: the status messages quote it.
 
 ### RBAC helper roles
 
