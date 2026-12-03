@@ -17,6 +17,7 @@ limitations under the License.
 package syncspec
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -53,5 +54,31 @@ func TestDecodeVerification(t *testing.T) {
 	s, err := Decode(strings.NewReader(valid))
 	if err != nil || s.Verification != nil {
 		t.Fatalf("a spec without verification must stay without: %v %+v", err, s.Verification)
+	}
+}
+
+func TestParseReportVerification(t *testing.T) {
+	digest := "sha256:" + strings.Repeat("a", 64)
+	with := func(v string, version int) string {
+		return `{"v":` + strconv.Itoa(version) + `,"copied":0,"skipped":0,"mutated":0,"failed":0,"synced":[],"verification":` + v + `}`
+	}
+	good := `{"action":"Block","verified":2,"unverified":1,"tags":[{"tag":"v1","digest":"` + digest + `","reason":"NoSignature"}]}`
+	for name, c := range map[string]struct {
+		msg string
+		ok  bool
+	}{
+		"valid":                  {with(good, ReportVersionGate), true},
+		"version 1":              {with(good, ReportVersion), false},
+		"unknown reason":         {with(strings.Replace(good, "NoSignature", "Whatever", 1), ReportVersionGate), false},
+		"unknown action":         {with(strings.Replace(good, "Block", "Warn", 1), ReportVersionGate), false},
+		"digest not sha256":      {with(strings.Replace(good, digest, "sha256:x", 1), ReportVersionGate), false},
+		"negative count":         {with(strings.Replace(good, `"verified":2`, `"verified":-1`, 1), ReportVersionGate), false},
+		"more tags than counted": {with(strings.Replace(good, `"unverified":1`, `"unverified":0`, 1), ReportVersionGate), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := ParseReport(c.msg); (err == nil) != c.ok {
+				t.Fatalf("err %v, want ok=%v", err, c.ok)
+			}
+		})
 	}
 }

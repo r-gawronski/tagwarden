@@ -68,3 +68,26 @@ func newAuditSignature(v *syncspec.Verification, g *sync.Signature, copied bool)
 	}
 	return &auditSignature{Result: "unverified", Reason: string(g.Reason)}
 }
+
+// verifySummary adds the version 2 verification fields to r.
+func verifySummary(r *report, v *syncspec.Verification, res sync.Result) {
+	r.V = syncspec.ReportVersionGate
+	vr := &syncspec.VerifyReport{Action: v.Action, Unverified: len(res.Unverified)}
+	for _, as := range [][]sync.Artifact{res.Copied, res.Skipped} {
+		for _, a := range as {
+			if a.Signature.Verified() {
+				vr.Verified++
+			}
+		}
+	}
+	failed := map[string]sync.Artifact{}
+	for _, a := range res.Unverified {
+		failed[a.Tag] = a
+	}
+	for _, tag := range res.Selected {
+		if a, ok := failed[tag]; ok && len(vr.Tags) < syncspec.MaxUnverifiedTags {
+			vr.Tags = append(vr.Tags, syncspec.UnverifiedTag{Tag: tag, Digest: a.Digest, Reason: a.Signature.Reason})
+		}
+	}
+	r.Verification = vr
+}

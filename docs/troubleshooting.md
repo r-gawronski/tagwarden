@@ -517,6 +517,29 @@ Like the scanner, an `sbom` sidecar that does not start gives the reason
 `GenerationFailed` with `SBOM generator sidecar did not start (...)` and
 the Event `ScannerUnavailable`; see [above](#scannerunavailable-sidecar-did-not-start).
 
+## Signature verification
+
+Cosign policy is set on the target (`sourceVerification[].cosign`, see
+[features](features.md#signature-verification-cosign)). A mirror whose source
+a policy covers gets the condition `SignatureVerified`.
+
+| Where | Reason | Cause | Fix |
+|---|---|---|---|
+| Mirror `SignatureVerified=False` | `Unverified` | Under `Block`: the tags in the message were not copied and the run failed (`Synced=False`, `SyncFailed`, the Job retries). A tag already on the target stays and is never untagged. | Read the reason in parentheses below. |
+| Mirror `SignatureVerified=False` | `Reported` | Under `Report`: the tags failed and were not blocked. | Same reasons. Switch to `Block` when the list is empty. |
+| Message, Event, audit line | `NoSignature` | The source has no cosign signature on the digest. Multi-arch images need a signature on the index, not only on the children. The publisher may sign a few minutes after pushing, the next run retries. | Ask the publisher to sign the index digest, or narrow `repositoryPrefix`. |
+| Message, Event, audit line | `IdentityMismatch` | A signature is valid but its signer is not listed: another issuer or subject, a key that is not listed, or a certificate signature where the policy lists only keys (or the reverse). | `cosign verify` the digest with `--certificate-identity` and `--certificate-oidc-issuer` to see the real identity, then add it to the policy only if you trust it. |
+| Message, Event, audit line | `InvalidSignature` | The signature does not verify, signs another digest, or is malformed. Treat as hostile. | Compare with the publisher. |
+| Message, Event, audit line | `NoTimestamp` | A keyless signature has no transparency log entry or signed timestamp the trusted root can verify. | Check that the trusted root matches the Sigstore instance that signed. |
+| Message, Event, audit line | `TrustedRootExpired` | A keyless signature needs the trusted root and `spec.trustedRoot.notAfter` has passed. | Refresh the root ([Verify signatures](install.md#verify-signatures)). |
+| Mirror `Ready=False` | `VerificationUnsupported` | A policy covers the source but has no method for the mirror's type: `cosign` for Image and HelmOCI, `helmProvenance` for HelmRepo. | Add the method or narrow `repositoryPrefix`. |
+| Target `TrustedRootReady=False` | `Expired`, `SecretNotFound`, `InvalidSecret` | The Secret is missing or not a Sigstore trusted root, or `notAfter` passed. The target stays Ready for key-only checks when only `notAfter` passed. | Refresh the Secret and `notAfter` together. |
+
+The audit line of each tag has `signature` with `result` (`verified`,
+`unverified`, `reported`), the `reason` and, when verified, the `signer`.
+`tagwarden_trusted_root_not_after_timestamp_seconds` lets you alert before
+the root expires.
+
 ## Target: Ready=False
 
 Reasons on a `ClusterMirrorTarget`. A target that is not Ready makes every
@@ -528,6 +551,7 @@ mirror of it `TargetNotReady`.
 | `InvalidSecret` | Wrong type (`kubernetes.io/dockerconfigjson` for credentials, `kubernetes.io/tls` for mTLS), no `auths` entry for the registry, a CA key without PEM, or a missing key. | The message names the Secret and the key. |
 | `InvalidSpec` | Two entries for the same registry (under any Docker Hub name), or a workload identity flag without its settings. | Fix the field in the message. |
 | `AmbiguousAllowedSources` | Two `allowedSources` entries map to the same target path. | Make the path segments unique. |
+| `InvalidVerificationPolicy` | A `sourceVerification` cosign key is not a public key of an accepted type (ECDSA P-256 or P-384, Ed25519, RSA of 2048 bits or more), or a `subjectRegExp` does not compile or is over the program cap. | The message names the entry. See [Signature verification](#signature-verification). |
 
 Warning Events with the same reasons are recorded when the reason changes.
 See [Push credentials](features.md#push-credentials) and
@@ -545,7 +569,7 @@ it changes.
 | `MirrorRequested` | Normal | A generated mirror (`auto-<hash>`) was created or extended. |
 | `AlreadyMirrored` | Normal | A user mirror of the same source and path exists. It is used. |
 | `AutoMirrorDisabled` | Warning | The target does not enable `autoMirror`. Ask the platform owner. |
-| `MirrorRefused` | Warning | Refused. The message starts with the cause: `TargetNotReady`; `ProjectNotAllowed` (the auto-mirror project does not select this namespace); `QuotaExceeded` (`autoMirror.maxMirrorsPerNamespace`, delete unused generated mirrors); `NameConflict` (a mirror with the generated name is not generated); `ClusterMirrorTarget ... not found`; or a relayed `Ready=False` or SBOM reason from the generated mirror. |
+| `MirrorRefused` | Warning | Refused. The message starts with the cause: `TargetNotReady`; `ProjectNotAllowed` (the auto-mirror project does not select this namespace); `QuotaExceeded` (`autoMirror.maxMirrorsPerNamespace`, delete unused generated mirrors); `NameConflict` (a mirror with the generated name is not generated); `ClusterMirrorTarget ... not found`; or a relayed `Ready=False`, SBOM or `Unverified` signature reason from the generated mirror. |
 | `TooManyTags` | Warning | The pod uses more tags of one repository than the mirror takes (at most `limits.maxExplicitTags` of the target). The rest are not mirrored. |
 | `InvalidImage` | Warning | The image reference does not parse. |
 | `DigestOnlyNotSupported` | Warning | `image@sha256:...` with no tag. Add the tag. |
@@ -581,7 +605,10 @@ Events use the `events.k8s.io/v1` API; a note is cut at 1024 bytes.
 | ArtifactMirror | `VulnerabilitiesFound`, `VulnerabilityScanFailed`, `VulnerableTagFound`, `TagUntagged` | Warning | [Gate Events](#vulnerabilitiesfound-vulnerabilityscanfailed-events) |
 | ArtifactMirror | `VulnerabilityExceptionApplied` | Normal | [Gate Events](#vulnerabilitiesfound-vulnerabilityscanfailed-events) |
 | ArtifactMirror | `SBOMFailed` | Warning | [SBOM](#mirror-sbomfalse) |
-| ClusterMirrorTarget | `SecretNotFound`, `InvalidSecret`, `InvalidSpec`, `AmbiguousAllowedSources` | Warning | [Target](#target-readyfalse) |
+| ClusterMirrorTarget | `SecretNotFound`, `InvalidSecret`, `InvalidSpec`, `AmbiguousAllowedSources`, `InvalidVerificationPolicy` | Warning | [Target](#target-readyfalse) |
+| ClusterMirrorTarget | `TrustedRootReady` (recovery), `Expired` | Normal, Warning | [Signature verification](#signature-verification) |
+| ArtifactMirror | `VerificationUnsupported` (Ready) | Warning | [Signature verification](#signature-verification) |
+| ArtifactMirror | `SignatureUnverified` | Warning | [Signature verification](#signature-verification) |
 | ClusterMirrorTarget | `ScannerUnavailable`, `VersionMismatch`, `DBStale`, `NotConfigured` | Warning | [Target gate](#target-scannerready-and-vulnerabilitydbready) |
 | ClusterMirrorTarget | `ScannerReady`, `VulnerabilityDBReady`, `SBOMReady` | Normal | recovery of the above |
 | ClusterMirrorTarget | `NotConfigured`, `WeakerTargetOnRegistry` | Warning | [SBOM target](#target-sbomready) |

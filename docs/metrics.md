@@ -69,6 +69,8 @@ Label `target` is the ClusterMirrorTarget name.
 | `tagwarden_sbom_not_configured` | gauge | | 1 while the target has an SBOM policy (`PreferUpstream` or `Generate`) and no generator image and version. |
 | `tagwarden_scanner_start_failures_total` | counter | `reason` | Gated sync Jobs deleted because the scanner sidecar did not start. `reason` is the waiting reason of the sidecar: `ErrImagePull`, `ImagePullBackOff`, `InvalidImageName`, `CreateContainerConfigError`, `CrashLoopBackOff`. Nothing is copied by such a run. |
 | `tagwarden_sbom_failures_total` | counter | `reason`, `published` | Tags whose SBOM could not be generated, attached or found. `reason`: `GenerationFailed`, `TooLarge`, `AttachFailed`, `SigningFailed`, `Missing`. `published` is `false` when the policy kept the tag off the target. |
+| `tagwarden_signature_verification_failures_total` | counter | `reason` | Tags whose cosign signature did not verify, as reported by sync Jobs. `reason`: `NoSignature`, `IdentityMismatch`, `InvalidSignature`, `NoTimestamp`, `TrustedRootExpired`. Counted on every run that reports the tag. |
+| `tagwarden_trusted_root_not_after_timestamp_seconds` | gauge | | Unix time of `spec.trustedRoot.notAfter` for a target with keyless policies. Alert before it passes: keyless verification then fails. |
 
 The two gauges exist only while they are 1, and go away when the problem is
 fixed or the target is deleted. The histogram is removed with the target.

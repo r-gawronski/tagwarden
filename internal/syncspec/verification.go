@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/r-gawronski/tagwarden/api/v1alpha1"
+	"github.com/r-gawronski/tagwarden/internal/verify"
 )
 
 // TrustedRootFile is the Sigstore trusted_root.json of a Job with keyless
@@ -84,6 +85,51 @@ func (v *Verification) validate() error {
 	}
 	if len(v.Keyless) > 0 && (v.TrustedRoot == nil || v.TrustedRoot.NotAfter.IsZero()) {
 		return errors.New("keyless identities need trustedRoot with notAfter")
+	}
+	return nil
+}
+
+// MaxUnverifiedTags caps VerifyReport.Tags.
+const MaxUnverifiedTags = 10
+
+// VerifyReport is the signature outcome of a run with a cosign policy.
+// Verified and Unverified count the selected tags; Tags lists the first
+// MaxUnverifiedTags unverified ones, newest first, and is cut before the
+// synced tags when the report does not fit.
+type VerifyReport struct {
+	Action     v1alpha1.VerificationAction `json:"action"`
+	Verified   int                         `json:"verified"`
+	Unverified int                         `json:"unverified"`
+	Tags       []UnverifiedTag             `json:"tags,omitempty"`
+}
+
+// UnverifiedTag is a tag whose signature did not verify and why.
+type UnverifiedTag struct {
+	Tag    string        `json:"tag"`
+	Digest string        `json:"digest"`
+	Reason verify.Reason `json:"reason"`
+}
+
+// validateVerification checks the untrusted verification fields of a
+// report (threat model T12): version 2 only, known action and reasons,
+// valid tags and digests, counts within bounds.
+func validateVerification(r Report) error {
+	v := r.Verification
+	if v == nil {
+		return nil
+	}
+	switch {
+	case r.V != ReportVersionGate:
+		return errors.New("report: verification fields in version 1")
+	case v.Action != v1alpha1.VerificationActionBlock && v.Action != v1alpha1.VerificationActionReport:
+		return errors.New("report: invalid verification action")
+	case min(v.Verified, v.Unverified) < 0, len(v.Tags) > MaxUnverifiedTags, len(v.Tags) > v.Unverified:
+		return errors.New("report: invalid verification counts")
+	}
+	for _, t := range v.Tags {
+		if !tagPattern.MatchString(t.Tag) || !digestPattern.MatchString(t.Digest) || !t.Reason.Valid() {
+			return errors.New("report: invalid unverified entry")
+		}
 	}
 	return nil
 }

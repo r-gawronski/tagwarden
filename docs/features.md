@@ -50,6 +50,7 @@ feature; the other lines are the minimum the object needs.
 | [Re-scan and untag](#re-scan-and-untag) | platform | off | ClusterMirrorTarget `vulnerabilityGate.rescanInterval`, `onVulnerableTag` |
 | [Vulnerability exceptions](#vulnerability-exceptions) | security | none | `VulnerabilityException` |
 | [SBOM policy](#sbom-policy) (preview) | platform | `Disabled` | ClusterMirrorTarget `spec.sbom`, chart `trivy.image` |
+| [Signature verification (cosign)](#signature-verification-cosign) | platform | off | ClusterMirrorTarget `spec.sourceVerification[].cosign`, `spec.trustedRoot` |
 | [Signatures and referrers](#signatures-and-referrers) | - | always on | - |
 | [Metrics](#metrics) | platform | on | chart `metrics`, `prometheus` |
 | [Registry throttling](#registry-throttling) | - | always on | - |
@@ -935,6 +936,104 @@ crane ls registry.example.internal/shared/docker.io/library/nginx | grep '^sha25
 ```
 
 ## Always on
+
+### Signature verification (cosign)
+
+Owner: platform. Off. A sync Job copies a tag only when a cosign signature on
+its digest verifies against the signers you list. Design:
+[design/signature-verification.md](design/signature-verification.md).
+
+The policy is on the target, per source: `registry`, and optionally a
+`repositoryPrefix` (whole path segments, the longest match wins). A source
+with no matching entry is not verified. `ArtifactMirror` has no signature
+field, so a tenant can neither disable nor weaken the policy, nor add
+stricter identities. A tenant who wants a narrower signer checks it at
+admission in its own cluster (Kyverno or policy-controller): the signatures
+are copied with the image.
+
+```yaml
+apiVersion: mirror.tagwarden.dev/v1alpha1
+kind: ClusterMirrorTarget
+metadata: {name: registry}
+spec:
+  registry: registry.example.internal
+  credentialsSecretRef: {name: registry-push}
+  allowedSources: [ghcr.io, registry.example.com]
+  projects:
+    - {name: shared, namespaceSelector: {}}
+  trustedRoot:                          # <- needed by keyless entries only
+    secretRef: {name: sigstore-trusted-root, key: trusted_root.json}
+    notAfter: "2027-06-01T00:00:00Z"    # set when you refresh the Secret
+  sourceVerification:                   # <-
+    - registry: ghcr.io
+      repositoryPrefix: example-org
+      action: Block                     # default; Report copies and reports
+      cosign:
+        keyless:
+          - issuer: https://token.actions.githubusercontent.com
+            subjectRegExp: '^https://github\.com/example-org/[^/]+/\.github/workflows/release\.yaml@refs/tags/v'
+    - registry: registry.example.com
+      cosign:
+        keys:
+          - publicKey: |
+              -----BEGIN PUBLIC KEY-----
+              MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEhyQCx0E9wQWSFI9ULGwy3BuRklnt
+              IqozONbbdbqz11hlRJy9c7SG+hdcFl9jE9uE/dwtuwU2MqU9T/cN0YkWww==
+              -----END PUBLIC KEY-----
+```
+
+- `keyless[]`: `issuer` matched exactly, and one of `subject` (exact) or
+  `subjectRegExp` (RE2, at most 512 bytes, anchor it yourself). Needs
+  `spec.trustedRoot`. A signature needs a verified transparency log entry.
+- `keys[]`: PEM public keys (ECDSA P-256 or P-384, Ed25519, RSA from 2048
+  bits). They need no trusted root, so an air-gapped registry with its own
+  keys works without one.
+- A signature passes when any listed identity or key verifies it. At most
+  10 of each per entry.
+- The entry applies to `Image` and `HelmOCI` mirrors. An entry that covers a
+  mirror but has no method for its type makes the mirror `Ready=False`
+  (`VerificationUnsupported`) instead of verifying nothing.
+- Both signature layouts count: the `sha256-<hex>.sig` tag and the sigstore
+  bundle as an OCI referrer. A multi-arch image is verified by its index
+  digest, so the publisher must sign the index.
+- `Block` copies nothing of a tag that fails, never untags one that is
+  already on the target, fails the run (`Synced=False`, reason `SyncFailed`,
+  so the Job retries: a publisher may sign minutes after it pushes) and skips
+  prune for that run. `Report` copies the tag, reports it and the run
+  succeeds. Present tags are checked on every run.
+- Only a cosign signature counts. An attestation (`cosign attest`: SLSA
+  provenance, a scan, an SBOM) from a listed key has the same layout and the
+  same subject digest, and is not accepted as a signature.
+- Verification is offline. The trusted root comes from a Secret in the
+  operator namespace, never from the image or the network. After
+  `notAfter` keyless checks fail (`TrustedRootExpired`) and key checks keep
+  working. How to create and refresh the Secret:
+  [install.md](install.md#verify-signatures).
+
+Check the target: `TrustedRootReady` (absent without keyless entries). `False`
+with reason `Expired`, `SecretNotFound` or `InvalidSecret` says why. A bad
+key, an expression RE2 rejects or a root that does not load makes the target
+`Ready=False` (`InvalidVerificationPolicy`, `InvalidSecret`).
+
+```sh
+kubectl get clustermirrortarget registry \
+  -o jsonpath='{.status.conditions[?(@.type=="TrustedRootReady")]}'
+```
+
+Check a mirror: `SignatureVerified` is `True` (`Verified`) when every
+selected tag verified, `False` with reason `Unverified` (not copied) or
+`Reported` (copied) and the tags and reasons otherwise. Each failing tag
+gets a Warning Event `SignatureUnverified` (at most 5 per run). The
+counter `tagwarden_signature_verification_failures_total{target,reason}`
+and the gauge `tagwarden_trusted_root_not_after_timestamp_seconds{target}`
+feed alerts. The audit line has `signature` with the result, the reason
+and, for a verified tag, the signer (issuer and subject, or the key's
+SHA-256 fingerprint).
+
+```sh
+kubectl get artifactmirror -n team-a app \
+  -o jsonpath='{.status.conditions[?(@.type=="SignatureVerified")]}'
+```
 
 ### Signatures and referrers
 

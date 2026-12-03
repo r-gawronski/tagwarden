@@ -595,3 +595,13 @@ func TestLegacyPayloadOfAnotherType(t *testing.T) {
 		t.Fatalf("reason %q", r.Reason)
 	}
 }
+
+func TestValidateRefusesAProgramOverTheCap(t *testing.T) {
+	id := Identity{Issuer: pauseIssuer, SubjectRegExp: "^((((a|b){5}){5}){5}){5}$"}
+	if len(id.SubjectRegExp) > MaxRegExpSize {
+		t.Fatalf("test expression is %d bytes, over the byte cap already", len(id.SubjectRegExp))
+	}
+	if err := Validate([]Identity{id}, nil); err == nil || !strings.Contains(err.Error(), "instructions") {
+		t.Fatalf("err %v", err)
+	}
+}

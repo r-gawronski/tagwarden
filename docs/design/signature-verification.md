@@ -1,6 +1,6 @@
 # Cosign signature verification
 
-Status: Approved (2026-12-03). Backlog TW-2. Threat model T1, T3, T19,
+Status: Implemented (2026-12-03). Backlog TW-2. Threat model T1, T3, T19,
 phase 3. Builds on the `sourceVerification` list from
 `docs/design/helm-repo.md` (TW-1). Line refs are origin/main a853174.
 
@@ -327,3 +327,41 @@ Verdict: go.
 - Refresh docs use
   `~/.sigstore/root/tuf-repo-cdn.sigstore.dev/targets/trusted_root.json`
   after `cosign initialize`.
+
+## Decided after the spike (2026-12-03)
+
+Spike: `spikes.md`, "Cosign signature verification (TW-2)".
+
+- sigstore-go is pinned to v1.3.0 and the toolchain stays go1.26.11:
+  1.4.x needs go 1.27, and a toolchain bump is its own change. Dependabot
+  ignores sigstore-go >= 1.4.0.
+- A candidate is verified once per policy kind. A key candidate never
+  matches an identity policy and the reverse. The key pass uses `WithKey`
+  and no timestamps; the identity pass needs a transparency log entry, an
+  observer timestamp and a signed certificate timestamp. A signed timestamp
+  alone is not accepted (sigstore-go cannot express "log entry or timestamp").
+- The legacy `.sig` adapter verifies the signature over the payload bytes,
+  then compares `critical.image.docker-manifest-digest` with d as a parsed
+  `v1.Hash`. The bundle path keeps `WithArtifactDigest`. Each layer of a
+  `.sig` manifest is one candidate under the cap of 20.
+- Fixtures: committed public data for unit tests, `VirtualSigstore` at run
+  time for negative keyless cases (its certificates carry no SCT, so tests
+  switch the SCT check off and one test checks the default), standard
+  library ECDSA for key-based e2e.
+- Refresh docs use
+  `~/.sigstore/root/tuf-repo-cdn.sigstore.dev/targets/trusted_root.json`
+  after `cosign initialize`.
+
+## Decided after the review of the sync PR (2026-12-03)
+
+- Only a cosign signature counts. A bundle must be a DSSE statement with the
+  predicate `https://sigstore.dev/cosign/sign/v1`; attestations (same
+  artifactType, same subject digest) and bare message signatures are
+  refused.
+- Under `Block` a run with unverified tags fails (like a gate scan error), so
+  the Job retries and the mirror is not `Synced`, and prune is skipped.
+  `Report` stays clean.
+- Keyless verification requires a signed certificate timestamp, as
+  `cosign verify` does by default.
+- `action: Report` applies to cosign entries only; `helmProvenance` always
+  blocks.

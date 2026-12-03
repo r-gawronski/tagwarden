@@ -37,6 +37,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"regexp/syntax"
 	"strings"
 	"time"
 
@@ -49,6 +50,8 @@ import (
 	sgverify "github.com/sigstore/sigstore-go/pkg/verify"
 	"github.com/sigstore/sigstore/pkg/cryptoutils"
 	"github.com/sigstore/sigstore/pkg/signature"
+
+	"github.com/r-gawronski/tagwarden/internal/tags"
 )
 
 // Reason says why no candidate verified.
@@ -119,44 +122,78 @@ type Policy struct {
 	skipSCT bool
 }
 
-// New compiles c. It refuses a bad key, an expression RE2 rejects or that
-// is too long, too many entries, and keyless identities without a root.
-func New(c Config) (*Policy, error) {
-	if len(c.Keyless) == 0 && len(c.Keys) == 0 {
-		return nil, errors.New("verify: no identity and no key")
+// Validate checks a policy without a trusted root: the entry counts, each
+// identity, each key (type and size), and each expression against RE2 and
+// the program cap of tag patterns (threat model T7).
+func Validate(keyless []Identity, keys []string) error {
+	_, _, err := compile(keyless, keys)
+	return err
+}
+
+func compile(keyless []Identity, keys []string) ([]sgverify.CertificateIdentity, []key, error) {
+	if len(keyless) == 0 && len(keys) == 0 {
+		return nil, nil, errors.New("verify: no identity and no key")
 	}
-	if len(c.Keyless) > MaxIdentities || len(c.Keys) > MaxKeys {
-		return nil, fmt.Errorf("verify: more than %d identities or %d keys", MaxIdentities, MaxKeys)
+	if len(keyless) > MaxIdentities || len(keys) > MaxKeys {
+		return nil, nil, fmt.Errorf("verify: more than %d identities or %d keys", MaxIdentities, MaxKeys)
 	}
-	p := &Policy{notAfter: c.NotAfter}
-	for _, id := range c.Keyless {
+	var ids []sgverify.CertificateIdentity
+	for _, id := range keyless {
 		if id.Issuer == "" || (id.Subject == "") == (id.SubjectRegExp == "") {
-			return nil, errors.New("verify: an identity needs an issuer and exactly one of subject or subjectRegExp")
+			return nil, nil, errors.New("verify: an identity needs an issuer and exactly one of subject or subjectRegExp")
 		}
-		var re string
 		if id.SubjectRegExp != "" {
-			if len(id.SubjectRegExp) > MaxRegExpSize {
-				return nil, fmt.Errorf("verify: subjectRegExp is longer than %d bytes", MaxRegExpSize)
+			if err := checkRegExp(id.SubjectRegExp); err != nil {
+				return nil, nil, fmt.Errorf("verify: subjectRegExp: %w", err)
 			}
-			if _, err := regexp.Compile(id.SubjectRegExp); err != nil {
-				return nil, fmt.Errorf("verify: subjectRegExp: %w", err)
-			}
-			re = id.SubjectRegExp
 		}
-		ci, err := sgverify.NewShortCertificateIdentity(id.Issuer, "", id.Subject, re)
+		ci, err := sgverify.NewShortCertificateIdentity(id.Issuer, "", id.Subject, id.SubjectRegExp)
 		if err != nil {
-			return nil, fmt.Errorf("verify: %w", err)
+			return nil, nil, fmt.Errorf("verify: %w", err)
 		}
-		p.identities = append(p.identities, ci)
+		ids = append(ids, ci)
 	}
-	for i, pemKey := range c.Keys {
+	var ks []key
+	for i, pemKey := range keys {
 		k, err := parseKey(pemKey)
 		if err != nil {
-			return nil, fmt.Errorf("verify: keys[%d]: %w", i, err)
+			return nil, nil, fmt.Errorf("verify: keys[%d]: %w", i, err)
 		}
-		p.keys = append(p.keys, k)
+		ks = append(ks, k)
 	}
-	if len(p.identities) > 0 {
+	return ids, ks, nil
+}
+
+func checkRegExp(expr string) error {
+	if len(expr) > MaxRegExpSize {
+		return fmt.Errorf("longer than %d bytes", MaxRegExpSize)
+	}
+	if _, err := regexp.Compile(expr); err != nil {
+		return err
+	}
+	parsed, err := syntax.Parse(expr, syntax.Perl)
+	if err != nil {
+		return err
+	}
+	prog, err := syntax.Compile(parsed.Simplify())
+	if err != nil {
+		return err
+	}
+	if len(prog.Inst) > tags.MaxProgramInsts {
+		return fmt.Errorf("compiled program exceeds %d instructions", tags.MaxProgramInsts)
+	}
+	return nil
+}
+
+// New compiles c. It refuses what Validate refuses and keyless identities
+// without a usable trusted root.
+func New(c Config) (*Policy, error) {
+	ids, ks, err := compile(c.Keyless, c.Keys)
+	if err != nil {
+		return nil, err
+	}
+	p := &Policy{identities: ids, keys: ks, notAfter: c.NotAfter}
+	if len(ids) > 0 {
 		if len(c.TrustedRoot) == 0 {
 			return nil, errors.New("verify: keyless identities need a trusted root")
 		}
@@ -167,6 +204,15 @@ func New(c Config) (*Policy, error) {
 		p.root = tr
 	}
 	return p, nil
+}
+
+// Valid reports whether r is one of the reasons Verify returns.
+func (r Reason) Valid() bool {
+	switch r {
+	case NoSignature, IdentityMismatch, InvalidSignature, NoTimestamp, TrustedRootExpired:
+		return true
+	}
+	return false
 }
 
 // parseKey accepts ECDSA P-256 and P-384, Ed25519 and RSA of at least 2048

@@ -140,6 +140,9 @@ func run(ctx context.Context, args []string, stdout io.Writer, termPath string, 
 	if req.SBOM != nil {
 		sbomSummary(&r, res)
 	}
+	if spec.Verification != nil {
+		verifySummary(&r, spec.Verification, res)
+	}
 	code = syncspec.ExitOK
 	if err != nil {
 		code = syncspec.ExitSyncFailed
@@ -701,6 +704,12 @@ func encode(r report) []byte {
 			r.TagFindings = findings[:largest(len(findings), func(k int) bool { r.TagFindings = findings[:k]; return fits(r) })]
 		}
 		r.Synced = synced
+	}
+	// Unverified tag names are cut before the synced tags; the counts stay.
+	if vr := r.Verification; vr != nil && !fits(r) {
+		c, all := *vr, vr.Tags
+		r.Verification = &c
+		c.Tags = all[:largest(len(all), func(k int) bool { c.Tags = all[:k]; return fits(r) })]
 	}
 	// SBOM failures are cut before the synced tags; their count stays.
 	if failures := r.SBOMFailures; !fits(r) {
