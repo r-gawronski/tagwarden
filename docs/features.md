@@ -51,6 +51,7 @@ feature; the other lines are the minimum the object needs.
 | [Signatures and referrers](#signatures-and-referrers) | - | always on | - |
 | [Metrics](#metrics) | platform | on | chart `metrics`, `prometheus` |
 | [Registry throttling](#registry-throttling) | - | always on | - |
+| [Reconcile concurrency](#reconcile-concurrency) | platform | `1` | chart `manager.maxConcurrentReconciles` |
 | [Audit log](#audit-log) | - | always on | sync Job stdout |
 | [Argo CD integration](#argo-cd-integration) | platform | off | `argocd-cm`, chart `argocd` |
 | [RBAC helper roles](#rbac-helper-roles) | platform | off | chart `rbac.helpers.enabled` |
@@ -914,6 +915,20 @@ ConfigMap, see [alerts.md](alerts.md). The ServiceMonitor sets
 `honorLabels: true`: the metrics carry the mirror's namespace in the label
 `namespace`, which Prometheus would otherwise rename to `exported_namespace`.
 Annotation or pod scraping needs `honor_labels` too.
+
+### Reconcile concurrency
+
+Owner: platform. `1`. The manager reconciles one `ArtifactMirror` at a
+time. Raise it when a cold start or a target change takes too long with
+many mirrors. It applies to the `ArtifactMirror` controller only; the other
+controllers always run one worker. Measurements and memory sizing:
+[sizing.md](sizing.md).
+
+```yaml
+# Helm chart values.yaml
+manager:
+  maxConcurrentReconciles: 4        # <- ArtifactMirrors reconciled at once
+```
 
 ### Argo CD integration
 

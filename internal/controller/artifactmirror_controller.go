@@ -44,6 +44,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	ctrlcontroller "sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	ctrlevent "sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
@@ -100,6 +101,10 @@ type ArtifactMirrorReconciler struct {
 	// ScannerStartTimeout is how long a scanner sidecar may fail to start
 	// before its Job is deleted. Defaults to DefaultScannerStartTimeout.
 	ScannerStartTimeout time.Duration
+	// MaxConcurrentReconciles is the number of mirrors reconciled at once.
+	// Zero means one. Every cross-mirror decision reads the cache, so more
+	// workers are safe; AutoMirror counts then creates and must stay at one.
+	MaxConcurrentReconciles int
 
 	// trackingMismatch holds the tracking id last reported per mirror.
 	trackingMismatch sync.Map
@@ -615,6 +620,7 @@ func (r *ArtifactMirrorReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	}
 	byAnnotations := handler.EnqueueRequestsFromMapFunc(r.mirrorFromAnnotations)
 	return ctrl.NewControllerManagedBy(mgr).
+		WithOptions(ctrlcontroller.Options{MaxConcurrentReconciles: r.MaxConcurrentReconciles}).
 		For(&mirrorv1alpha1.ArtifactMirror{}).
 		// A mirror that moves onto, leaves or claims a path changes who owns
 		// it, so the other mirrors of the path are checked again.

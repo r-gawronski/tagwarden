@@ -76,6 +76,7 @@
             "maxUnavailable": { "type": "integer", "minimum": 1 }
           }
         },
+        "maxConcurrentReconciles": { "type": "integer", "minimum": 1 },
         "image": {
           "type": "object",
           "additionalProperties": false,

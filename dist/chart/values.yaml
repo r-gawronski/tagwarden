@@ -18,6 +18,10 @@ manager:
     enabled: false
     maxUnavailable: 1
 
+  ## ArtifactMirrors reconciled at once (ArtifactMirror controller only;
+  ## the other controllers stay at 1). Rendered as --max-concurrent-reconciles.
+  maxConcurrentReconciles: 1
+
   image:
     ## No image is published yet. Set the registry the operator image was
     ## built or mirrored into.
@@ -35,6 +39,7 @@ manager:
     - --sync-image={{ include "tagwarden.syncImage" . }}
     - --denied-cidrs={{ join "," .Values.deniedCIDRs }}
     - --cluster-domain={{ .Values.clusterDomain }}
+    - --max-concurrent-reconciles={{ .Values.manager.maxConcurrentReconciles }}
     - --argocd-tracking={{ .Values.argocd.tracking }}
     - --argocd-instance-label={{ .Values.argocd.instanceLabel }}
     - --job-ttl-seconds={{ .Values.syncJob.ttlSecondsAfterFinished }}

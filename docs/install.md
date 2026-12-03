@@ -46,7 +46,8 @@ helm install tagwarden dist/chart \
 - `values.schema.json` rejects unknown keys, and the manager args must keep
   `--sync-image` and `--denied-cidrs`.
 
-Every value with its default: [helm-values.md](helm-values.md). How the
+Every value with its default: [helm-values.md](helm-values.md). Memory and
+worker settings for many mirrors: [sizing.md](sizing.md). How the
 chart is generated: [design/helm-chart.md](design/helm-chart.md).
 
 ### Helm 4 panics with `--wait`
