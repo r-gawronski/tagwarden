@@ -27,6 +27,7 @@ import (
 	"os"
 	"os/signal"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -145,6 +146,7 @@ func main() {
 	var operatorNamespace, syncImage, deniedCIDRs, clusterDomain string
 	var argoTracking, argoInstanceLabel string
 	var scannerStartTimeout time.Duration
+	var jobRetention controller.JobRetention
 	flag.StringVar(&operatorNamespace, "operator-namespace", os.Getenv("POD_NAMESPACE"),
 		"The namespace that holds sync CronJobs, Jobs and target Secrets. Defaults to $POD_NAMESPACE.")
 	flag.StringVar(&syncImage, "sync-image", os.Getenv("SYNC_IMAGE"),
@@ -165,6 +167,12 @@ func main() {
 	flag.DurationVar(&scannerStartTimeout, "scanner-start-timeout", controller.DefaultScannerStartTimeout,
 		"How long the scanner sidecar of a gated sync Job may fail to start (pull error, crash loop) "+
 			"before the Job is deleted and the failure reported.")
+	flag.Func("job-ttl-seconds", "Seconds a finished sync Job is kept before it is deleted (default 86400, min 3600).",
+		intFlag(&jobRetention.TTLSeconds, controller.DefaultJobTTLSeconds, controller.MinJobTTLSeconds))
+	flag.Func("job-successful-history", "Successful sync Jobs kept per mirror (default 3, min 2).",
+		intFlag(&jobRetention.SuccessfulHistory, controller.DefaultJobHistoryLimit, controller.MinJobHistoryLimit))
+	flag.Func("job-failed-history", "Failed sync Jobs kept per mirror (default 3, min 2).",
+		intFlag(&jobRetention.FailedHistory, controller.DefaultJobHistoryLimit, controller.MinJobHistoryLimit))
 	flag.StringVar(&clusterDomain, "cluster-domain", controller.DefaultClusterDomain,
 		"DNS domain of the cluster. Scanner Service names are dialed as <svc>.<ns>.svc.<domain>.")
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
@@ -317,6 +325,7 @@ func main() {
 		ArgoCDTracking:      argoTracking,
 		ArgoCDInstanceLabel: argoInstanceLabel,
 		Scanner:             scanner,
+		JobRetention:        jobRetention,
 		ClusterDomain:       clusterDomain,
 		ScannerStartTimeout: scannerStartTimeout,
 	}).SetupWithManager(mgr); err != nil {
@@ -366,5 +375,18 @@ func main() {
 	if err := mgr.Start(ctrl.SetupSignalHandler()); err != nil {
 		setupLog.Error(err, "Failed to run manager")
 		os.Exit(1)
+	}
+}
+
+// intFlag parses an int32 flag with a lower bound. The value starts at def.
+func intFlag(dst *int32, def, minimum int32) func(string) error {
+	*dst = def
+	return func(v string) error {
+		n, err := strconv.ParseInt(v, 10, 32)
+		if err != nil || n < int64(minimum) {
+			return fmt.Errorf("must be an integer of at least %d", minimum)
+		}
+		*dst = int32(n)
+		return nil
 	}
 }

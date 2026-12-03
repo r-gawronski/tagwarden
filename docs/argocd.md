@@ -38,7 +38,7 @@ though, so a scheduled run can start while a requested one is still
 running. That's safe: the sync copies by digest, so two runs at once only
 pull the same data twice. The CronJob controller records an
 `UnexpectedJob` Event while a requested Job runs; that's expected.
-A value works once while its Job still exists (24 h after it finishes),
+A value works once while its Job still exists (for `syncJob.ttlSecondsAfterFinished` after it finishes),
 so always send a fresh one, like the timestamp above.
 
 ## Show sync Jobs in the app tree

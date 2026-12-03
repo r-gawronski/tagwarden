@@ -60,6 +60,9 @@ manager:
     - --cluster-domain={{ .Values.clusterDomain }}
     - --argocd-tracking={{ .Values.argocd.tracking }}
     - --argocd-instance-label={{ .Values.argocd.instanceLabel }}
+    - --job-ttl-seconds={{ .Values.syncJob.ttlSecondsAfterFinished }}
+    - --job-successful-history={{ .Values.syncJob.successfulJobsHistoryLimit }}
+    - --job-failed-history={{ .Values.syncJob.failedJobsHistoryLimit }}
 ```
 
 The chart adds the metrics flags (from `metrics.*`), the health probe flag
@@ -77,6 +80,14 @@ The chart adds the metrics flags (from `metrics.*`), the health probe flag
 | `deniedCIDRs` | list of string | `[]` | CIDRs that sources must not resolve to. Set the pod and service CIDRs of the cluster. Rendered as `--denied-cidrs`. |
 | `clusterDomain` | string | `cluster.local` | DNS domain of the cluster, no trailing dot. The manager dials Trivy as `<service>.<namespace>.svc.<clusterDomain>.`. |
 | `leaderElection.enabled` | bool | `true` | Rendered as `--leader-elect`. |
+
+## Sync Job retention
+
+| Key | Type | Default | Notes |
+|-----|------|---------|-------|
+| `syncJob.ttlSecondsAfterFinished` | integer | `86400` | Seconds a finished sync Job is kept. Minimum 3600, the Job deadline: a finished Job stays at least as long as one may run, so a restart or queue lag cannot delete a result before it is read. Rendered as `--job-ttl-seconds`. |
+| `syncJob.successfulJobsHistoryLimit` | integer | `3` | Successful Jobs kept per mirror. Minimum 2: sync-now and rescan Jobs share the CronJob history and can overlap a scheduled run. Rendered as `--job-successful-history`. |
+| `syncJob.failedJobsHistoryLimit` | integer | `3` | Failed Jobs kept per mirror. Minimum 2: sync-now and rescan Jobs share the CronJob history and can overlap a scheduled run. Rendered as `--job-failed-history`. |
 
 ## Argo CD
 

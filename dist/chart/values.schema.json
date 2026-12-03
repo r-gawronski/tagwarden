@@ -122,6 +122,15 @@
         }
       }
     },
+    "syncJob": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ttlSecondsAfterFinished": { "type": "integer", "minimum": 3600 },
+        "successfulJobsHistoryLimit": { "type": "integer", "minimum": 2 },
+        "failedJobsHistoryLimit": { "type": "integer", "minimum": 2 }
+      }
+    },
     "argocd": {
       "type": "object",
       "additionalProperties": false,

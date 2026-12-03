@@ -82,6 +82,8 @@ type ArtifactMirrorReconciler struct {
 	Namespace string
 	// SyncImage runs the sync Jobs.
 	SyncImage string
+	// JobRetention is the TTL and history of finished sync Jobs.
+	JobRetention JobRetention
 	// DeniedCIDRs are the cluster pod and service CIDRs, refused as sources.
 	DeniedCIDRs []string
 	// ArgoCDTracking is "inherit" to show sync CronJobs in the Argo CD app of
@@ -286,7 +288,7 @@ func (r *ArtifactMirrorReconciler) reconcile(ctx context.Context, m *mirrorv1alp
 		desired := cj.DeepCopy()
 		var trackLabels, trackAnnotations map[string]string
 		trackLabels, trackAnnotations, mismatch = argoTracking(r.ArgoCDTracking, r.ArgoCDInstanceLabel, m, key.Namespace, key.Name)
-		renderCronJob(desired, &t, m, r.SyncImage, spec, sc, trackLabels, trackAnnotations)
+		renderCronJob(desired, &t, m, r.SyncImage, spec, sc, trackLabels, trackAnnotations, r.JobRetention)
 		op, err = controllerutil.CreateOrUpdate(ctx, r.Client, cj, func() error {
 			if err := checkOwner("CronJob", cj, m); err != nil {
 				return err

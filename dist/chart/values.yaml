@@ -30,6 +30,9 @@ manager:
     - --cluster-domain={{ .Values.clusterDomain }}
     - --argocd-tracking={{ .Values.argocd.tracking }}
     - --argocd-instance-label={{ .Values.argocd.instanceLabel }}
+    - --job-ttl-seconds={{ .Values.syncJob.ttlSecondsAfterFinished }}
+    - --job-successful-history={{ .Values.syncJob.successfulJobsHistoryLimit }}
+    - --job-failed-history={{ .Values.syncJob.failedJobsHistoryLimit }}
 
   healthProbe:
     port: 8081
@@ -77,6 +80,16 @@ manager:
 
   ## Also available: labels, annotations, strategy, priorityClassName,
   ## topologySpreadConstraints.
+
+## Retention of finished sync Jobs. The status of a mirror is read from
+## finished Jobs, so the schema sets minimums (TTL 3600, history 2).
+syncJob:
+  ## Seconds a finished Job is kept. Rendered as --job-ttl-seconds.
+  ttlSecondsAfterFinished: 86400
+  ## Successful Jobs kept per mirror. Rendered as --job-successful-history.
+  successfulJobsHistoryLimit: 3
+  ## Failed Jobs kept per mirror. Rendered as --job-failed-history.
+  failedJobsHistoryLimit: 3
 
 ## Show sync CronJobs in the Argo CD app of their mirror. See docs/argocd.md.
 argocd:
