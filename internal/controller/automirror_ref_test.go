@@ -3,7 +3,7 @@ package controller
 import (
 	"testing"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 )
 
 const (
@@ -13,10 +13,10 @@ const (
 )
 
 func TestParseImage(t *testing.T) {
-	tgt := &mirrorv1alpha1.ClusterMirrorTarget{Spec: mirrorv1alpha1.ClusterMirrorTargetSpec{
+	tgt := &mirrorv1.ClusterMirrorTarget{Spec: mirrorv1.ClusterMirrorTargetSpec{
 		Registry:       targetRegistry,
-		AllowedSources: []mirrorv1alpha1.RegistryHost{dockerHubHost, ghcrRegistry, "reg.example.com:5000"},
-		AutoMirror:     &mirrorv1alpha1.AutoMirror{Project: sharedProject},
+		AllowedSources: []mirrorv1.RegistryHost{dockerHubHost, ghcrRegistry, "reg.example.com:5000"},
+		AutoMirror:     &mirrorv1.AutoMirror{Project: sharedProject},
 	}}
 	dig := "@sha256:" + "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	tests := []struct {
@@ -46,10 +46,10 @@ func TestParseImage(t *testing.T) {
 // TestGeneratedNameMatchesIsGenerated checks that the mirror auto-mirror
 // creates for a ref counts as generated, whatever form the ref takes.
 func TestGeneratedNameMatchesIsGenerated(t *testing.T) {
-	tgt := &mirrorv1alpha1.ClusterMirrorTarget{Spec: mirrorv1alpha1.ClusterMirrorTargetSpec{
+	tgt := &mirrorv1.ClusterMirrorTarget{Spec: mirrorv1.ClusterMirrorTargetSpec{
 		Registry:       targetRegistry,
-		AllowedSources: []mirrorv1alpha1.RegistryHost{dockerHubHost, ghcrRegistry},
-		AutoMirror:     &mirrorv1alpha1.AutoMirror{Project: sharedProject},
+		AllowedSources: []mirrorv1.RegistryHost{dockerHubHost, ghcrRegistry},
+		AutoMirror:     &mirrorv1.AutoMirror{Project: sharedProject},
 	}}
 	tgt.Name = "t"
 	for _, ref := range []string{
@@ -64,12 +64,12 @@ func TestGeneratedNameMatchesIsGenerated(t *testing.T) {
 		if err != nil {
 			t.Fatalf("parseImage(%q): %v", ref, err)
 		}
-		m := &mirrorv1alpha1.ArtifactMirror{}
+		m := &mirrorv1.ArtifactMirror{}
 		m.Name = generatedName(s)
-		m.Labels = map[string]string{mirrorv1alpha1.LabelGenerated: trueValue, mirrorv1alpha1.LabelAutoTarget: "t"}
-		m.Spec = mirrorv1alpha1.ArtifactMirrorSpec{TargetRef: "t", Type: mirrorv1alpha1.ArtifactTypeImage,
-			Source: mirrorv1alpha1.Source{Registry: mirrorv1alpha1.RegistryHost(s.Registry), Repository: s.Repository},
-			Target: mirrorv1alpha1.Target{Project: sharedProject}}
+		m.Labels = map[string]string{mirrorv1.LabelGenerated: trueValue, mirrorv1.LabelAutoTarget: "t"}
+		m.Spec = mirrorv1.ArtifactMirrorSpec{TargetRef: "t", Type: mirrorv1.ArtifactTypeImage,
+			Source: mirrorv1.Source{Registry: mirrorv1.RegistryHost(s.Registry), Repository: s.Repository},
+			Target: mirrorv1.Target{Project: sharedProject}}
 		if !isGenerated(tgt, m) {
 			t.Errorf("mirror generated for %q (%+v) is not isGenerated", ref, s)
 		}
@@ -80,14 +80,14 @@ func TestGeneratedNameMatchesIsGenerated(t *testing.T) {
 // the same OCI bytes and share a source, a classic Helm repository is a
 // different source even on the same host and path.
 func TestConflictSourceByType(t *testing.T) {
-	mirror := func(typ mirrorv1alpha1.ArtifactType) *mirrorv1alpha1.ArtifactMirror {
-		m := &mirrorv1alpha1.ArtifactMirror{}
+	mirror := func(typ mirrorv1.ArtifactType) *mirrorv1.ArtifactMirror {
+		m := &mirrorv1.ArtifactMirror{}
 		m.Spec.Type = typ
-		m.Spec.Source = mirrorv1alpha1.Source{Registry: chartsHost, Repository: chartRepo}
+		m.Spec.Source = mirrorv1.Source{Registry: chartsHost, Repository: chartRepo}
 		return m
 	}
-	image, empty := conflictSource(mirror(mirrorv1alpha1.ArtifactTypeImage)), conflictSource(mirror(""))
-	oci, repo := conflictSource(mirror(mirrorv1alpha1.ArtifactTypeHelmOCI)), conflictSource(mirror(mirrorv1alpha1.ArtifactTypeHelmRepo))
+	image, empty := conflictSource(mirror(mirrorv1.ArtifactTypeImage)), conflictSource(mirror(""))
+	oci, repo := conflictSource(mirror(mirrorv1.ArtifactTypeHelmOCI)), conflictSource(mirror(mirrorv1.ArtifactTypeHelmRepo))
 	if image != empty || image != oci {
 		t.Errorf("Image, default and HelmOCI differ: %q %q %q", image, empty, oci)
 	}

@@ -25,7 +25,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 )
 
 const (
@@ -56,13 +56,13 @@ func sourceSecrets(prefix string) []*corev1.Secret {
 }
 
 // withSourceSecrets points the target at the secrets of sourceSecrets(t.Name).
-func withSourceSecrets(t *mirrorv1alpha1.ClusterMirrorTarget) {
-	t.Spec.SourceCredentials = []mirrorv1alpha1.SourceCredential{
-		{Registry: ghcrRegistry, SecretRef: &mirrorv1alpha1.SecretRef{Name: t.Name + "-src-auth"}},
-		{Registry: "registry-1.docker.io", SecretRef: &mirrorv1alpha1.SecretRef{Name: t.Name + "-src-hub"}},
+func withSourceSecrets(t *mirrorv1.ClusterMirrorTarget) {
+	t.Spec.SourceCredentials = []mirrorv1.SourceCredential{
+		{Registry: ghcrRegistry, SecretRef: &mirrorv1.SecretRef{Name: t.Name + "-src-auth"}},
+		{Registry: "registry-1.docker.io", SecretRef: &mirrorv1.SecretRef{Name: t.Name + "-src-hub"}},
 	}
-	t.Spec.SourceCABundles = []mirrorv1alpha1.SourceCABundle{
-		{Registry: ghcrRegistry, SecretRef: mirrorv1alpha1.SecretKeyRef{Name: t.Name + "-src-ca", Key: caKey}},
+	t.Spec.SourceCABundles = []mirrorv1.SourceCABundle{
+		{Registry: ghcrRegistry, SecretRef: mirrorv1.SecretKeyRef{Name: t.Name + "-src-ca", Key: caKey}},
 	}
 }
 
@@ -142,7 +142,7 @@ var _ = Describe("source Secrets of a ClusterMirrorTarget", func() {
 	)
 
 	DescribeTable("rejects two entries for one registry",
-		func(name string, mutate func(*mirrorv1alpha1.ClusterMirrorTarget), message string) {
+		func(name string, mutate func(*mirrorv1.ClusterMirrorTarget), message string) {
 			for _, s := range append(targetSecrets(name), sourceSecrets(name)...) {
 				Expect(k8sClient.Create(ctx, s)).To(Succeed())
 				DeferCleanup(k8sClient.Delete, ctx, s)
@@ -158,13 +158,13 @@ var _ = Describe("source Secrets of a ClusterMirrorTarget", func() {
 				HaveField("Message", ContainSubstring(message)),
 			))
 		},
-		Entry("credentials by Docker Hub alias", "tgt-src-dup", func(t *mirrorv1alpha1.ClusterMirrorTarget) {
+		Entry("credentials by Docker Hub alias", "tgt-src-dup", func(t *mirrorv1.ClusterMirrorTarget) {
 			t.Spec.SourceCredentials = append(t.Spec.SourceCredentials,
-				mirrorv1alpha1.SourceCredential{Registry: dockerHubHost, SecretRef: &mirrorv1alpha1.SecretRef{Name: t.Name + "-src-hub"}})
+				mirrorv1.SourceCredential{Registry: dockerHubHost, SecretRef: &mirrorv1.SecretRef{Name: t.Name + "-src-hub"}})
 		}, "sourceCredentials"),
-		Entry("CA bundles by case", "tgt-src-dupca", func(t *mirrorv1alpha1.ClusterMirrorTarget) {
+		Entry("CA bundles by case", "tgt-src-dupca", func(t *mirrorv1.ClusterMirrorTarget) {
 			t.Spec.SourceCABundles = append(t.Spec.SourceCABundles,
-				mirrorv1alpha1.SourceCABundle{Registry: "GHCR.io", SecretRef: t.Spec.SourceCABundles[0].SecretRef})
+				mirrorv1.SourceCABundle{Registry: "GHCR.io", SecretRef: t.Spec.SourceCABundles[0].SecretRef})
 		}, "sourceCABundles"),
 	)
 })

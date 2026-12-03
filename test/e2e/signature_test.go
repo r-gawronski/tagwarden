@@ -98,7 +98,7 @@ var _ = Describe("Cosign signature verification", Ordered, Label("signatures"), 
 		if trustedRoot != nil {
 			spec["trustedRoot"] = trustedRoot
 		}
-		b, err := json.Marshal(obj{"apiVersion": "mirror.tagwarden.dev/v1alpha1", "kind": "ClusterMirrorTarget",
+		b, err := json.Marshal(obj{"apiVersion": "mirror.tagwarden.dev/v1", "kind": "ClusterMirrorTarget",
 			"metadata": obj{"name": name}, "spec": spec})
 		ExpectWithOffset(1, err).NotTo(HaveOccurred())
 		return string(b)
@@ -112,7 +112,7 @@ var _ = Describe("Cosign signature verification", Ordered, Label("signatures"), 
 		return e
 	}
 	mirror := func(name, targetName, repo string) string {
-		b, err := json.Marshal(obj{"apiVersion": "mirror.tagwarden.dev/v1alpha1", "kind": "ArtifactMirror",
+		b, err := json.Marshal(obj{"apiVersion": "mirror.tagwarden.dev/v1", "kind": "ArtifactMirror",
 			"metadata": obj{"name": name, "namespace": e2eTeam},
 			"spec": obj{
 				"targetRef": targetName, "schedule": "0 0 1 1 *",
@@ -245,7 +245,7 @@ var _ = Describe("Cosign signature verification", Ordered, Label("signatures"), 
 
 	It("does not let an ArtifactMirror carry verification fields", func() {
 		cmd := exec.Command("kubectl", "apply", "-f", "-")
-		cmd.Stdin = strings.NewReader(`{"apiVersion":"mirror.tagwarden.dev/v1alpha1","kind":"ArtifactMirror",` +
+		cmd.Stdin = strings.NewReader(`{"apiVersion":"mirror.tagwarden.dev/v1","kind":"ArtifactMirror",` +
 			`"metadata":{"name":"sig-off","namespace":"` + e2eTeam + `"},"spec":{"targetRef":"e2e-sig-block",` +
 			`"schedule":"0 0 1 1 *","source":{"registry":"` + sourceRegistry + `","repository":"e2e/unsigned"},` +
 			`"target":{"project":"sig","repository":"e2e/sig-off"},"verification":{"action":"Report"}}}`)

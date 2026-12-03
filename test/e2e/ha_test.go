@@ -27,7 +27,7 @@ import (
 	. "github.com/onsi/gomega"
 	"k8s.io/apimachinery/pkg/api/meta"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/test/utils"
 )
 
@@ -99,13 +99,13 @@ var _ = Describe("High availability", Ordered, Label("ha"), func() {
 		By("requesting a sync")
 		stamp := time.Now().UTC().Format(time.RFC3339Nano)
 		_, err = utils.Run(exec.Command("kubectl", "annotate", "artifactmirror", "app", "-n", e2eTeam,
-			"--overwrite", mirrorv1alpha1.SyncNowAnnotation+"="+stamp))
+			"--overwrite", mirrorv1.SyncNowAnnotation+"="+stamp))
 		Expect(err).NotTo(HaveOccurred())
 		Eventually(func(g Gomega) {
 			r := getMirror(g, e2eTeam, "app").Status.LastSyncRequest
 			g.Expect(r).NotTo(BeNil())
 			g.Expect(r.Value).To(Equal(stamp))
-			g.Expect(r.Result).To(Equal(mirrorv1alpha1.SyncRequestStarted))
+			g.Expect(r.Result).To(Equal(mirrorv1.SyncRequestStarted))
 		}).Should(Succeed())
 	})
 })

@@ -25,7 +25,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/name"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/sbom"
 )
 
@@ -61,8 +61,8 @@ const MaxSBOMFailures = 10
 type SBOM struct {
 	// Mode is PreferUpstream or Generate; the controller leaves SBOM unset
 	// for Disabled.
-	Mode     v1alpha1.SBOMMode   `json:"mode"`
-	Format   v1alpha1.SBOMFormat `json:"format"`
+	Mode     mirrorv1.SBOMMode   `json:"mode"`
+	Format   mirrorv1.SBOMFormat `json:"format"`
 	Required bool                `json:"required,omitempty"`
 	// Signing makes the Job sign each generated SBOM with the key at
 	// SBOMSigningKeyFile. No key material goes into the spec.
@@ -81,7 +81,7 @@ type SBOMGenerator struct {
 	Image string `json:"image,omitempty"`
 	// Timeout is the generation timeout of one platform child.
 	Timeout metav1.Duration     `json:"timeout"`
-	JavaDB  v1alpha1.JavaDBMode `json:"javaDB"`
+	JavaDB  mirrorv1.JavaDBMode `json:"javaDB"`
 	// JavaDBRepository is <registry>/<repository>:<tag> in the target
 	// registry, required with JavaDB PerJob.
 	JavaDBRepository string `json:"javaDBRepository,omitempty"`
@@ -98,7 +98,7 @@ type SBOMFailure struct {
 }
 
 func (s *SBOM) validate(target name.Repository, gate *Gate) error {
-	if s.Mode != v1alpha1.SBOMModePreferUpstream && s.Mode != v1alpha1.SBOMModeGenerate {
+	if s.Mode != mirrorv1.SBOMModePreferUpstream && s.Mode != mirrorv1.SBOMModeGenerate {
 		return fmt.Errorf("mode: unknown value %q", s.Mode)
 	}
 	if !sbom.Format(s.Format).Valid() {
@@ -124,10 +124,10 @@ func (s *SBOM) validate(target name.Repository, gate *Gate) error {
 	return nil
 }
 
-func validateJavaDB(mode v1alpha1.JavaDBMode, repo string, target name.Repository) error {
+func validateJavaDB(mode mirrorv1.JavaDBMode, repo string, target name.Repository) error {
 	switch mode {
-	case v1alpha1.JavaDBDisabled:
-	case v1alpha1.JavaDBPerJob:
+	case mirrorv1.JavaDBDisabled:
+	case mirrorv1.JavaDBPerJob:
 		ref, err := name.NewTag(repo, name.StrictValidation)
 		if err != nil {
 			return fmt.Errorf("javaDBRepository: %w", err)

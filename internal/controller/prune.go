@@ -26,7 +26,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 )
 
@@ -40,7 +40,7 @@ const pruneHeldNote = "prune skipped: another mirror of the same target reposito
 // asked for by name. It is empty unless spec.tags.prune is on and m is not
 // suspended; the caller has already checked that the target allows m. held
 // is true when a pattern mirror holds every tag, so nothing is prunable.
-func (r *ArtifactMirrorReconciler) prunable(ctx context.Context, t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror) (out []syncspec.SyncedTag, held bool, err error) {
+func (r *ArtifactMirrorReconciler) prunable(ctx context.Context, t *mirrorv1.ClusterMirrorTarget, m *mirrorv1.ArtifactMirror) (out []syncspec.SyncedTag, held bool, err error) {
 	if !m.Spec.Tags.Prune || m.Spec.Suspend || len(m.Status.Owned) == 0 {
 		return nil, false, nil
 	}
@@ -57,7 +57,7 @@ func (r *ArtifactMirrorReconciler) prunable(ctx context.Context, t *mirrorv1alph
 }
 
 // notePruneHeld adds pruneHeldNote to the Synced condition once.
-func notePruneHeld(m *mirrorv1alpha1.ArtifactMirror) {
+func notePruneHeld(m *mirrorv1.ArtifactMirror) {
 	c := meta.FindStatusCondition(m.Status.Conditions, ConditionSynced)
 	if c == nil || strings.Contains(c.Message, pruneHeldNote) {
 		return
@@ -66,7 +66,7 @@ func notePruneHeld(m *mirrorv1alpha1.ArtifactMirror) {
 }
 
 // reasonTagPruned is the Event reason for a tag a sync deleted.
-const reasonTagPruned = mirrorv1alpha1.EventReasonTagPruned
+const reasonTagPruned = mirrorv1.EventReasonTagPruned
 
 // checkPruned refuses a report that prunes what the controller did not
 // offer (threat model T12): prune must be on, and every pruned tag must be
@@ -75,12 +75,12 @@ const reasonTagPruned = mirrorv1alpha1.EventReasonTagPruned
 // owned still holds what the Job was sent. A re-scan prunes nothing;
 // ParseReport refuses it. Dropped tags are only forgotten, and mergeOwned
 // ignores any that do not match the record.
-func checkPruned(m *mirrorv1alpha1.ArtifactMirror, rep syncspec.Report) error {
+func checkPruned(m *mirrorv1.ArtifactMirror, rep syncspec.Report) error {
 	for _, p := range rep.Pruned {
 		switch {
 		case !m.Spec.Tags.Prune:
 			return errors.New("report: pruned tags with prune off")
-		case !slices.Contains(m.Status.Owned, mirrorv1alpha1.SyncedTag{Tag: p.Tag, Digest: p.Digest}),
+		case !slices.Contains(m.Status.Owned, mirrorv1.SyncedTag{Tag: p.Tag, Digest: p.Digest}),
 			slices.Contains(m.Spec.Tags.Tags, p.Tag),
 			slices.ContainsFunc(rep.Synced, func(s syncspec.SyncedTag) bool { return s.Tag == p.Tag }):
 			return errors.New("report: pruned a tag that was not offered")

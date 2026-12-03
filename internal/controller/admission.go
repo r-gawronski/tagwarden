@@ -37,7 +37,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 )
 
 // Concurrency limits for sync Jobs (threat model T10). A mirror whose
@@ -58,7 +58,7 @@ func (l jobLimits) capped() bool { return l.global > 0 || l.perRegistry > 0 }
 
 // registryCaps returns limits.maxRunningJobs per registryKey. Targets that
 // share a registry share the cap, and the smallest value wins.
-func registryCaps(targets []mirrorv1alpha1.ClusterMirrorTarget) map[string]int32 {
+func registryCaps(targets []mirrorv1.ClusterMirrorTarget) map[string]int32 {
 	caps := map[string]int32{}
 	for i := range targets {
 		t := &targets[i]
@@ -73,15 +73,15 @@ func registryCaps(targets []mirrorv1alpha1.ClusterMirrorTarget) map[string]int32
 }
 
 // jobLimitsOf returns the caps that apply to t.
-func jobLimitsOf(global int32, targets []mirrorv1alpha1.ClusterMirrorTarget, t *mirrorv1alpha1.ClusterMirrorTarget) jobLimits {
+func jobLimitsOf(global int32, targets []mirrorv1.ClusterMirrorTarget, t *mirrorv1.ClusterMirrorTarget) jobLimits {
 	k := registryKey(t.Spec.Registry)
 	return jobLimits{global: global, registry: k, perRegistry: registryCaps(targets)[k]}
 }
 
 // jobLimits lists the targets, which the cache serves, and returns the caps
 // of t.
-func (r *ArtifactMirrorReconciler) jobLimits(ctx context.Context, t *mirrorv1alpha1.ClusterMirrorTarget) (jobLimits, error) {
-	var list mirrorv1alpha1.ClusterMirrorTargetList
+func (r *ArtifactMirrorReconciler) jobLimits(ctx context.Context, t *mirrorv1.ClusterMirrorTarget) (jobLimits, error) {
+	var list mirrorv1.ClusterMirrorTargetList
 	if err := r.List(ctx, &list); err != nil {
 		return jobLimits{}, err
 	}
@@ -196,7 +196,7 @@ func (r *AdmissionReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ct
 	if err := r.APIReader.List(ctx, &jobs, client.InNamespace(r.Namespace), client.HasLabels{LabelMirror}); err != nil {
 		return ctrl.Result{}, err
 	}
-	var targets mirrorv1alpha1.ClusterMirrorTargetList
+	var targets mirrorv1.ClusterMirrorTargetList
 	if err := r.List(ctx, &targets); err != nil {
 		return ctrl.Result{}, err
 	}
@@ -307,6 +307,6 @@ func (r *AdmissionReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			return ok
 		}))).
 		Watches(&batchv1.CronJob{}, all).
-		Watches(&mirrorv1alpha1.ClusterMirrorTarget{}, all).
+		Watches(&mirrorv1.ClusterMirrorTarget{}, all).
 		Complete(r)
 }

@@ -30,7 +30,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 )
 
@@ -41,18 +41,18 @@ const (
 	chartRepo   = "stable/app"
 )
 
-func helmMirror(namespace, name, host, repository string) *mirrorv1alpha1.ArtifactMirror {
+func helmMirror(namespace, name, host, repository string) *mirrorv1.ArtifactMirror {
 	m := newMirror(namespace, name)
-	m.Spec.Type = mirrorv1alpha1.ArtifactTypeHelmRepo
+	m.Spec.Type = mirrorv1.ArtifactTypeHelmRepo
 	m.Spec.RequiredPlatforms = nil
-	m.Spec.Source = mirrorv1alpha1.Source{Registry: mirrorv1alpha1.RegistryHost(host), Repository: repository}
+	m.Spec.Source = mirrorv1.Source{Registry: mirrorv1.RegistryHost(host), Repository: repository}
 	m.Spec.Target.Repository = ""
 	return m
 }
 
-func provenance(host mirrorv1alpha1.RegistryHost, prefix, secret string) mirrorv1alpha1.SourceVerification {
-	return mirrorv1alpha1.SourceVerification{Registry: host, RepositoryPrefix: prefix,
-		HelmProvenance: &mirrorv1alpha1.HelmProvenance{KeyringSecretRef: mirrorv1alpha1.KeyringSecretKeyRef{Name: secret, Key: keyringKey}}}
+func provenance(host mirrorv1.RegistryHost, prefix, secret string) mirrorv1.SourceVerification {
+	return mirrorv1.SourceVerification{Registry: host, RepositoryPrefix: prefix,
+		HelmProvenance: &mirrorv1.HelmProvenance{KeyringSecretRef: mirrorv1.KeyringSecretKeyRef{Name: secret, Key: keyringKey}}}
 }
 
 func keyringSecret(name string) *corev1.Secret {
@@ -66,7 +66,7 @@ func keyringSecret(name string) *corev1.Secret {
 
 func TestHelmProvenanceFor(t *testing.T) {
 	tg := validTarget("t")
-	tg.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{
+	tg.Spec.SourceVerification = []mirrorv1.SourceVerification{
 		provenance(chartsHostA, "", "host-ring"),
 		provenance(chartsHostA, "stable", "stable-ring"),
 		provenance(chartsHostA, chartRepo, "app-ring"),
@@ -92,7 +92,7 @@ func TestHelmProvenanceFor(t *testing.T) {
 		}
 	}
 	m := helmMirror("ns", "m", chartsHostA, chartRepo)
-	m.Spec.Type = mirrorv1alpha1.ArtifactTypeHelmOCI
+	m.Spec.Type = mirrorv1.ArtifactTypeHelmOCI
 	if helmProvenanceFor(tg, m) != nil {
 		t.Error("a HelmOCI mirror got a classic repository keyring")
 	}
@@ -108,10 +108,10 @@ var _ = Describe("HelmRepo mirrors", func() {
 		DeferCleanup(k8sClient.Delete, ctx, keyring)
 	})
 
-	readyTarget := func(name string, mutate ...func(*mirrorv1alpha1.ClusterMirrorTarget)) {
-		t := createReadyTarget(name, append([]func(*mirrorv1alpha1.ClusterMirrorTarget){func(t *mirrorv1alpha1.ClusterMirrorTarget) {
+	readyTarget := func(name string, mutate ...func(*mirrorv1.ClusterMirrorTarget)) {
+		t := createReadyTarget(name, append([]func(*mirrorv1.ClusterMirrorTarget){func(t *mirrorv1.ClusterMirrorTarget) {
 			t.Spec.AllowedSources = append(t.Spec.AllowedSources, chartsHostA, chartsHostB)
-			t.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{provenance(chartsHostA, "stable", keyring.Name)}
+			t.Spec.SourceVerification = []mirrorv1.SourceVerification{provenance(chartsHostA, "stable", keyring.Name)}
 		}}, mutate...)...)
 		DeferCleanup(func() {
 			Expect(k8sClient.Delete(ctx, t)).To(Succeed())
@@ -129,18 +129,18 @@ var _ = Describe("HelmRepo mirrors", func() {
 		unsigned.Spec.TargetRef = target
 		elsewhere := helmMirror(teamA, "helm-other", chartsHostA, "incubator/app")
 		elsewhere.Spec.TargetRef = target
-		for _, m := range []*mirrorv1alpha1.ArtifactMirror{signed, unsigned, elsewhere} {
+		for _, m := range []*mirrorv1.ArtifactMirror{signed, unsigned, elsewhere} {
 			createMirror(m)
 			Eventually(mirrorReady(m)).Should(HaveField("Status", metav1.ConditionTrue))
 		}
-		spec := func(m *mirrorv1alpha1.ArtifactMirror) syncspec.Spec {
+		spec := func(m *mirrorv1.ArtifactMirror) syncspec.Spec {
 			var cm corev1.ConfigMap
 			Expect(k8sClient.Get(ctx, objectKey(m), &cm)).To(Succeed())
 			s, err := syncspec.Decode(bytes.NewReader([]byte(cm.Data["spec.json"])))
 			Expect(err).NotTo(HaveOccurred())
 			return s
 		}
-		volumes := func(m *mirrorv1alpha1.ArtifactMirror) []string {
+		volumes := func(m *mirrorv1.ArtifactMirror) []string {
 			cj, err := cronJob(m)()
 			Expect(err).NotTo(HaveOccurred())
 			names := make([]string, 0, len(cj.Spec.JobTemplate.Spec.Template.Spec.Volumes))
@@ -154,7 +154,7 @@ var _ = Describe("HelmRepo mirrors", func() {
 		Expect(s.Provenance).To(BeTrue())
 		Expect(s.Source).To(Equal(chartsHostA + "/stable/app"))
 		Expect(volumes(signed)).To(ContainElement("source-keyring"))
-		for _, m := range []*mirrorv1alpha1.ArtifactMirror{unsigned, elsewhere} {
+		for _, m := range []*mirrorv1.ArtifactMirror{unsigned, elsewhere} {
 			Expect(spec(m).Type).To(Equal(syncspec.TypeHelmRepo))
 			Expect(spec(m).Provenance).To(BeFalse())
 			Expect(volumes(m)).NotTo(ContainElement("source-keyring"))
@@ -165,8 +165,8 @@ var _ = Describe("HelmRepo mirrors", func() {
 		readyTarget(target)
 		first := newMirror(teamA, "conflict-a-oci")
 		first.Spec.TargetRef = target
-		first.Spec.Type = mirrorv1alpha1.ArtifactTypeHelmOCI
-		first.Spec.Source = mirrorv1alpha1.Source{Registry: chartsHostB, Repository: chartRepo}
+		first.Spec.Type = mirrorv1.ArtifactTypeHelmOCI
+		first.Spec.Source = mirrorv1.Source{Registry: chartsHostB, Repository: chartRepo}
 		first.Spec.Target.Repository = ""
 		createMirror(first)
 		Eventually(mirrorReady(first)).Should(HaveField("Status", metav1.ConditionTrue))
@@ -181,7 +181,7 @@ var _ = Describe("HelmRepo mirrors", func() {
 		// An Image mirror of the same source still shares the HelmOCI path.
 		same := newMirror(teamB, "conflict-c-image")
 		same.Spec.TargetRef = target
-		same.Spec.Source = mirrorv1alpha1.Source{Registry: chartsHostB, Repository: chartRepo}
+		same.Spec.Source = mirrorv1.Source{Registry: chartsHostB, Repository: chartRepo}
 		same.Spec.Target.Repository = ""
 		createMirror(same)
 		Eventually(mirrorReady(same)).Should(HaveField("Status", metav1.ConditionTrue))
@@ -190,9 +190,9 @@ var _ = Describe("HelmRepo mirrors", func() {
 	It("refuses a cloud identity for a classic repository", func() {
 		name := "tgt-helm-cloud"
 		const acr = "charts.azurecr.io"
-		readyTarget(name, useAzure, func(t *mirrorv1alpha1.ClusterMirrorTarget) {
+		readyTarget(name, useAzure, func(t *mirrorv1.ClusterMirrorTarget) {
 			t.Spec.AllowedSources = append(t.Spec.AllowedSources, acr)
-			t.Spec.SourceCredentials = []mirrorv1alpha1.SourceCredential{{Registry: acr, AzureWorkloadIdentity: &mirrorv1alpha1.AzureWorkloadIdentityAuth{}}}
+			t.Spec.SourceCredentials = []mirrorv1.SourceCredential{{Registry: acr, AzureWorkloadIdentity: &mirrorv1.AzureWorkloadIdentityAuth{}}}
 		})
 		m := helmMirror(teamA, "helm-cloud", acr, chartRepo)
 		m.Spec.TargetRef = name
@@ -205,10 +205,10 @@ var _ = Describe("HelmRepo mirrors", func() {
 	})
 
 	DescribeTable("reports an unusable sourceVerification",
-		func(name string, mutate func(*mirrorv1alpha1.ClusterMirrorTarget, *corev1.Secret), reason, message string) {
+		func(name string, mutate func(*mirrorv1.ClusterMirrorTarget, *corev1.Secret), reason, message string) {
 			ring := keyringSecret(name + "-ring")
 			t := newTarget(name)
-			t.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{provenance(chartsHostA, "", ring.Name)}
+			t.Spec.SourceVerification = []mirrorv1.SourceVerification{provenance(chartsHostA, "", ring.Name)}
 			mutate(t, ring)
 			for _, s := range append(targetSecrets(name), ring) {
 				Expect(k8sClient.Create(ctx, s)).To(Succeed())
@@ -223,16 +223,16 @@ var _ = Describe("HelmRepo mirrors", func() {
 				HaveField("Message", ContainSubstring(message))))
 			expectNoSecrets(cond.Message)
 		},
-		Entry("a keyring that does not parse", "tgt-ring-bad", func(_ *mirrorv1alpha1.ClusterMirrorTarget, s *corev1.Secret) {
+		Entry("a keyring that does not parse", "tgt-ring-bad", func(_ *mirrorv1.ClusterMirrorTarget, s *corev1.Secret) {
 			s.Data[keyringKey] = []byte("not a keyring")
 		}, ReasonInvalidSecret, "is not an OpenPGP public keyring"),
-		Entry("a missing key in the Secret", "tgt-ring-nokey", func(_ *mirrorv1alpha1.ClusterMirrorTarget, s *corev1.Secret) {
+		Entry("a missing key in the Secret", "tgt-ring-nokey", func(_ *mirrorv1.ClusterMirrorTarget, s *corev1.Secret) {
 			s.Data = map[string][]byte{"wrong-key": []byte("x")}
 		}, ReasonInvalidSecret, "key pubring.gpg"),
-		Entry("a missing Secret", "tgt-ring-none", func(t *mirrorv1alpha1.ClusterMirrorTarget, _ *corev1.Secret) {
+		Entry("a missing Secret", "tgt-ring-none", func(t *mirrorv1.ClusterMirrorTarget, _ *corev1.Secret) {
 			t.Spec.SourceVerification[0].HelmProvenance.KeyringSecretRef.Name = "does-not-exist"
 		}, ReasonSecretNotFound, "does-not-exist"),
-		Entry("two entries for one host spelled differently", "tgt-ring-dup", func(t *mirrorv1alpha1.ClusterMirrorTarget, s *corev1.Secret) {
+		Entry("two entries for one host spelled differently", "tgt-ring-dup", func(t *mirrorv1.ClusterMirrorTarget, s *corev1.Secret) {
 			t.Spec.SourceVerification = append(t.Spec.SourceVerification, provenance("CHARTS.example.com", "", s.Name))
 		}, ReasonInvalidSpec, "sourceVerification has two entries"),
 	)
@@ -242,19 +242,19 @@ var _ = Describe("HelmRepo mirrors", func() {
 // image's user mirror, so auto-mirror must not defer to it.
 func TestUserMirrorIgnoresHelmRepo(t *testing.T) {
 	scheme := goldenScheme(t)
-	idx := func(o client.Object) []string { return []string{targetKey(o.(*mirrorv1alpha1.ArtifactMirror))} }
+	idx := func(o client.Object) []string { return []string{targetKey(o.(*mirrorv1.ArtifactMirror))} }
 	user := helmMirror("ns", "user", chartsHostA, chartRepo)
 	user.Spec.TargetRef, user.Spec.Target.Project = "t", labelMirror
 	r := &AutoMirrorReconciler{Client: fake.NewClientBuilder().WithScheme(scheme).
-		WithIndex(&mirrorv1alpha1.ArtifactMirror{}, indexTargetKey, idx).WithObjects(user).Build()}
+		WithIndex(&mirrorv1.ArtifactMirror{}, indexTargetKey, idx).WithObjects(user).Build()}
 	desired := newMirror("ns", "desired")
-	desired.Spec.Type = mirrorv1alpha1.ArtifactTypeImage
+	desired.Spec.Type = mirrorv1.ArtifactTypeImage
 	desired.Spec.Source = user.Spec.Source
-	desired.Spec.TargetRef, desired.Spec.Target = "t", mirrorv1alpha1.Target{Project: labelMirror}
+	desired.Spec.TargetRef, desired.Spec.Target = "t", mirrorv1.Target{Project: labelMirror}
 	if got, err := r.userMirror(context.Background(), desired); err != nil || got != nil {
 		t.Fatalf("HelmRepo mirror taken for an image mirror: %v, %v", got, err)
 	}
-	user.Spec.Type = mirrorv1alpha1.ArtifactTypeHelmOCI
+	user.Spec.Type = mirrorv1.ArtifactTypeHelmOCI
 	if err := r.Update(context.Background(), user); err != nil {
 		t.Fatal(err)
 	}

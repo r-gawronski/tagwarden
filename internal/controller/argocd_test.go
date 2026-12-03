@@ -25,7 +25,7 @@ import (
 	batchv1 "k8s.io/api/batch/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 )
 
 const (
@@ -39,7 +39,7 @@ const (
 func TestArgoTracking(t *testing.T) {
 	m := newMirror(teamA, "unit")
 	own := "apps-web:mirror.tagwarden.dev/ArtifactMirror:team-a/unit"
-	with := func(annotations, labels map[string]string) *mirrorv1alpha1.ArtifactMirror {
+	with := func(annotations, labels map[string]string) *mirrorv1.ArtifactMirror {
 		c := m.DeepCopy()
 		c.Annotations, c.Labels = annotations, labels
 		return c
@@ -48,7 +48,7 @@ func TestArgoTracking(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		mode     string
-		mirror   *mirrorv1alpha1.ArtifactMirror
+		mirror   *mirrorv1.ArtifactMirror
 		wantID   string
 		wantLbl  string
 		mismatch string
@@ -97,8 +97,8 @@ func TestArgoTracking(t *testing.T) {
 }
 
 var _ = Describe("Argo CD tracking", func() {
-	cjMeta := func(m *mirrorv1alpha1.ArtifactMirror) func() (*batchv1.CronJob, error) { return cronJob(m) }
-	trackedMirror := func(name string, annotations, labels map[string]string) *mirrorv1alpha1.ArtifactMirror {
+	cjMeta := func(m *mirrorv1.ArtifactMirror) func() (*batchv1.CronJob, error) { return cronJob(m) }
+	trackedMirror := func(name string, annotations, labels map[string]string) *mirrorv1.ArtifactMirror {
 		m := newMirror(teamA, name)
 		m.Annotations, m.Labels = annotations, labels
 		return m
@@ -146,7 +146,7 @@ var _ = Describe("Argo CD tracking", func() {
 		Expect(cj.Labels).NotTo(HaveKey(instanceKey))
 
 		// A reconcile without a state change adds no second Event.
-		updateMirror(m, func(m *mirrorv1alpha1.ArtifactMirror) { m.Labels["example.com/touch"] = "1" })
+		updateMirror(m, func(m *mirrorv1.ArtifactMirror) { m.Labels["example.com/touch"] = "1" })
 		Consistently(func() int {
 			n := 0
 			for _, e := range recorder.Events(teamA, m.Name) {
@@ -166,7 +166,7 @@ var _ = Describe("Argo CD tracking", func() {
 			g.Expect(err).NotTo(HaveOccurred())
 			g.Expect(cj.Annotations).To(HaveKey(trackingID))
 		}).Should(Succeed())
-		updateMirror(m, func(m *mirrorv1alpha1.ArtifactMirror) { delete(m.Annotations, trackingID) })
+		updateMirror(m, func(m *mirrorv1.ArtifactMirror) { delete(m.Annotations, trackingID) })
 		Eventually(func(g Gomega) {
 			cj, err := cjMeta(m)()
 			g.Expect(err).NotTo(HaveOccurred())
@@ -198,7 +198,7 @@ var _ = Describe("Argo CD tracking", func() {
 		Eventually(func() map[string]string { cj, _ := cjMeta(m)(); return cj.GetLabels() }).Should(HaveKey(instanceKey))
 		cj, _ := cjMeta(m)()
 		updates := writes.Load()
-		updateMirror(m, func(m *mirrorv1alpha1.ArtifactMirror) { m.Labels["example.com/touch"] = "1" })
+		updateMirror(m, func(m *mirrorv1.ArtifactMirror) { m.Labels["example.com/touch"] = "1" })
 		Consistently(func() string { got, _ := cjMeta(m)(); return got.ResourceVersion }, "2s").Should(Equal(cj.ResourceVersion))
 		Expect(writes.Load()).To(Equal(updates), "CronJob or ConfigMap update calls")
 	})

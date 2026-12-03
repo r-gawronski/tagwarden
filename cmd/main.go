@@ -46,7 +46,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/metrics/filters"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/controller"
 	"github.com/r-gawronski/tagwarden/internal/synccmd"
 	// +kubebuilder:scaffold:imports
@@ -63,7 +63,7 @@ var (
 func init() {
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 
-	utilruntime.Must(mirrorv1alpha1.AddToScheme(scheme))
+	utilruntime.Must(mirrorv1.AddToScheme(scheme))
 	// +kubebuilder:scaffold:scheme
 }
 

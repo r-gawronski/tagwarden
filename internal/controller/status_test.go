@@ -37,7 +37,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/metrics"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 )
 
@@ -79,7 +79,7 @@ func TestRecordJobRescanLeavesSyncState(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synced := metav1.NewTime(t0.Add(-time.Hour))
-			m := &mirrorv1alpha1.ArtifactMirror{}
+			m := &mirrorv1.ArtifactMirror{}
 			m.Status.LastSuccessfulSyncTime = &synced
 			meta.SetStatusCondition(&m.Status.Conditions, metav1.Condition{Type: ConditionSynced, Status: metav1.ConditionTrue, Reason: ReasonSynced})
 			job := finishedJobAt("j", TriggerRescan, t0)
@@ -113,7 +113,7 @@ func TestRecordJobRescanLeavesSyncState(t *testing.T) {
 func TestRecordJobsSyncAndRescanTogether(t *testing.T) {
 	const tag11 = "1.1"
 	t0 := time.Date(2026, 11, 4, 10, 0, 0, 0, time.UTC)
-	m := &mirrorv1alpha1.ArtifactMirror{}
+	m := &mirrorv1.ArtifactMirror{}
 	m.Namespace, m.Name = "ns", "m"
 	// Same second: the sync still goes first although its name sorts last.
 	rescanJob, syncJob := finishedJobAt("a-rescan", TriggerRescan, t0), finishedJobAt(syncName, "", t0)
@@ -124,13 +124,13 @@ func TestRecordJobsSyncAndRescanTogether(t *testing.T) {
 	reports := map[string]*corev1.ContainerStateTerminated{
 		syncName: termination(t, syncspec.ExitOK, v2(fpA, syncspec.GateOK, []string{tag11, tag10}, []string{tag11, tag10})),
 		"a-rescan": termination(t, syncspec.ExitOK, rescanReport(fpA, []string{tag10}, []string{tag11, tag10},
-			rescanFinding(tag11, t0, mirrorv1alpha1.VulnerableUntagged))),
+			rescanFinding(tag11, t0, mirrorv1.VulnerableUntagged))),
 	}
 	var ev pending
 	for _, f := range jobs {
 		recordJob(m, f.job, f.done, reports[f.job.Name], true, &ev)
 	}
-	if len(m.Status.Vulnerable) != 1 || m.Status.Vulnerable[0].Action != mirrorv1alpha1.VulnerableUntagged {
+	if len(m.Status.Vulnerable) != 1 || m.Status.Vulnerable[0].Action != mirrorv1.VulnerableUntagged {
 		t.Errorf("vulnerable %+v", m.Status.Vulnerable)
 	}
 	if c := meta.FindStatusCondition(m.Status.Conditions, ConditionSynced); c == nil || c.Status != metav1.ConditionTrue {
@@ -147,7 +147,7 @@ func TestRecordJobsSyncAndRescanTogether(t *testing.T) {
 
 func TestTrackSyncStartIgnoresRescan(t *testing.T) {
 	t0 := time.Date(2026, 11, 4, 10, 0, 0, 0, time.UTC)
-	m := &mirrorv1alpha1.ArtifactMirror{}
+	m := &mirrorv1.ArtifactMirror{}
 	m.Namespace, m.Name = "ns", "m"
 	syncJob, rescanJob := finishedJobAt("s", "", t0), finishedJobAt("r", TriggerRescan, t0.Add(time.Hour))
 	syncJob.Status.StartTime = &metav1.Time{Time: t0}
@@ -163,14 +163,14 @@ func TestTrackSyncStartIgnoresRescan(t *testing.T) {
 func TestRescanBase(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
-		synced []mirrorv1alpha1.SyncedTag
+		synced []mirrorv1.SyncedTag
 		want   int
 	}{
-		{"tags on the target", []mirrorv1alpha1.SyncedTag{{Tag: tag10}}, 1},
+		{"tags on the target", []mirrorv1.SyncedTag{{Tag: tag10}}, 1},
 		{"nothing synced", nil, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			tg, m := gatedFixture(mirrorv1alpha1.VulnerabilityGate{Enabled: true, Action: mirrorv1alpha1.GateActionBlock,
+			tg, m := gatedFixture(mirrorv1.VulnerabilityGate{Enabled: true, Action: mirrorv1.GateActionBlock,
 				RescanInterval: &metav1.Duration{Duration: time.Hour}})
 			old := metav1.NewTime(time.Now().Add(-48 * time.Hour))
 			m.Status.Synced, m.Status.LastSyncTime = tc.synced, &old
@@ -197,7 +197,7 @@ func TestRescanBase(t *testing.T) {
 func TestSyncStatusAppliesEachJobOnce(t *testing.T) {
 	const tag11 = "1.1"
 	t0 := time.Date(2026, 11, 4, 10, 0, 0, 0, time.UTC)
-	m := &mirrorv1alpha1.ArtifactMirror{}
+	m := &mirrorv1.ArtifactMirror{}
 	m.Namespace, m.Name = "ns", "m"
 	s := goldenScheme(t)
 	for _, add := range []func(*runtime.Scheme) error{batchv1.AddToScheme, corev1.AddToScheme} {
@@ -212,7 +212,7 @@ func TestSyncStatusAppliesEachJobOnce(t *testing.T) {
 	}{
 		{syncName, "", termination(t, syncspec.ExitOK, v2(fpA, syncspec.GateOK, []string{tag11, tag10}, []string{tag11, tag10}))},
 		{"a-rescan", TriggerRescan, termination(t, syncspec.ExitOK, rescanReport(fpA, []string{tag10}, []string{tag11, tag10},
-			rescanFinding(tag11, t0, mirrorv1alpha1.VulnerableUntagged)))},
+			rescanFinding(tag11, t0, mirrorv1.VulnerableUntagged)))},
 	} {
 		job := finishedJobAt(j.name, j.trigger, t0)
 		job.Namespace, job.UID = opsNS, types.UID(j.name)
@@ -235,10 +235,10 @@ func TestSyncStatusAppliesEachJobOnce(t *testing.T) {
 		r.markApplied(context.Background(), applied)
 		events = append(events, ev...)
 	}
-	if len(m.Status.Vulnerable) != 1 || m.Status.Vulnerable[0].Tag != tag11 || m.Status.Vulnerable[0].Action != mirrorv1alpha1.VulnerableUntagged {
+	if len(m.Status.Vulnerable) != 1 || m.Status.Vulnerable[0].Tag != tag11 || m.Status.Vulnerable[0].Action != mirrorv1.VulnerableUntagged {
 		t.Errorf("vulnerable %+v", m.Status.Vulnerable)
 	}
-	if got := tagsOf(m.Status.Synced, func(s mirrorv1alpha1.SyncedTag) string { return s.Tag }); !slices.Equal(got, []string{tag10}) {
+	if got := tagsOf(m.Status.Synced, func(s mirrorv1.SyncedTag) string { return s.Tag }); !slices.Equal(got, []string{tag10}) {
 		t.Errorf("synced %v", got)
 	}
 	count := map[string]int{}
@@ -255,9 +255,9 @@ func TestSyncStatusAppliesEachJobOnce(t *testing.T) {
 	}
 }
 
-func syncWithSelection(t *testing.T, sel *syncspec.Selection) (*mirrorv1alpha1.ArtifactMirror, pending) {
+func syncWithSelection(t *testing.T, sel *syncspec.Selection) (*mirrorv1.ArtifactMirror, pending) {
 	t.Helper()
-	m := &mirrorv1alpha1.ArtifactMirror{ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "sel"}}
+	m := &mirrorv1.ArtifactMirror{ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "sel"}}
 	job := finishedJobAt("j", "", time.Date(2026, 11, 4, 10, 0, 0, 0, time.UTC))
 	var ev pending
 	recordJob(m, job, finished(job), termination(t, syncspec.ExitOK, &syncspec.Report{V: syncspec.ReportVersion, Selection: sel}), false, &ev)
@@ -310,7 +310,7 @@ func TestRecordJobSelectionLeavesOthersAlone(t *testing.T) {
 	if c := meta.FindStatusCondition(m.Status.Conditions, ConditionSynced); c.Reason != ReasonSynced {
 		t.Errorf("no selection: %+v", c)
 	}
-	m = &mirrorv1alpha1.ArtifactMirror{}
+	m = &mirrorv1.ArtifactMirror{}
 	job := finishedJobAt("j", TriggerRescan, time.Now())
 	var ev pending
 	recordJob(m, job, finished(job), termination(t, syncspec.ExitOK, &syncspec.Report{V: syncspec.ReportVersion, Selection: &syncspec.Selection{}}), false, &ev)
@@ -331,7 +331,7 @@ func gaugeValue(t *testing.T, ns, name string) float64 {
 func TestReconcileDeletedMirrorDropsSelectedTagsSeries(t *testing.T) {
 	selectedTags.WithLabelValues("gone", "m").Set(3)
 	s := runtime.NewScheme()
-	if err := mirrorv1alpha1.AddToScheme(s); err != nil {
+	if err := mirrorv1.AddToScheme(s); err != nil {
 		t.Fatal(err)
 	}
 	r := &ArtifactMirrorReconciler{Client: fake.NewClientBuilder().WithScheme(s).Build(), Namespace: opsNS}
@@ -370,15 +370,15 @@ const (
 // and an unreadable report leave the record alone.
 func TestRecordJobOwned(t *testing.T) {
 	t0 := time.Date(2026, 11, 4, 10, 0, 0, 0, time.UTC)
-	m := &mirrorv1alpha1.ArtifactMirror{}
-	m.Status.Owned = []mirrorv1alpha1.SyncedTag{{Tag: "1", Digest: dig1}}
+	m := &mirrorv1.ArtifactMirror{}
+	m.Status.Owned = []mirrorv1.SyncedTag{{Tag: "1", Digest: dig1}}
 	run := func(trigger string, code int32, rep *syncspec.Report) {
 		job := finishedJobAt("j", trigger, t0)
 		var ev pending
 		recordJob(m, job, finished(job), termination(t, code, rep), false, &ev)
 	}
 	run("", syncspec.ExitOK, &syncspec.Report{V: 1, Synced: []syncspec.SyncedTag{{Tag: "2", Digest: dig2, Copied: true}, {Tag: "skipped", Digest: dig2}}})
-	want := []mirrorv1alpha1.SyncedTag{{Tag: "2", Digest: dig2}, {Tag: "1", Digest: dig1}}
+	want := []mirrorv1.SyncedTag{{Tag: "2", Digest: dig2}, {Tag: "1", Digest: dig1}}
 	if !slices.Equal(m.Status.Owned, want) {
 		t.Fatalf("owned %v, want %v", m.Status.Owned, want)
 	}
@@ -391,15 +391,15 @@ func TestRecordJobOwned(t *testing.T) {
 
 func TestRecordJobPruned(t *testing.T) {
 	t0 := time.Date(2026, 11, 4, 10, 0, 0, 0, time.UTC)
-	owned := []mirrorv1alpha1.SyncedTag{{Tag: "1", Digest: dig1}, {Tag: "2", Digest: dig2}, {Tag: "3", Digest: dig1}}
-	mirror := func(prune bool) *mirrorv1alpha1.ArtifactMirror {
-		m := &mirrorv1alpha1.ArtifactMirror{}
-		m.Spec.Tags = mirrorv1alpha1.TagSelector{Prune: prune, Tags: []string{"named"}}
+	owned := []mirrorv1.SyncedTag{{Tag: "1", Digest: dig1}, {Tag: "2", Digest: dig2}, {Tag: "3", Digest: dig1}}
+	mirror := func(prune bool) *mirrorv1.ArtifactMirror {
+		m := &mirrorv1.ArtifactMirror{}
+		m.Spec.Tags = mirrorv1.TagSelector{Prune: prune, Tags: []string{"named"}}
 		m.Status.Owned = slices.Clone(owned)
 		return m
 	}
 	st := func(tag, d string) syncspec.SyncedTag { return syncspec.SyncedTag{Tag: tag, Digest: d} }
-	run := func(m *mirrorv1alpha1.ArtifactMirror, trigger string, rep *syncspec.Report) pending {
+	run := func(m *mirrorv1.ArtifactMirror, trigger string, rep *syncspec.Report) pending {
 		job := finishedJobAt("j", trigger, t0)
 		var ev pending
 		recordJob(m, job, finished(job), termination(t, syncspec.ExitOK, rep), false, &ev)
@@ -410,7 +410,7 @@ func TestRecordJobPruned(t *testing.T) {
 		m := mirror(true)
 		ev := run(m, "", &syncspec.Report{V: 1, Synced: []syncspec.SyncedTag{{Tag: "4", Digest: dig2, Copied: true}}, Pruned: []syncspec.SyncedTag{st("1", dig1)},
 			Dropped: []syncspec.SyncedTag{st("2", dig2), st("gone", dig1)}})
-		want := []mirrorv1alpha1.SyncedTag{{Tag: "4", Digest: dig2}, {Tag: "3", Digest: dig1}}
+		want := []mirrorv1.SyncedTag{{Tag: "4", Digest: dig2}, {Tag: "3", Digest: dig1}}
 		if !slices.Equal(m.Status.Owned, want) {
 			t.Errorf("owned %v, want %v", m.Status.Owned, want)
 		}
@@ -436,7 +436,7 @@ func TestRecordJobPruned(t *testing.T) {
 		for i := range maxGateEvents + 5 {
 			s := st(fmt.Sprint("t", i), dig1)
 			pruned = append(pruned, s)
-			m.Status.Owned = append(m.Status.Owned, mirrorv1alpha1.SyncedTag{Tag: s.Tag, Digest: s.Digest})
+			m.Status.Owned = append(m.Status.Owned, mirrorv1.SyncedTag{Tag: s.Tag, Digest: s.Digest})
 		}
 		if ev := run(m, "", &syncspec.Report{V: 1, Synced: []syncspec.SyncedTag{}, Pruned: pruned}); len(ev) != 1+maxGateEvents {
 			t.Errorf("%d events", len(ev))
@@ -446,14 +446,14 @@ func TestRecordJobPruned(t *testing.T) {
 	// A report that prunes what the controller did not offer is not trusted
 	// at all (threat model T12).
 	for name, tc := range map[string]struct {
-		m   *mirrorv1alpha1.ArtifactMirror
+		m   *mirrorv1.ArtifactMirror
 		rep *syncspec.Report
 	}{
 		"tag not owned": {mirror(true), &syncspec.Report{V: 1, Synced: []syncspec.SyncedTag{}, Pruned: []syncspec.SyncedTag{st("other", dig1)}}},
 		"prune off":     {mirror(false), &syncspec.Report{V: 1, Synced: []syncspec.SyncedTag{}, Pruned: []syncspec.SyncedTag{st("1", dig1)}}},
-		"tag named in the spec": {func() *mirrorv1alpha1.ArtifactMirror {
+		"tag named in the spec": {func() *mirrorv1.ArtifactMirror {
 			m := mirror(true)
-			m.Status.Owned = append(m.Status.Owned, mirrorv1alpha1.SyncedTag{Tag: "named", Digest: dig1})
+			m.Status.Owned = append(m.Status.Owned, mirrorv1.SyncedTag{Tag: "named", Digest: dig1})
 			return m
 		}(), &syncspec.Report{V: 1, Synced: []syncspec.SyncedTag{}, Pruned: []syncspec.SyncedTag{st("named", dig1)}}},
 		"digest differs from the record": {mirror(true), &syncspec.Report{V: 1, Synced: []syncspec.SyncedTag{}, Pruned: []syncspec.SyncedTag{st("1", dig2)}}},
@@ -538,7 +538,7 @@ func TestApplyResultWithoutResult(t *testing.T) {
 		job := finishedJobAt("j", "", time.Date(2026, 11, 4, 10, 0, 0, 0, time.UTC))
 		done := finished(job)
 		done.Reason = tc.reason
-		c, rep := applyResult(&mirrorv1alpha1.ArtifactMirror{}, job, done, nil, false)
+		c, rep := applyResult(&mirrorv1.ArtifactMirror{}, job, done, nil, false)
 		if c.Reason != ReasonCrashed || c.Message != tc.want || rep != nil {
 			t.Errorf("%s: %s %q", tc.reason, c.Reason, c.Message)
 		}
@@ -559,7 +559,7 @@ func TestSyncStatusPodCacheLag(t *testing.T) {
 		{"pod really gone", false, ReasonCrashed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := &mirrorv1alpha1.ArtifactMirror{}
+			m := &mirrorv1.ArtifactMirror{}
 			m.Namespace, m.Name = "ns", "m"
 			s := goldenScheme(t)
 			for _, add := range []func(*runtime.Scheme) error{batchv1.AddToScheme, corev1.AddToScheme} {

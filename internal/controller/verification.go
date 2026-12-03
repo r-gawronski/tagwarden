@@ -28,7 +28,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 	"github.com/r-gawronski/tagwarden/internal/verify"
 )
@@ -37,20 +37,20 @@ import (
 const (
 	// ConditionTrustedRootReady reports on a target with keyless
 	// verification whether its trusted root can be used.
-	ConditionTrustedRootReady = mirrorv1alpha1.ConditionTrustedRootReady
+	ConditionTrustedRootReady = mirrorv1.ConditionTrustedRootReady
 	// ConditionSignatureVerified reports on a mirror with a matching
 	// cosign policy whether the tags of its last run verified.
-	ConditionSignatureVerified = mirrorv1alpha1.ConditionSignatureVerified
+	ConditionSignatureVerified = mirrorv1.ConditionSignatureVerified
 
-	ReasonInvalidVerificationPolicy = mirrorv1alpha1.ReasonInvalidVerificationPolicy
-	ReasonVerificationUnsupported   = mirrorv1alpha1.ReasonVerificationUnsupported
-	ReasonVerified                  = mirrorv1alpha1.ReasonVerified
-	ReasonUnverified                = mirrorv1alpha1.ReasonUnverified
+	ReasonInvalidVerificationPolicy = mirrorv1.ReasonInvalidVerificationPolicy
+	ReasonVerificationUnsupported   = mirrorv1.ReasonVerificationUnsupported
+	ReasonVerified                  = mirrorv1.ReasonVerified
+	ReasonUnverified                = mirrorv1.ReasonUnverified
 	// ReasonReportedUnverified is the SignatureVerified reason of tags
 	// that failed under action Report and were copied.
-	ReasonReportedUnverified = mirrorv1alpha1.ReasonReportedUnverified
+	ReasonReportedUnverified = mirrorv1.ReasonReportedUnverified
 
-	reasonSignatureUnverified = mirrorv1alpha1.EventReasonSignatureUnverified
+	reasonSignatureUnverified = mirrorv1.EventReasonSignatureUnverified
 	// maxSignatureEvents caps the Events of one run.
 	maxSignatureEvents = 5
 	// maxRootLifetime is the longest trusted root lifetime the controller
@@ -76,9 +76,9 @@ var trustedRootNotAfter = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 // longest repositoryPrefix that matches whole path segments. Every entry
 // takes part, whatever method it holds, so a longer entry without a method
 // for the mirror's type is not skipped. Nil when none covers the source.
-func verificationEntry(t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror) *mirrorv1alpha1.SourceVerification {
+func verificationEntry(t *mirrorv1.ClusterMirrorTarget, m *mirrorv1.ArtifactMirror) *mirrorv1.SourceVerification {
 	reg, repo := syncspec.CanonicalRegistry(string(m.Spec.Source.Registry)), m.Spec.Source.Repository
-	var best *mirrorv1alpha1.SourceVerification
+	var best *mirrorv1.SourceVerification
 	for i := range t.Spec.SourceVerification {
 		e := &t.Spec.SourceVerification[i]
 		if syncspec.CanonicalRegistry(string(e.Registry)) != reg {
@@ -97,8 +97,8 @@ func verificationEntry(t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.
 // helmProvenanceFor returns the provenance policy that covers the source of
 // a HelmRepo mirror, nil for other types or when the covering entry has none
 // (the mirror is then refused, see verificationUnsupported).
-func helmProvenanceFor(t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror) *mirrorv1alpha1.HelmProvenance {
-	if m.Spec.Type != mirrorv1alpha1.ArtifactTypeHelmRepo {
+func helmProvenanceFor(t *mirrorv1.ClusterMirrorTarget, m *mirrorv1.ArtifactMirror) *mirrorv1.HelmProvenance {
+	if m.Spec.Type != mirrorv1.ArtifactTypeHelmRepo {
 		return nil
 	}
 	if e := verificationEntry(t, m); e != nil {
@@ -109,8 +109,8 @@ func helmProvenanceFor(t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.
 
 // cosignFor returns the cosign policy that covers the source of an Image or
 // HelmOCI mirror, nil otherwise.
-func cosignFor(t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror) *mirrorv1alpha1.SourceVerification {
-	if m.Spec.Type == mirrorv1alpha1.ArtifactTypeHelmRepo {
+func cosignFor(t *mirrorv1.ClusterMirrorTarget, m *mirrorv1.ArtifactMirror) *mirrorv1.SourceVerification {
+	if m.Spec.Type == mirrorv1.ArtifactTypeHelmRepo {
 		return nil
 	}
 	if e := verificationEntry(t, m); e != nil && e.Cosign != nil {
@@ -121,31 +121,31 @@ func cosignFor(t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.Artifact
 
 // verificationUnsupported refuses a mirror whose covering entry has no
 // method for its type: nothing would be verified, so it must not run.
-func verificationUnsupported(t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror) string {
+func verificationUnsupported(t *mirrorv1.ClusterMirrorTarget, m *mirrorv1.ArtifactMirror) string {
 	e := verificationEntry(t, m)
 	switch {
 	case e == nil:
 		return ""
-	case m.Spec.Type == mirrorv1alpha1.ArtifactTypeHelmRepo && e.HelmProvenance == nil:
+	case m.Spec.Type == mirrorv1.ArtifactTypeHelmRepo && e.HelmProvenance == nil:
 		return fmt.Sprintf("sourceVerification for %s %s has no helmProvenance, the only method for type HelmRepo; add it or narrow repositoryPrefix",
 			e.Registry, e.RepositoryPrefix)
-	case m.Spec.Type != mirrorv1alpha1.ArtifactTypeHelmRepo && e.Cosign == nil:
+	case m.Spec.Type != mirrorv1.ArtifactTypeHelmRepo && e.Cosign == nil:
 		return fmt.Sprintf("sourceVerification for %s %s has no cosign policy, the only method for type %s; add it or narrow repositoryPrefix",
 			e.Registry, e.RepositoryPrefix, cmpType(m))
 	}
 	return ""
 }
 
-func cmpType(m *mirrorv1alpha1.ArtifactMirror) mirrorv1alpha1.ArtifactType {
+func cmpType(m *mirrorv1.ArtifactMirror) mirrorv1.ArtifactType {
 	if m.Spec.Type == "" {
-		return mirrorv1alpha1.ArtifactTypeImage
+		return mirrorv1.ArtifactTypeImage
 	}
 	return m.Spec.Type
 }
 
 // verificationSpec renders the cosign policy of the spec, nil when none
 // covers the mirror. The trusted root is set only for keyless policies.
-func verificationSpec(t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror) *syncspec.Verification {
+func verificationSpec(t *mirrorv1.ClusterMirrorTarget, m *mirrorv1.ArtifactMirror) *syncspec.Verification {
 	e := cosignFor(t, m)
 	if e == nil {
 		return nil
@@ -163,9 +163,9 @@ func verificationSpec(t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.A
 	return v
 }
 
-func cmpAction(a mirrorv1alpha1.VerificationAction) mirrorv1alpha1.VerificationAction {
+func cmpAction(a mirrorv1.VerificationAction) mirrorv1.VerificationAction {
 	if a == "" {
-		return mirrorv1alpha1.VerificationActionBlock
+		return mirrorv1.VerificationActionBlock
 	}
 	return a
 }
@@ -173,7 +173,7 @@ func cmpAction(a mirrorv1alpha1.VerificationAction) mirrorv1alpha1.VerificationA
 // verificationPolicyProblem checks every cosign policy of the target the way
 // the Job compiles it: keys parse and have an accepted type and size, each
 // subjectRegExp compiles within the program cap.
-func verificationPolicyProblem(t *mirrorv1alpha1.ClusterMirrorTarget) string {
+func verificationPolicyProblem(t *mirrorv1.ClusterMirrorTarget) string {
 	for _, e := range t.Spec.SourceVerification {
 		if e.Cosign == nil {
 			continue
@@ -194,7 +194,7 @@ func verificationPolicyProblem(t *mirrorv1alpha1.ClusterMirrorTarget) string {
 }
 
 // usesKeyless reports whether any cosign policy of t has keyless identities.
-func usesKeyless(t *mirrorv1alpha1.ClusterMirrorTarget) bool {
+func usesKeyless(t *mirrorv1.ClusterMirrorTarget) bool {
 	for _, e := range t.Spec.SourceVerification {
 		if e.Cosign != nil && len(e.Cosign.Keyless) > 0 {
 			return true
@@ -208,7 +208,7 @@ func usesKeyless(t *mirrorv1alpha1.ClusterMirrorTarget) bool {
 // the future. It returns nil without keyless policies. A root that
 // does not load is a problem for the Ready condition as well, through
 // verificationPolicyProblem and check; this one says why in detail.
-func (r *ClusterMirrorTargetReconciler) trustedRootCondition(ctx context.Context, t *mirrorv1alpha1.ClusterMirrorTarget, now time.Time) (*metav1.Condition, string, error) {
+func (r *ClusterMirrorTargetReconciler) trustedRootCondition(ctx context.Context, t *mirrorv1.ClusterMirrorTarget, now time.Time) (*metav1.Condition, string, error) {
 	if !usesKeyless(t) {
 		trustedRootNotAfter.DeleteLabelValues(t.Name)
 		return nil, "", nil
@@ -256,7 +256,7 @@ func (r *ClusterMirrorTargetReconciler) trustedRootCondition(ctx context.Context
 // digest, at most maxSignatureEvents per run. The report is untrusted: its
 // reasons, tags and digests were checked by ParseReport (threat model T12).
 // action is the mirror's current policy, not the one the report names.
-func recordSignatures(m *mirrorv1alpha1.ArtifactMirror, rep syncspec.Report, action mirrorv1alpha1.VerificationAction, ev *pending) {
+func recordSignatures(m *mirrorv1.ArtifactMirror, rep syncspec.Report, action mirrorv1.VerificationAction, ev *pending) {
 	v := rep.Verification
 	// A run that checked no tag, for example after a registry error, says
 	// nothing: keep the last verdict.
@@ -268,7 +268,7 @@ func recordSignatures(m *mirrorv1alpha1.ArtifactMirror, rep syncspec.Report, act
 	case v.Unverified == 0:
 		cond.Status, cond.Reason = metav1.ConditionTrue, ReasonVerified
 		cond.Message = fmt.Sprintf("%s verified", fmt.Sprintf("%d %s", v.Verified, plural(v.Verified, "tag")))
-	case action == mirrorv1alpha1.VerificationActionReport:
+	case action == mirrorv1.VerificationActionReport:
 		cond.Status, cond.Reason = metav1.ConditionFalse, ReasonReportedUnverified
 	default:
 		cond.Status, cond.Reason = metav1.ConditionFalse, ReasonUnverified
@@ -284,7 +284,7 @@ func recordSignatures(m *mirrorv1alpha1.ArtifactMirror, rep syncspec.Report, act
 			}
 		}
 		verb := "not copied"
-		if action == mirrorv1alpha1.VerificationActionReport {
+		if action == mirrorv1.VerificationActionReport {
 			verb = "reported only, not blocked"
 		}
 		cond.Message = capCondition(fmt.Sprintf("%d %s unverified, %s: %s", v.Unverified, plural(v.Unverified, "tag"), verb, strings.Join(parts, ", ")))
@@ -296,7 +296,7 @@ func recordSignatures(m *mirrorv1alpha1.ArtifactMirror, rep syncspec.Report, act
 }
 
 // verificationAction returns the action of the spec's policy, empty without one.
-func verificationAction(v *syncspec.Verification) mirrorv1alpha1.VerificationAction {
+func verificationAction(v *syncspec.Verification) mirrorv1.VerificationAction {
 	if v == nil {
 		return ""
 	}
@@ -306,8 +306,8 @@ func verificationAction(v *syncspec.Verification) mirrorv1alpha1.VerificationAct
 // recordSignatureReport applies the verification fields of the report of a
 // finished sync Job. Re-scans, an unparsable report and a mirror without a
 // policy are skipped.
-func recordSignatureReport(m *mirrorv1alpha1.ArtifactMirror, job *batchv1.Job, term *corev1.ContainerStateTerminated,
-	action mirrorv1alpha1.VerificationAction, ev *pending) {
+func recordSignatureReport(m *mirrorv1.ArtifactMirror, job *batchv1.Job, term *corev1.ContainerStateTerminated,
+	action mirrorv1.VerificationAction, ev *pending) {
 	if term == nil || action == "" || job.Annotations[AnnotationTrigger] == TriggerRescan {
 		return
 	}

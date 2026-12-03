@@ -23,7 +23,7 @@ import (
 	batchv1 "k8s.io/api/batch/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 )
 
 // A cap adds jobTemplate.spec.suspend and nothing else; without one the
@@ -60,7 +60,7 @@ func TestRenderCronJobWaitsChangesChecksum(t *testing.T) {
 	}
 }
 
-func mustSpec(t *testing.T, tg *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror) []byte {
+func mustSpec(t *testing.T, tg *mirrorv1.ClusterMirrorTarget, m *mirrorv1.ArtifactMirror) []byte {
 	t.Helper()
 	s := syncSpec(tg, m, []string{deniedCIDR})
 	b, err := json.MarshalIndent(s, "", "  ")

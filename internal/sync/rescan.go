@@ -22,7 +22,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/registry"
 	"github.com/r-gawronski/tagwarden/internal/tags"
 	"github.com/r-gawronski/tagwarden/internal/vuln"
@@ -96,7 +96,7 @@ func (s *syncer) rescanTag(ctx context.Context, tag string, res *Result) error {
 	}
 	if a.Scan.Verdict == vuln.FindingsFound {
 		a.Untag = s.untag(ctx, a, res)
-		if a.Untag == v1alpha1.VulnerableUntagged {
+		if a.Untag == mirrorv1.VulnerableUntagged {
 			res.Untagged = append(res.Untagged, a)
 			return nil
 		}
@@ -110,27 +110,27 @@ func (s *syncer) rescanTag(ctx context.Context, tag string, res *Result) error {
 // tag still points at the scanned digest. A refused delete keeps the tag,
 // as under Report, and is listed in res.Errors. A delete that finds no
 // tag is refused and listed in res.Errors.
-func (s *syncer) untag(ctx context.Context, a Artifact, res *Result) v1alpha1.VulnerableTagAction {
+func (s *syncer) untag(ctx context.Context, a Artifact, res *Result) mirrorv1.VulnerableTagAction {
 	g := s.gate
 	switch {
 	case !g.Untag:
-		return v1alpha1.VulnerableKept
+		return mirrorv1.VulnerableKept
 	case !g.Untaggable[a.Tag]:
-		return v1alpha1.VulnerableUntagRefused
+		return mirrorv1.VulnerableUntagRefused
 	}
 	ref := s.req.Target.Tag(a.Tag)
 	// A sync of the mirror may have moved the tag since the scan.
 	if d, err := resolve(ctx, s.dst, ref); err != nil || d.Digest.String() != a.Digest {
-		return v1alpha1.VulnerableUntagRefused
+		return mirrorv1.VulnerableUntagRefused
 	}
 	if err := s.deleteTag(ctx, a.Tag, a.Digest); errors.Is(err, registry.ErrTagNotFound) {
 		// Say why: a wrong Harbor project split or an API that is not
 		// served also answers 404.
 		res.Errors = append(res.Errors, a.Tag+": untag refused: "+short(err))
-		return v1alpha1.VulnerableUntagRefused
+		return mirrorv1.VulnerableUntagRefused
 	} else if err != nil {
 		res.Errors = append(res.Errors, a.Tag+": untag failed, kept: "+short(err))
-		return v1alpha1.VulnerableUntagFailed
+		return mirrorv1.VulnerableUntagFailed
 	}
-	return v1alpha1.VulnerableUntagged
+	return mirrorv1.VulnerableUntagged
 }

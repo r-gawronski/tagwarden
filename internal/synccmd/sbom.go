@@ -24,7 +24,7 @@ import (
 
 	"github.com/google/go-containerregistry/pkg/name"
 
-	"github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/sbom"
 	"github.com/r-gawronski/tagwarden/internal/sync"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
@@ -38,7 +38,7 @@ func newSBOM(spec syncspec.Spec, p options) (*sync.SBOM, error) {
 		Version: s.Generator.Version, Timeout: s.Generator.Timeout.Duration,
 		LayoutDir: p.layoutDir, ScanDir: p.scanDir,
 	}
-	if s.Generator.JavaDB == v1alpha1.JavaDBPerJob {
+	if s.Generator.JavaDB == mirrorv1.JavaDBPerJob {
 		tag, err := name.NewTag(s.Generator.JavaDBRepository, name.StrictValidation)
 		if err != nil {
 			return nil, err

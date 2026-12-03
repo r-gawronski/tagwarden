@@ -36,7 +36,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 
-	"github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/helmrepo"
 	"github.com/r-gawronski/tagwarden/internal/sbom"
 	"github.com/r-gawronski/tagwarden/internal/tags"
@@ -67,7 +67,7 @@ type Request struct {
 	// Empty skips the check.
 	RequiredPlatforms []string
 	// OnTagMutation defaults to Fail.
-	OnTagMutation          v1alpha1.OnTagMutation
+	OnTagMutation          mirrorv1.OnTagMutation
 	SourceOpts, TargetOpts []remote.Option
 	// MaxTags caps the upstream listing. Zero means tags.MaxTags.
 	MaxTags int
@@ -123,7 +123,7 @@ type Artifact struct {
 	// got no SBOM processing (blocked, or failed before it).
 	SBOM *SBOMResult
 	// Untag is what a re-scan did with a tag with findings.
-	Untag v1alpha1.VulnerableTagAction
+	Untag mirrorv1.VulnerableTagAction
 	// ChartDigest is the sha256 of the .tgz of a classic Helm chart, hex,
 	// and Provenance one of the helmrepo.Provenance* values; both are empty
 	// for other artifacts.
@@ -270,8 +270,8 @@ func newSyncer(r Request) (*syncer, error) {
 	}
 	switch r.OnTagMutation {
 	case "":
-		r.OnTagMutation = v1alpha1.OnTagMutationFail
-	case v1alpha1.OnTagMutationFail, v1alpha1.OnTagMutationOverwrite, v1alpha1.OnTagMutationIgnore:
+		r.OnTagMutation = mirrorv1.OnTagMutationFail
+	case mirrorv1.OnTagMutationFail, mirrorv1.OnTagMutationOverwrite, mirrorv1.OnTagMutationIgnore:
 	default:
 		return nil, fmt.Errorf("sync: unknown onTagMutation %q", r.OnTagMutation)
 	}
@@ -283,7 +283,7 @@ func newSyncer(r Request) (*syncer, error) {
 		s.gate = &gateState{Gate: *r.Gate}
 	}
 	if b := r.SBOM; b != nil {
-		if !b.Format.Valid() || b.Mode != v1alpha1.SBOMModePreferUpstream && b.Mode != v1alpha1.SBOMModeGenerate {
+		if !b.Format.Valid() || b.Mode != mirrorv1.SBOMModePreferUpstream && b.Mode != mirrorv1.SBOMModeGenerate {
 			return nil, fmt.Errorf("sync: SBOM mode %q, format %q", b.Mode, b.Format)
 		}
 		s.sbom = &sbomState{SBOM: *b}
@@ -431,7 +431,7 @@ func (s *syncer) tag(ctx context.Context, tag string, res *Result) error {
 		}
 		res.Skipped = append(res.Skipped, a)
 		return nil
-	case s.req.OnTagMutation == v1alpha1.OnTagMutationIgnore:
+	case s.req.OnTagMutation == mirrorv1.OnTagMutationIgnore:
 		// Report what the target holds, not the upstream digest.
 		a.Digest, a.UpstreamDigest = dst.Digest.String(), a.Digest
 		// The target digest is what nodes pull, so the gate judges it.
@@ -445,7 +445,7 @@ func (s *syncer) tag(ctx context.Context, tag string, res *Result) error {
 		}
 		res.Skipped = append(res.Skipped, a)
 		return nil
-	case s.req.OnTagMutation == v1alpha1.OnTagMutationOverwrite:
+	case s.req.OnTagMutation == mirrorv1.OnTagMutationOverwrite:
 		overwrite = true
 	default:
 		res.Mutated = append(res.Mutated, a)

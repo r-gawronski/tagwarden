@@ -41,7 +41,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/static"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 
-	"github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/sbom"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 	"github.com/r-gawronski/tagwarden/internal/tags"
@@ -147,7 +147,7 @@ func newSBOMIn(t *testing.T, scan, layout string, answer func(hex, format string
 	go func() { g.run(ctx); close(done) }()
 	t.Cleanup(func() { cancel(); <-done })
 	return &SBOM{
-		Mode: v1alpha1.SBOMModeGenerate, Format: sbom.CycloneDX, Version: pinnedVersion,
+		Mode: mirrorv1.SBOMModeGenerate, Format: sbom.CycloneDX, Version: pinnedVersion,
 		LayoutDir: layout, ScanDir: scan, Timeout: 500 * time.Millisecond, Poll: 5 * time.Millisecond,
 	}, g
 }
@@ -501,7 +501,7 @@ func TestSBOMPreferUpstream(t *testing.T) {
 	forged := upstreamSBOM(t, src.repo, *armDesc, cdxDoc, map[string]string{sbom.AnnotationGenerator: trivyGen, sbom.AnnotationFormat: "CycloneDX"})
 	upstreamSBOM(t, src.repo, *armDesc, `{"bomFormat":"CycloneDX"}`, nil)
 	b, g := newSBOM(t, canned(cdxDoc, "0"))
-	b.Mode = v1alpha1.SBOMModePreferUpstream
+	b.Mode = mirrorv1.SBOMModePreferUpstream
 
 	res, err := Run(context.Background(), sbomRequest(src, dst, b))
 	if err != nil {
@@ -636,7 +636,7 @@ func TestSBOMIgnoredMutationUsesTarget(t *testing.T) {
 	push(t, src.repo, v100, image(t))
 	b, g := newSBOM(t, canned(cdxDoc, "0"))
 	req := sbomRequest(src, dst, b)
-	req.OnTagMutation = v1alpha1.OnTagMutationIgnore
+	req.OnTagMutation = mirrorv1.OnTagMutationIgnore
 
 	res, err := Run(context.Background(), req)
 	if err != nil || !slices.Equal(g.requests(), []string{kept.Hex + ".cyclonedx"}) || res.Skipped[0].SBOM.Reason != "" {

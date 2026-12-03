@@ -165,9 +165,9 @@ what to do.
 
 ## Before 1.0
 
-`v1` is not released yet. Until 1.0.0:
+`v1` ships in the CRDs, but the project is not at 1.0.0 yet. Until then:
 
-- Only `v1alpha1` exists, and it is not deprecated.
+- The CRDs serve `v1` (stored) and `v1alpha1` (deprecated, same schema, conversion None). Write new manifests as `v1`.
 - A `0.x` minor release may change the API, and the changelog lists such
   changes under Breaking changes ([Upgrade](upgrade.md#versions-and-the-api)).
 - Only the latest minor release gets security fixes

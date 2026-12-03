@@ -58,7 +58,7 @@ Rows marked "spike" are checked in step 0.
 Each `sourceVerification` entry (TW-1) gets `action` and `cosign`:
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ClusterMirrorTarget
 metadata: {name: platform}
 spec:

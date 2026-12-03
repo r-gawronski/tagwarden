@@ -201,7 +201,7 @@ not needed: the controller renders the token volume itself.
 5. Point the target at the identity:
 
    ```yaml
-   apiVersion: mirror.tagwarden.dev/v1alpha1
+   apiVersion: mirror.tagwarden.dev/v1
    kind: ClusterMirrorTarget
    metadata:
      name: acr
@@ -353,7 +353,7 @@ address, and the sync Job refuses link-local addresses by design (T16).
 5. Point the target at the role:
 
    ```yaml
-   apiVersion: mirror.tagwarden.dev/v1alpha1
+   apiVersion: mirror.tagwarden.dev/v1
    kind: ClusterMirrorTarget
    metadata:
      name: ecr
@@ -532,7 +532,7 @@ GKE does not need to be enabled on the cluster or node pool.
 4. Point the target at the provider:
 
    ```yaml
-   apiVersion: mirror.tagwarden.dev/v1alpha1
+   apiVersion: mirror.tagwarden.dev/v1
    kind: ClusterMirrorTarget
    metadata:
      name: gar
@@ -631,7 +631,7 @@ platform team may push to its project: whoever can push the database decides
 what counts as vulnerable.
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ClusterMirrorTarget
 metadata:
   name: scanner-feeds
@@ -646,7 +646,7 @@ spec:
   policy: {onTagMutation: Overwrite}
   limits: {minSyncInterval: 1h, maxArtifactSize: 2Gi}
 ---
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ArtifactMirror
 metadata: {name: trivy-db, namespace: tagwarden-system}
 spec:
@@ -774,7 +774,7 @@ never grant it. Bind it to the security team with
 `vulnerabilityExceptions.approvers`. Tenants get no write access.
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: VulnerabilityException
 metadata: {name: web-nginx-cve-2026-12345}
 spec:
@@ -948,7 +948,7 @@ private Sigstore deployment, use the `trusted_root.json` your deployment
 publishes. Reference the Secret and set the expiry on the target:
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ClusterMirrorTarget
 metadata: {name: registry}
 spec:
@@ -1044,7 +1044,7 @@ can let single mirrors choose another policy instead of dropping the check for
 every mirror:
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ClusterMirrorTarget
 metadata: {name: registry}
 spec:

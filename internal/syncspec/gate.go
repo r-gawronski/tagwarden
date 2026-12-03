@@ -30,7 +30,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/name"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/vuln"
 )
 
@@ -144,11 +144,11 @@ const (
 // Gate is the vulnerability gate of a generated mirror, resolved by the
 // controller to plain data. It holds no secret values.
 type Gate struct {
-	Action         v1alpha1.GateAction        `json:"action"`
-	Severity       v1alpha1.SeverityThreshold `json:"severity"`
+	Action         mirrorv1.GateAction        `json:"action"`
+	Severity       mirrorv1.SeverityThreshold `json:"severity"`
 	IgnoreUnfixed  bool                       `json:"ignoreUnfixed,omitempty"`
 	IncludeUnknown bool                       `json:"includeUnknown,omitempty"`
-	OnScanError    v1alpha1.GateAction        `json:"onScanError"`
+	OnScanError    mirrorv1.GateAction        `json:"onScanError"`
 	MaxDBAge       metav1.Duration            `json:"maxDBAge"`
 	Scanner        GateScanner                `json:"scanner"`
 	// Exceptions are the active VulnerabilityExceptions for this mirror.
@@ -169,7 +169,7 @@ type Gate struct {
 	// also enables re-scan Jobs.
 	RescanInterval metav1.Duration `json:"rescanInterval,omitzero"`
 	// OnVulnerableTag is what a re-scan does with a tag that has findings.
-	OnVulnerableTag v1alpha1.OnVulnerableTag `json:"onVulnerableTag,omitempty"`
+	OnVulnerableTag mirrorv1.OnVulnerableTag `json:"onVulnerableTag,omitempty"`
 	// Untaggable lists the tags a re-scan may delete under Untag: tags this
 	// mirror recorded on the target that no other mirror of the target
 	// repository selects (the prune rules of threat model T13).
@@ -198,7 +198,7 @@ type GateScanner struct {
 	// Image is the client image, for the audit line only.
 	Image   string              `json:"image,omitempty"`
 	Timeout metav1.Duration     `json:"timeout"`
-	JavaDB  v1alpha1.JavaDBMode `json:"javaDB"`
+	JavaDB  mirrorv1.JavaDBMode `json:"javaDB"`
 	// JavaDBRepository is <registry>/<repository>:<tag> in the target
 	// registry, required with JavaDB PerJob.
 	JavaDBRepository string `json:"javaDBRepository,omitempty"`
@@ -231,16 +231,16 @@ const (
 // place that reads the API gate types for the Job. The scanner URL is
 // normalised with ScannerURL for clusterDomain, so the Job and the sidecar
 // use the same host as the controller's probe.
-func NewGate(g *v1alpha1.VulnerabilityGate, d ScannerDefaults, clusterDomain string, excs []v1alpha1.VulnerabilityException, judged []JudgedTag, judgedFingerprint string) (*Gate, error) {
+func NewGate(g *mirrorv1.VulnerabilityGate, d ScannerDefaults, clusterDomain string, excs []mirrorv1.VulnerabilityException, judged []JudgedTag, judgedFingerprint string) (*Gate, error) {
 	out := &Gate{
-		Action: v1alpha1.GateActionReport, Severity: v1alpha1.SeverityThresholdCritical,
+		Action: mirrorv1.GateActionReport, Severity: mirrorv1.SeverityThresholdCritical,
 		IgnoreUnfixed: g.IgnoreUnfixed, IncludeUnknown: g.IncludeUnknown,
-		OnScanError: v1alpha1.GateActionReport,
+		OnScanError: mirrorv1.GateActionReport,
 		MaxDBAge:    metav1.Duration{Duration: DefaultMaxDBAge},
 		Scanner: GateScanner{
 			URL: d.URL, Version: d.Version, Image: d.Image,
 			Timeout: metav1.Duration{Duration: DefaultScannerTimeout},
-			JavaDB:  v1alpha1.JavaDBDisabled,
+			JavaDB:  mirrorv1.JavaDBDisabled,
 		},
 		Judged: judged, JudgedFingerprint: judgedFingerprint,
 		OnVulnerableTag: g.OnVulnerableTag,
@@ -352,8 +352,8 @@ var (
 func VulnID(id string) bool { return vulnIDPattern.MatchString(id) }
 
 func (g *Gate) validate(target name.Repository) error {
-	for _, a := range []v1alpha1.GateAction{g.Action, g.OnScanError} {
-		if a != v1alpha1.GateActionReport && a != v1alpha1.GateActionBlock {
+	for _, a := range []mirrorv1.GateAction{g.Action, g.OnScanError} {
+		if a != mirrorv1.GateActionReport && a != mirrorv1.GateActionBlock {
 			return fmt.Errorf("unknown action %q", a)
 		}
 	}
@@ -388,9 +388,9 @@ func (g *Gate) validate(target name.Repository) error {
 		return errors.New("rescanInterval: must not be negative")
 	}
 	switch g.OnVulnerableTag {
-	case "", v1alpha1.OnVulnerableTagReport:
-	case v1alpha1.OnVulnerableTagUntag:
-		if g.Action != v1alpha1.GateActionBlock {
+	case "", mirrorv1.OnVulnerableTagReport:
+	case mirrorv1.OnVulnerableTagUntag:
+		if g.Action != mirrorv1.GateActionBlock {
 			return errors.New("onVulnerableTag: Untag needs action Block")
 		}
 	default:

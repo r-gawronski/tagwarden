@@ -26,7 +26,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/vuln"
 )
 
@@ -149,7 +149,7 @@ func waitFor(t *testing.T, path string) {
 // loop: the format comes from the suffix, the command has no server and no
 // DB access, and a Job without the gate ignores scan requests.
 func TestSidecarScriptSBOM(t *testing.T) {
-	for _, javaDB := range []string{string(v1alpha1.JavaDBDisabled), string(v1alpha1.JavaDBPerJob)} {
+	for _, javaDB := range []string{string(mirrorv1.JavaDBDisabled), string(mirrorv1.JavaDBPerJob)} {
 		t.Run(javaDB, func(t *testing.T) {
 			scan, dir, args := startSidecar(t, SBOMTimeoutEnv+"=5m0s", ScannerJavaDBEnv+"="+javaDB)
 			waitFor(t, filepath.Join(scan, ScanVersionFile))
@@ -174,7 +174,7 @@ func TestSidecarScriptSBOM(t *testing.T) {
 			spdx, _ := os.ReadFile(args) //nolint:gosec // test temp dir
 
 			java := "--skip-files=**/*.jar,**/*.war,**/*.ear,**/*.par"
-			if javaDB == string(v1alpha1.JavaDBPerJob) {
+			if javaDB == string(mirrorv1.JavaDBPerJob) {
 				java = "--cache-dir=" + scan + "/cache"
 			}
 			for _, c := range []struct {
@@ -210,7 +210,7 @@ func TestSidecarScriptSBOM(t *testing.T) {
 // sidecar rendered without the SBOM timeout drops SBOM requests.
 func TestSidecarScriptGatedIgnoresSBOMWithoutTimeout(t *testing.T) {
 	scan, _, _ := startSidecar(t, ScannerURLEnv+"=http://trivy.ns.svc:4954", ScannerTimeoutEnv+"=10m0s",
-		ScannerJavaDBEnv+"="+string(v1alpha1.JavaDBDisabled), ScannerTemplateEnv+"="+vuln.ReportTemplate)
+		ScannerJavaDBEnv+"="+string(mirrorv1.JavaDBDisabled), ScannerTemplateEnv+"="+vuln.ReportTemplate)
 	waitFor(t, filepath.Join(scan, ScanVersionFile))
 	a := strings.Repeat("a", 64)
 	for _, n := range []string{a + ".cyclonedx", a + ".ready"} {

@@ -1,4 +1,4 @@
-package v1alpha1
+package v1
 
 // Condition types, condition reasons and Event reasons reported on the
 // status of the Tagwarden kinds. The values are part of the API contract:

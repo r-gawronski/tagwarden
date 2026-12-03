@@ -1,6 +1,6 @@
 # Upgrade
 
-Tagwarden is `v1alpha1` and below 1.0. Read the changelog before every
+Tagwarden is below 1.0. Read the changelog before every
 upgrade, and upgrade one release at a time when you can. What stays stable
 between releases, and for how long, is in
 [Compatibility and support policy](compatibility.md).
@@ -66,12 +66,12 @@ target, in the cluster.
 
 If you create `targets` and `mirrors` from chart values, the chart renders
 them only when the cluster already serves the API
-`mirror.tagwarden.dev/v1alpha1`. On the first install the CRDs are not served
+`mirror.tagwarden.dev/v1`. On the first install the CRDs are not served
 yet, so they are skipped. Run `helm upgrade` a second time to create them
 ([Install](install.md#helm-recommended)). A normal upgrade does not need
 this. GitOps tools that render with the cluster's API versions converge on
 the next sync. `helm template` without a cluster needs
-`--api-versions mirror.tagwarden.dev/v1alpha1`.
+`--api-versions mirror.tagwarden.dev/v1`.
 
 With Helm 4 and `--wait`, the upgrade also waits for targets and mirrors to be
 Ready. A target with a missing Secret times the upgrade out. See also
@@ -141,7 +141,7 @@ If a new chart adds alert rules or dashboards, they are off until you set
 
 ## Versions and the API
 
-- The API group is `mirror.tagwarden.dev`, the version `v1alpha1`. Before
+- The API group is `mirror.tagwarden.dev`, the version `v1`; `v1alpha1` is served and deprecated, with the same schema. Before
   1.0 a minor release (`0.x`) may change the API in ways that need an edit
   of your manifests. Such a change is a breaking change in the changelog and
   carries a `BREAKING CHANGE:` note that says what to do. Patch releases aim to

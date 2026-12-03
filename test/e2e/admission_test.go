@@ -31,7 +31,7 @@ import (
 	batchv1 "k8s.io/api/batch/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/controller"
 	"github.com/r-gawronski/tagwarden/test/utils"
 )
@@ -106,7 +106,7 @@ var _ = Describe("Sync Job admission", Ordered, Label("admission"), func() {
 		stamp := time.Now().UTC().Format(time.RFC3339Nano)
 		for _, m := range mirrors {
 			_, err := utils.Run(exec.Command("kubectl", "annotate", "artifactmirror", m, "-n", e2eTeam,
-				"--overwrite", mirrorv1alpha1.SyncNowAnnotation+"="+stamp))
+				"--overwrite", mirrorv1.SyncNowAnnotation+"="+stamp))
 			Expect(err).NotTo(HaveOccurred())
 		}
 

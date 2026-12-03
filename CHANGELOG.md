@@ -9,8 +9,10 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### API review before v1 (TW-15, TW-16)
 
+* New API version `mirror.tagwarden.dev/v1` with exactly the schema of `v1alpha1`. The CRDs serve both with conversion strategy None, `v1` is the storage version and `v1alpha1` is deprecated (the API server prints a warning on use). Existing `v1alpha1` objects and manifests keep working. A downgrade to 0.1.x after objects are stored in `v1` is not supported: back up your objects before upgrading. The `status.storedVersions` update comes in a later release.
+
 * Naming review: no field, condition type or reason is renamed. Every value has one meaning, and renaming would break users for no gain.
-* Condition types and reasons are exported from `api/v1alpha1/conditions.go` with unchanged values.
+* Condition types and reasons are exported from `api/v1/conditions.go` with unchanged values.
 * `status.observedGeneration` on ClusterMirrorTarget and VulnerabilityException. Every condition already carried `observedGeneration`.
 * `kubectl get tagwarden` lists all three kinds. ArtifactMirror shows Registry and Synced columns.
 * Upper bounds (`maxLength`) on duration strings, Azure IDs, digests, vulnerability IDs, platforms and exact tags, so CEL cost estimates stay in budget. Valid values are unchanged.

@@ -32,19 +32,19 @@ import (
 	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 	"github.com/r-gawronski/tagwarden/internal/verify"
 )
 
 const rootFixture = "../verify/testdata/public-good-trusted-root.json"
 
-func keylessEntry(prefix string) mirrorv1alpha1.SourceVerification {
-	return mirrorv1alpha1.SourceVerification{
+func keylessEntry(prefix string) mirrorv1.SourceVerification {
+	return mirrorv1.SourceVerification{
 		Registry: ghcrRegistry, RepositoryPrefix: prefix,
-		Cosign: &mirrorv1alpha1.CosignPolicy{
-			Keyless: []mirrorv1alpha1.KeylessIdentity{{Issuer: "https://token.actions.githubusercontent.com", SubjectRegExp: `^https://github\.com/example-org/`}},
-			Keys:    []mirrorv1alpha1.CosignPublicKey{{PublicKey: testPEMKey}},
+		Cosign: &mirrorv1.CosignPolicy{
+			Keyless: []mirrorv1.KeylessIdentity{{Issuer: "https://token.actions.githubusercontent.com", SubjectRegExp: `^https://github\.com/example-org/`}},
+			Keys:    []mirrorv1.CosignPublicKey{{PublicKey: testPEMKey}},
 		},
 	}
 }
@@ -64,9 +64,9 @@ var _ = Describe("cosign verification policy", func() {
 		Expect(err).NotTo(HaveOccurred())
 	})
 
-	notAfter := func(d time.Duration) *mirrorv1alpha1.TrustedRootRef {
-		return &mirrorv1alpha1.TrustedRootRef{
-			SecretRef: mirrorv1alpha1.TrustedRootSecretKeyRef{Name: "tgt-root-root", Key: "trusted_root.json"},
+	notAfter := func(d time.Duration) *mirrorv1.TrustedRootRef {
+		return &mirrorv1.TrustedRootRef{
+			SecretRef: mirrorv1.TrustedRootSecretKeyRef{Name: "tgt-root-root", Key: "trusted_root.json"},
 			NotAfter:  metav1.NewTime(time.Now().Add(d)),
 		}
 	}
@@ -79,7 +79,7 @@ var _ = Describe("cosign verification policy", func() {
 		}
 		t := newTarget(name)
 		t.Spec.TrustedRoot = notAfter(24 * time.Hour)
-		t.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{keylessEntry("")}
+		t.Spec.SourceVerification = []mirrorv1.SourceVerification{keylessEntry("")}
 		Expect(k8sClient.Create(ctx, t)).To(Succeed())
 		DeferCleanup(k8sClient.Delete, ctx, t)
 		Eventually(targetCondition(name, ConditionTrustedRootReady)).Should(And(
@@ -101,13 +101,13 @@ var _ = Describe("cosign verification policy", func() {
 
 	It("reports an expired root and keeps the target Ready for key-only checks", func() {
 		const name = "tgt-root-old"
-		createReadyTargetWith(name, append(targetSecrets(name), rootSecret(name+"-root", root)), func(t *mirrorv1alpha1.ClusterMirrorTarget) {
+		createReadyTargetWith(name, append(targetSecrets(name), rootSecret(name+"-root", root)), func(t *mirrorv1.ClusterMirrorTarget) {
 			t.Spec.TrustedRoot = notAfter(-time.Hour)
 			t.Spec.TrustedRoot.SecretRef.Name = name + "-root"
-			t.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{keylessEntry("")}
+			t.Spec.SourceVerification = []mirrorv1.SourceVerification{keylessEntry("")}
 		})
 		DeferCleanup(func() {
-			Expect(k8sClient.Delete(ctx, &mirrorv1alpha1.ClusterMirrorTarget{ObjectMeta: metav1.ObjectMeta{Name: name}})).To(Succeed())
+			Expect(k8sClient.Delete(ctx, &mirrorv1.ClusterMirrorTarget{ObjectMeta: metav1.ObjectMeta{Name: name}})).To(Succeed())
 		})
 		Eventually(targetCondition(name, ConditionTrustedRootReady)).Should(And(
 			HaveField("Status", metav1.ConditionFalse), HaveField("Reason", ReasonExpired),
@@ -116,11 +116,11 @@ var _ = Describe("cosign verification policy", func() {
 	})
 
 	It("refuses a key that is not a public key and an expression over the program cap", func() {
-		for name, mutate := range map[string]func(*mirrorv1alpha1.CosignPolicy){
-			"tgt-pol-key": func(p *mirrorv1alpha1.CosignPolicy) {
-				p.Keys = []mirrorv1alpha1.CosignPublicKey{{PublicKey: "-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----\n"}}
+		for name, mutate := range map[string]func(*mirrorv1.CosignPolicy){
+			"tgt-pol-key": func(p *mirrorv1.CosignPolicy) {
+				p.Keys = []mirrorv1.CosignPublicKey{{PublicKey: "-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----\n"}}
 			},
-			"tgt-pol-re": func(p *mirrorv1alpha1.CosignPolicy) {
+			"tgt-pol-re": func(p *mirrorv1.CosignPolicy) {
 				p.Keyless[0].SubjectRegExp = "^((((a|b){5}){5}){5}){5}$"
 			},
 		} {
@@ -136,7 +136,7 @@ var _ = Describe("cosign verification policy", func() {
 			t.Spec.TrustedRoot.SecretRef.Name = name + "-root"
 			e := keylessEntry("")
 			mutate(e.Cosign)
-			t.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{e}
+			t.Spec.SourceVerification = []mirrorv1.SourceVerification{e}
 			Expect(k8sClient.Create(ctx, t)).To(Succeed())
 			DeferCleanup(k8sClient.Delete, ctx, t)
 			Eventually(func() *metav1.Condition { return targetReady(name) }).Should(And(
@@ -146,7 +146,7 @@ var _ = Describe("cosign verification policy", func() {
 
 	Describe("on a mirror", func() {
 		var name string
-		specOf := func(m *mirrorv1alpha1.ArtifactMirror) syncspec.Spec {
+		specOf := func(m *mirrorv1.ArtifactMirror) syncspec.Spec {
 			var cm corev1.ConfigMap
 			ExpectWithOffset(1, k8sClient.Get(ctx, objectKey(m), &cm)).To(Succeed())
 			s, err := syncspec.Decode(bytes.NewReader([]byte(cm.Data[specKey])))
@@ -155,24 +155,24 @@ var _ = Describe("cosign verification policy", func() {
 		}
 		BeforeEach(func() {
 			name = fmt.Sprintf("tgt-verify-%d", GinkgoParallelProcess()*100+CurrentSpecReport().LeafNodeLocation.LineNumber%100)
-			t := createReadyTargetWith(name, append(targetSecrets(name), rootSecret(name+"-root", root), keyringSecret(name+"-ring")), func(t *mirrorv1alpha1.ClusterMirrorTarget) {
+			t := createReadyTargetWith(name, append(targetSecrets(name), rootSecret(name+"-root", root), keyringSecret(name+"-ring")), func(t *mirrorv1.ClusterMirrorTarget) {
 				t.Spec.TrustedRoot = notAfter(24 * time.Hour)
 				t.Spec.TrustedRoot.SecretRef.Name = name + "-root"
-				t.Spec.AllowedSources = []mirrorv1alpha1.RegistryHost{ghcrRegistry, k8sHost}
-				t.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{
+				t.Spec.AllowedSources = []mirrorv1.RegistryHost{ghcrRegistry, k8sHost}
+				t.Spec.SourceVerification = []mirrorv1.SourceVerification{
 					keylessEntry("example-org"),
-					{Registry: ghcrRegistry, RepositoryPrefix: "example-org/legacy", Cosign: &mirrorv1alpha1.CosignPolicy{
-						Keys: []mirrorv1alpha1.CosignPublicKey{{PublicKey: testPEMKey}}}, Action: mirrorv1alpha1.VerificationActionReport},
-					{Registry: k8sHost, HelmProvenance: &mirrorv1alpha1.HelmProvenance{
-						KeyringSecretRef: mirrorv1alpha1.KeyringSecretKeyRef{Name: name + "-ring", Key: keyringKey}}},
+					{Registry: ghcrRegistry, RepositoryPrefix: "example-org/legacy", Cosign: &mirrorv1.CosignPolicy{
+						Keys: []mirrorv1.CosignPublicKey{{PublicKey: testPEMKey}}}, Action: mirrorv1.VerificationActionReport},
+					{Registry: k8sHost, HelmProvenance: &mirrorv1.HelmProvenance{
+						KeyringSecretRef: mirrorv1.KeyringSecretKeyRef{Name: name + "-ring", Key: keyringKey}}},
 				}
 			})
 			DeferCleanup(k8sClient.Delete, ctx, t)
 		})
-		mirrorOf := func(mname, registry, repo string) *mirrorv1alpha1.ArtifactMirror {
+		mirrorOf := func(mname, registry, repo string) *mirrorv1.ArtifactMirror {
 			m := newMirror(teamA, mname)
 			m.Spec.TargetRef = name
-			m.Spec.Source = mirrorv1alpha1.Source{Registry: mirrorv1alpha1.RegistryHost(registry), Repository: repo}
+			m.Spec.Source = mirrorv1.Source{Registry: mirrorv1.RegistryHost(registry), Repository: repo}
 			m.Spec.Target.Repository = "ver/" + mname
 			return m
 		}
@@ -181,22 +181,22 @@ var _ = Describe("cosign verification policy", func() {
 			keyless := mirrorOf("ver-keyless", "GHCR.io", "example-org/app")
 			legacy := mirrorOf("ver-legacy", ghcrRegistry, "example-org/legacy/app")
 			uncovered := mirrorOf("ver-none", ghcrRegistry, "other-org/app")
-			for _, m := range []*mirrorv1alpha1.ArtifactMirror{keyless, legacy, uncovered} {
+			for _, m := range []*mirrorv1.ArtifactMirror{keyless, legacy, uncovered} {
 				createMirror(m)
 				Eventually(mirrorReady(m)).Should(HaveField("Status", metav1.ConditionTrue))
 			}
 			s := specOf(keyless)
 			Expect(s.Verification).NotTo(BeNil())
-			Expect(s.Verification.Action).To(Equal(mirrorv1alpha1.VerificationActionBlock))
+			Expect(s.Verification.Action).To(Equal(mirrorv1.VerificationActionBlock))
 			Expect(s.Verification.Keyless).To(HaveLen(1))
 			Expect(s.Verification.TrustedRoot).NotTo(BeNil())
 			l := specOf(legacy)
-			Expect(l.Verification.Action).To(Equal(mirrorv1alpha1.VerificationActionReport))
+			Expect(l.Verification.Action).To(Equal(mirrorv1.VerificationActionReport))
 			Expect(l.Verification.Keyless).To(BeEmpty())
 			Expect(l.Verification.TrustedRoot).To(BeNil())
 			Expect(specOf(uncovered).Verification).To(BeNil())
 
-			mounts := func(m *mirrorv1alpha1.ArtifactMirror) []string {
+			mounts := func(m *mirrorv1.ArtifactMirror) []string {
 				cj, err := cronJob(m)()
 				Expect(err).NotTo(HaveOccurred())
 				out := make([]string, 0, len(cj.Spec.JobTemplate.Spec.Template.Spec.Volumes))
@@ -223,12 +223,12 @@ var _ = Describe("cosign verification policy", func() {
 				return k8sClient.Status().Update(ctx, m)
 			})).To(Succeed())
 
-			var t mirrorv1alpha1.ClusterMirrorTarget
+			var t mirrorv1.ClusterMirrorTarget
 			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: name}, &t)).To(Succeed())
 			t.Spec.SourceVerification = nil
 			Expect(k8sClient.Update(ctx, &t)).To(Succeed())
 			Eventually(func() *metav1.Condition {
-				var got mirrorv1alpha1.ArtifactMirror
+				var got mirrorv1.ArtifactMirror
 				Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(m), &got)).To(Succeed())
 				return meta.FindStatusCondition(got.Status.Conditions, ConditionSignatureVerified)
 			}).Should(BeNil())
@@ -247,7 +247,7 @@ var _ = Describe("cosign verification policy", func() {
 })
 
 var _ = Describe("recordSignatures", func() {
-	report := func(action mirrorv1alpha1.VerificationAction, verified, unverified int, tags ...syncspec.UnverifiedTag) syncspec.Report {
+	report := func(action mirrorv1.VerificationAction, verified, unverified int, tags ...syncspec.UnverifiedTag) syncspec.Report {
 		return syncspec.Report{V: syncspec.ReportVersionGate, Verification: &syncspec.VerifyReport{
 			Action: action, Verified: verified, Unverified: unverified, Tags: tags}}
 	}
@@ -255,9 +255,9 @@ var _ = Describe("recordSignatures", func() {
 		return syncspec.UnverifiedTag{Tag: tag, Digest: "sha256:" + strings.Repeat("a", 64), Reason: r}
 	}
 	It("sets True when every tag verified, False with the tags otherwise, and caps the Events", func() {
-		m := &mirrorv1alpha1.ArtifactMirror{}
+		m := &mirrorv1.ArtifactMirror{}
 		var ev pending
-		recordSignatures(m, report(mirrorv1alpha1.VerificationActionBlock, 3, 0), mirrorv1alpha1.VerificationActionBlock, &ev)
+		recordSignatures(m, report(mirrorv1.VerificationActionBlock, 3, 0), mirrorv1.VerificationActionBlock, &ev)
 		Expect(meta.FindStatusCondition(m.Status.Conditions, ConditionSignatureVerified)).To(And(
 			HaveField("Status", metav1.ConditionTrue), HaveField("Reason", ReasonVerified), HaveField("Message", "3 tags verified")))
 		Expect(ev).To(BeEmpty())
@@ -266,36 +266,36 @@ var _ = Describe("recordSignatures", func() {
 		for _, t := range []string{"v1", "v2", "v3", "v4", "v5", "v6", "v7"} {
 			many = append(many, bad(t, verify.NoSignature))
 		}
-		recordSignatures(m, report(mirrorv1alpha1.VerificationActionBlock, 0, 9, many...), mirrorv1alpha1.VerificationActionBlock, &ev)
+		recordSignatures(m, report(mirrorv1.VerificationActionBlock, 0, 9, many...), mirrorv1.VerificationActionBlock, &ev)
 		c := meta.FindStatusCondition(m.Status.Conditions, ConditionSignatureVerified)
 		Expect(c).To(And(HaveField("Status", metav1.ConditionFalse), HaveField("Reason", ReasonUnverified),
 			HaveField("Message", And(ContainSubstring("9 tags unverified, not copied"), ContainSubstring("v1@sha256:"), ContainSubstring("(NoSignature)"), ContainSubstring("2 more")))))
 		Expect(ev).To(HaveLen(maxSignatureEvents))
 
-		recordSignatures(m, report(mirrorv1alpha1.VerificationActionBlock, 0, 1, bad("v1", verify.IdentityMismatch)),
-			mirrorv1alpha1.VerificationActionReport, &pending{})
+		recordSignatures(m, report(mirrorv1.VerificationActionBlock, 0, 1, bad("v1", verify.IdentityMismatch)),
+			mirrorv1.VerificationActionReport, &pending{})
 		Expect(meta.FindStatusCondition(m.Status.Conditions, ConditionSignatureVerified)).To(And(
 			HaveField("Reason", ReasonReportedUnverified), HaveField("Message", ContainSubstring("reported only, not blocked"))))
 	})
 	It("takes Block or Report from the current policy, not from the report", func() {
-		m := &mirrorv1alpha1.ArtifactMirror{}
-		recordSignatures(m, report(mirrorv1alpha1.VerificationActionReport, 0, 1, bad("v1", verify.NoSignature)),
-			mirrorv1alpha1.VerificationActionBlock, &pending{})
+		m := &mirrorv1.ArtifactMirror{}
+		recordSignatures(m, report(mirrorv1.VerificationActionReport, 0, 1, bad("v1", verify.NoSignature)),
+			mirrorv1.VerificationActionBlock, &pending{})
 		Expect(meta.FindStatusCondition(m.Status.Conditions, ConditionSignatureVerified)).To(HaveField("Reason", ReasonUnverified))
 	})
 	It("keeps the last verdict when the run checked no tag", func() {
-		m := &mirrorv1alpha1.ArtifactMirror{}
-		recordSignatures(m, report(mirrorv1alpha1.VerificationActionBlock, 0, 1, bad("v1", verify.NoSignature)),
-			mirrorv1alpha1.VerificationActionBlock, &pending{})
-		recordSignatures(m, report(mirrorv1alpha1.VerificationActionBlock, 0, 0), mirrorv1alpha1.VerificationActionBlock, &pending{})
+		m := &mirrorv1.ArtifactMirror{}
+		recordSignatures(m, report(mirrorv1.VerificationActionBlock, 0, 1, bad("v1", verify.NoSignature)),
+			mirrorv1.VerificationActionBlock, &pending{})
+		recordSignatures(m, report(mirrorv1.VerificationActionBlock, 0, 0), mirrorv1.VerificationActionBlock, &pending{})
 		Expect(meta.FindStatusCondition(m.Status.Conditions, ConditionSignatureVerified)).To(HaveField("Reason", ReasonUnverified))
-		fresh := &mirrorv1alpha1.ArtifactMirror{}
-		recordSignatures(fresh, report(mirrorv1alpha1.VerificationActionBlock, 0, 0), mirrorv1alpha1.VerificationActionBlock, &pending{})
+		fresh := &mirrorv1.ArtifactMirror{}
+		recordSignatures(fresh, report(mirrorv1.VerificationActionBlock, 0, 0), mirrorv1.VerificationActionBlock, &pending{})
 		Expect(fresh.Status.Conditions).To(BeEmpty())
 	})
 	It("ignores a report without a verification block", func() {
-		m := &mirrorv1alpha1.ArtifactMirror{}
-		recordSignatures(m, syncspec.Report{V: 1}, mirrorv1alpha1.VerificationActionBlock, &pending{})
+		m := &mirrorv1.ArtifactMirror{}
+		recordSignatures(m, syncspec.Report{V: 1}, mirrorv1.VerificationActionBlock, &pending{})
 		Expect(m.Status.Conditions).To(BeEmpty())
 	})
 })

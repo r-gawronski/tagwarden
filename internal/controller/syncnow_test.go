@@ -27,7 +27,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 )
 
 var _ = Describe("sync-now", Ordered, func() {
@@ -35,37 +35,37 @@ var _ = Describe("sync-now", Ordered, func() {
 	interval := 5 * time.Minute
 
 	BeforeAll(func() {
-		createReadyTarget(syncNowTarget, func(t *mirrorv1alpha1.ClusterMirrorTarget) {
-			t.Spec.Limits = &mirrorv1alpha1.TargetLimits{MinSyncInterval: &metav1.Duration{Duration: interval}}
+		createReadyTarget(syncNowTarget, func(t *mirrorv1.ClusterMirrorTarget) {
+			t.Spec.Limits = &mirrorv1.TargetLimits{MinSyncInterval: &metav1.Duration{Duration: interval}}
 		})
 	})
 
-	readyMirror := func(name string) *mirrorv1alpha1.ArtifactMirror {
+	readyMirror := func(name string) *mirrorv1.ArtifactMirror {
 		m := newMirror(teamA, name)
 		m.Spec.TargetRef = syncNowTarget
 		createMirror(m)
 		EventuallyWithOffset(1, func() error { _, err := cronJob(m)(); return err }).Should(Succeed())
 		return m
 	}
-	request := func(m *mirrorv1alpha1.ArtifactMirror, value string) {
-		updateMirror(m, func(m *mirrorv1alpha1.ArtifactMirror) {
+	request := func(m *mirrorv1.ArtifactMirror, value string) {
+		updateMirror(m, func(m *mirrorv1.ArtifactMirror) {
 			if m.Annotations == nil {
 				m.Annotations = map[string]string{}
 			}
-			m.Annotations[mirrorv1alpha1.SyncNowAnnotation] = value
+			m.Annotations[mirrorv1.SyncNowAnnotation] = value
 		})
 	}
-	status := func(m *mirrorv1alpha1.ArtifactMirror) func() mirrorv1alpha1.ArtifactMirrorStatus {
-		return func() mirrorv1alpha1.ArtifactMirrorStatus {
-			var got mirrorv1alpha1.ArtifactMirror
+	status := func(m *mirrorv1.ArtifactMirror) func() mirrorv1.ArtifactMirrorStatus {
+		return func() mirrorv1.ArtifactMirrorStatus {
+			var got mirrorv1.ArtifactMirror
 			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(m), &got)).To(Succeed())
 			return got.Status
 		}
 	}
-	lastRequest := func(m *mirrorv1alpha1.ArtifactMirror) func() *mirrorv1alpha1.SyncRequest {
-		return func() *mirrorv1alpha1.SyncRequest { return status(m)().LastSyncRequest }
+	lastRequest := func(m *mirrorv1.ArtifactMirror) func() *mirrorv1.SyncRequest {
+		return func() *mirrorv1.SyncRequest { return status(m)().LastSyncRequest }
 	}
-	manualJobs := func(m *mirrorv1alpha1.ArtifactMirror) func() []batchv1.Job {
+	manualJobs := func(m *mirrorv1.ArtifactMirror) func() []batchv1.Job {
 		return func() []batchv1.Job {
 			var jobs batchv1.JobList
 			Expect(k8sClient.List(ctx, &jobs, client.InNamespace(operatorNamespace),
@@ -79,7 +79,7 @@ var _ = Describe("sync-now", Ordered, func() {
 			return out
 		}
 	}
-	countEvents := func(m *mirrorv1alpha1.ArtifactMirror, reason string) int {
+	countEvents := func(m *mirrorv1.ArtifactMirror, reason string) int {
 		n := 0
 		for _, e := range recorder.Events(m.Namespace, m.Name) {
 			if strings.Contains(e, " "+reason+" ") {
@@ -90,7 +90,7 @@ var _ = Describe("sync-now", Ordered, func() {
 	}
 	// startJob creates a running sync Job of m that started at start, the
 	// way the CronJob and Job controllers would.
-	startJob := func(m *mirrorv1alpha1.ArtifactMirror, start time.Time) *batchv1.Job {
+	startJob := func(m *mirrorv1.ArtifactMirror, start time.Time) *batchv1.Job {
 		labels, annotations := mirrorMeta(m)
 		job := &batchv1.Job{
 			ObjectMeta: metav1.ObjectMeta{Name: objectName(m) + "-1", Namespace: operatorNamespace,
@@ -124,7 +124,7 @@ var _ = Describe("sync-now", Ordered, func() {
 		request(m, "2026-11-03T10:00:00Z")
 
 		Eventually(lastRequest(m)).Should(And(Not(BeNil()),
-			HaveField("Value", "2026-11-03T10:00:00Z"), HaveField("Result", mirrorv1alpha1.SyncRequestStarted)))
+			HaveField("Value", "2026-11-03T10:00:00Z"), HaveField("Result", mirrorv1.SyncRequestStarted)))
 		jobs := manualJobs(m)()
 		Expect(jobs).To(HaveLen(1))
 		job := jobs[0]
@@ -155,7 +155,7 @@ var _ = Describe("sync-now", Ordered, func() {
 			operatorNamespace + "/" + job.Name)))
 
 		By("ignoring the same value")
-		updateMirror(m, func(m *mirrorv1alpha1.ArtifactMirror) { m.Labels = map[string]string{"touched": "true"} })
+		updateMirror(m, func(m *mirrorv1.ArtifactMirror) { m.Labels = map[string]string{"touched": "true"} })
 		Consistently(manualJobs(m), 2*time.Second).Should(HaveLen(1))
 		Expect(countEvents(m, "SyncRequested")).To(Equal(1))
 	})
@@ -165,13 +165,13 @@ var _ = Describe("sync-now", Ordered, func() {
 		running := startJob(m, time.Now().Add(-2*interval))
 		request(m, "busy")
 
-		Eventually(lastRequest(m)).Should(And(Not(BeNil()), HaveField("Result", mirrorv1alpha1.SyncRequestDeferred),
+		Eventually(lastRequest(m)).Should(And(Not(BeNil()), HaveField("Result", mirrorv1.SyncRequestDeferred),
 			HaveField("Message", "Job "+operatorNamespace+"/"+running.Name+" is running")))
 		Eventually(func() []string { return recorder.Events(teamA, m.Name) }).Should(ContainElement(ContainSubstring("Normal SyncDeferred Job")))
 		Consistently(manualJobs(m), time.Second).Should(BeEmpty())
 
 		completeJob(running)
-		Eventually(lastRequest(m)).Should(HaveField("Result", mirrorv1alpha1.SyncRequestStarted))
+		Eventually(lastRequest(m)).Should(HaveField("Result", mirrorv1.SyncRequestStarted))
 		Expect(manualJobs(m)()).To(HaveLen(1))
 	})
 
@@ -182,14 +182,14 @@ var _ = Describe("sync-now", Ordered, func() {
 		request(m, "soon")
 
 		next := start.Add(interval).UTC().Format(time.RFC3339)
-		Eventually(lastRequest(m)).Should(And(Not(BeNil()), HaveField("Result", mirrorv1alpha1.SyncRequestDeferred),
+		Eventually(lastRequest(m)).Should(And(Not(BeNil()), HaveField("Result", mirrorv1.SyncRequestDeferred),
 			HaveField("Message", "minSyncInterval 5m0s of ClusterMirrorTarget "+syncNowTarget+" allows the next sync at "+next)))
 		Expect(status(m)().LastSyncStartTime.Time).To(BeTemporally("==", start))
 		Expect(manualJobs(m)()).To(BeEmpty())
 		Eventually(func() []string { return recorder.Events(teamA, m.Name) }).Should(ContainElement(ContainSubstring("Normal SyncDeferred minSyncInterval")))
 
 		// RequeueAfter starts it without another change to the mirror.
-		Eventually(lastRequest(m), 15*time.Second).Should(HaveField("Result", mirrorv1alpha1.SyncRequestStarted))
+		Eventually(lastRequest(m), 15*time.Second).Should(HaveField("Result", mirrorv1.SyncRequestStarted))
 		Expect(manualJobs(m)()).To(HaveLen(1))
 		Expect(countEvents(m, "SyncDeferred")).To(Equal(1))
 	})
@@ -210,7 +210,7 @@ var _ = Describe("sync-now", Ordered, func() {
 		request(m, "later")
 
 		Eventually(lastRequest(m)).Should(And(Not(BeNil()), HaveField("Value", "later"),
-			HaveField("Result", mirrorv1alpha1.SyncRequestDeferred), HaveField("Message", ContainSubstring("is running"))))
+			HaveField("Result", mirrorv1.SyncRequestDeferred), HaveField("Message", ContainSubstring("is running"))))
 		Expect(status(m)().LastSyncStartTime).To(BeNil())
 
 		completeJob(job)
@@ -222,23 +222,23 @@ var _ = Describe("sync-now", Ordered, func() {
 		m := readyMirror("sync-reuse")
 		request(m, "first")
 		Eventually(lastRequest(m)).Should(And(Not(BeNil()), HaveField("Value", "first"),
-			HaveField("Result", mirrorv1alpha1.SyncRequestStarted)))
+			HaveField("Result", mirrorv1.SyncRequestStarted)))
 		first := manualJobs(m)()
 		Expect(first).To(HaveLen(1))
 		completeJob(&first[0])
 
 		request(m, "second")
-		Eventually(lastRequest(m)).Should(And(HaveField("Value", "second"), HaveField("Result", mirrorv1alpha1.SyncRequestDeferred)))
+		Eventually(lastRequest(m)).Should(And(HaveField("Value", "second"), HaveField("Result", mirrorv1.SyncRequestDeferred)))
 		request(m, "first")
 		msg := "value already used by Job " + operatorNamespace + "/" + first[0].Name + "; set a new value"
 		Eventually(lastRequest(m)).Should(And(HaveField("Value", "first"),
-			HaveField("Result", mirrorv1alpha1.SyncRequestRefused), HaveField("Message", msg)))
+			HaveField("Result", mirrorv1.SyncRequestRefused), HaveField("Message", msg)))
 		Eventually(func() []string { return recorder.Events(teamA, m.Name) }).Should(ContainElement(ContainSubstring("Warning SyncRefused " + msg)))
 		Expect(manualJobs(m)()).To(HaveLen(1))
 	})
 
 	DescribeTable("refuses a request",
-		func(mutate func(*mirrorv1alpha1.ArtifactMirror), message string) {
+		func(mutate func(*mirrorv1.ArtifactMirror), message string) {
 			m := newMirror(teamA, "sync-refused")
 			m.Spec.TargetRef = syncNowTarget
 			mutate(m)
@@ -247,14 +247,14 @@ var _ = Describe("sync-now", Ordered, func() {
 			request(m, "refused")
 
 			Eventually(lastRequest(m)).Should(And(Not(BeNil()), HaveField("Value", "refused"),
-				HaveField("Result", mirrorv1alpha1.SyncRequestRefused), HaveField("Message", ContainSubstring(message))))
+				HaveField("Result", mirrorv1.SyncRequestRefused), HaveField("Message", ContainSubstring(message))))
 			Eventually(func() []string { return recorder.Events(teamA, m.Name) }).Should(ContainElement(ContainSubstring("Warning SyncRefused " + message)))
 			Consistently(manualJobs(m), time.Second).Should(BeEmpty())
 		},
-		Entry("when the mirror is not Ready", func(m *mirrorv1alpha1.ArtifactMirror) {
+		Entry("when the mirror is not Ready", func(m *mirrorv1.ArtifactMirror) {
 			m.Spec.Source.Registry = "quay.io"
 		}, "ArtifactMirror is not Ready: SourceNotAllowed"),
-		Entry("when the mirror is suspended", func(m *mirrorv1alpha1.ArtifactMirror) {
+		Entry("when the mirror is suspended", func(m *mirrorv1.ArtifactMirror) {
 			m.Spec.Suspend = true
 		}, "ArtifactMirror is suspended"),
 	)

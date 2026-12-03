@@ -24,7 +24,7 @@ import (
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 
-	"github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/helmrepo"
 	"github.com/r-gawronski/tagwarden/internal/tags"
 )
@@ -94,10 +94,10 @@ func (s *syncer) helmTag(ctx context.Context, tag string, res *Result) error {
 		}
 		a.Digest = dst.Digest.String()
 		switch {
-		case same || s.req.OnTagMutation == v1alpha1.OnTagMutationIgnore:
+		case same || s.req.OnTagMutation == mirrorv1.OnTagMutationIgnore:
 			res.Skipped = append(res.Skipped, a)
 			return nil
-		case s.req.OnTagMutation == v1alpha1.OnTagMutationOverwrite:
+		case s.req.OnTagMutation == mirrorv1.OnTagMutationOverwrite:
 			overwrite = true
 		default:
 			res.Mutated = append(res.Mutated, a)

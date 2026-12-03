@@ -5,11 +5,11 @@ mirrors, run helm upgrade once more after the install. With crd.keep they
 are kept on uninstall like the CRDs: deleting them together with the
 operator would leave mirrors Terminating.
 */}}
-{{- $served := .Capabilities.APIVersions.Has "mirror.tagwarden.dev/v1alpha1" }}
+{{- $served := .Capabilities.APIVersions.Has "mirror.tagwarden.dev/v1" }}
 {{- if $served }}
 {{- range .Values.targets }}
 ---
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ClusterMirrorTarget
 metadata:
   name: {{ .name }}
@@ -25,7 +25,7 @@ spec:
 {{- end }}
 {{- range .Values.mirrors }}
 ---
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ArtifactMirror
 metadata:
   name: {{ .name }}

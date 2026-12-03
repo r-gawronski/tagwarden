@@ -51,7 +51,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 	"github.com/r-gawronski/tagwarden/internal/tags"
 )
@@ -127,7 +127,7 @@ type ArtifactMirrorReconciler struct {
 
 // Reconcile checks a mirror and renders its CronJob.
 func (r *ArtifactMirrorReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	var m mirrorv1alpha1.ArtifactMirror
+	var m mirrorv1.ArtifactMirror
 	if err := r.Get(ctx, req.NamespacedName, &m); err != nil {
 		if apierrors.IsNotFound(err) {
 			forgetMirror(req.Namespace, req.Name)
@@ -199,14 +199,14 @@ func (e *ownershipError) Error() string {
 }
 
 // ownedBy reports whether obj is new or names m in its annotations.
-func ownedBy(obj client.Object, m *mirrorv1alpha1.ArtifactMirror) bool {
+func ownedBy(obj client.Object, m *mirrorv1.ArtifactMirror) bool {
 	a := obj.GetAnnotations()
 	return obj.GetResourceVersion() == "" ||
 		a[AnnotationMirrorNamespace] == m.Namespace && a[AnnotationMirrorName] == m.Name
 }
 
 // checkOwner returns an ownershipError when obj belongs to another mirror.
-func checkOwner(kind string, obj client.Object, m *mirrorv1alpha1.ArtifactMirror) error {
+func checkOwner(kind string, obj client.Object, m *mirrorv1.ArtifactMirror) error {
 	if ownedBy(obj, m) {
 		return nil
 	}
@@ -215,11 +215,11 @@ func checkOwner(kind string, obj client.Object, m *mirrorv1alpha1.ArtifactMirror
 }
 
 // reconcile sets the Ready condition and renders or removes the CronJob.
-func (r *ArtifactMirrorReconciler) reconcile(ctx context.Context, m *mirrorv1alpha1.ArtifactMirror, ev *pending, applied *[]appliedJob) (ctrl.Result, error) {
+func (r *ArtifactMirrorReconciler) reconcile(ctx context.Context, m *mirrorv1.ArtifactMirror, ev *pending, applied *[]appliedJob) (ctrl.Result, error) {
 	notReady := func(reason, msg string) (ctrl.Result, error) {
 		r.setReady(m, metav1.ConditionFalse, reason, msg)
 		if v := pendingRequest(m); v != "" {
-			recordRequest(m, ev, v, mirrorv1alpha1.SyncRequestRefused, "ArtifactMirror is not Ready: "+reason)
+			recordRequest(m, ev, v, mirrorv1.SyncRequestRefused, "ArtifactMirror is not Ready: "+reason)
 		}
 		var res ctrl.Result
 		if reason == ReasonTargetConflict {
@@ -228,7 +228,7 @@ func (r *ArtifactMirrorReconciler) reconcile(ctx context.Context, m *mirrorv1alp
 		return res, r.cleanup(ctx, m)
 	}
 
-	var t mirrorv1alpha1.ClusterMirrorTarget
+	var t mirrorv1.ClusterMirrorTarget
 	err := r.Get(ctx, types.NamespacedName{Name: m.Spec.TargetRef}, &t)
 	switch {
 	case apierrors.IsNotFound(err):
@@ -331,7 +331,7 @@ func (r *ArtifactMirrorReconciler) reconcile(ctx context.Context, m *mirrorv1alp
 	}
 	r.reportTrackingMismatch(m, mismatch, ev)
 	if op == controllerutil.OperationResultCreated {
-		ev.add(corev1.EventTypeNormal, mirrorv1alpha1.EventReasonCreated, "Reconcile", fmt.Sprintf("Created CronJob %s/%s", key.Namespace, key.Name))
+		ev.add(corev1.EventTypeNormal, mirrorv1.EventReasonCreated, "Reconcile", fmt.Sprintf("Created CronJob %s/%s", key.Namespace, key.Name))
 	}
 	r.setReady(m, metav1.ConditionTrue, ReasonReady, fmt.Sprintf("CronJob %s/%s mirrors to %s", key.Namespace, key.Name, targetRepo(&t, m)))
 	if err := r.syncStatus(ctx, m, gated, s.SBOM != nil, verificationAction(s.Verification), lim, ev, applied); err != nil {
@@ -345,7 +345,7 @@ func (r *ArtifactMirrorReconciler) reconcile(ctx context.Context, m *mirrorv1alp
 
 // syncRequestAndWatch handles a sync request, checks that the Trivy
 // sidecar sc starts, and for a gated mirror starts re-scans.
-func (r *ArtifactMirrorReconciler) syncRequestAndWatch(ctx context.Context, t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror, cj *batchv1.CronJob, sc *sidecar, ev *pending) (ctrl.Result, error) {
+func (r *ArtifactMirrorReconciler) syncRequestAndWatch(ctx context.Context, t *mirrorv1.ClusterMirrorTarget, m *mirrorv1.ArtifactMirror, cj *batchv1.CronJob, sc *sidecar, ev *pending) (ctrl.Result, error) {
 	var wait time.Duration
 	if sc != nil {
 		var err error
@@ -376,7 +376,7 @@ func (r *ArtifactMirrorReconciler) cronJobDrift(cj, desired *batchv1.CronJob) bo
 
 // reportTrackingMismatch queues a Warning Event when the tracking id of a
 // mirror names another object, once per id.
-func (r *ArtifactMirrorReconciler) reportTrackingMismatch(m *mirrorv1alpha1.ArtifactMirror, id string, ev *pending) {
+func (r *ArtifactMirrorReconciler) reportTrackingMismatch(m *mirrorv1.ArtifactMirror, id string, ev *pending) {
 	k := client.ObjectKeyFromObject(m)
 	if id == "" {
 		r.trackingMismatch.Delete(k)
@@ -388,7 +388,7 @@ func (r *ArtifactMirrorReconciler) reportTrackingMismatch(m *mirrorv1alpha1.Arti
 	}
 }
 
-func (r *ArtifactMirrorReconciler) setReady(m *mirrorv1alpha1.ArtifactMirror, status metav1.ConditionStatus, reason, msg string) {
+func (r *ArtifactMirrorReconciler) setReady(m *mirrorv1.ArtifactMirror, status metav1.ConditionStatus, reason, msg string) {
 	meta.SetStatusCondition(&m.Status.Conditions, metav1.Condition{
 		Type: ConditionReady, Status: status, Reason: reason, Message: msg, ObservedGeneration: m.Generation,
 	})
@@ -400,11 +400,11 @@ func (r *ArtifactMirrorReconciler) setReady(m *mirrorv1alpha1.ArtifactMirror, st
 // limits, and stays out of a project reserved for generated mirrors (threat
 // model T5, T6, T7, T10, T16, T23, T36, T39). It returns a reason and
 // message when it may not.
-func (r *ArtifactMirrorReconciler) authorize(ctx context.Context, t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror) (string, string, error) {
+func (r *ArtifactMirrorReconciler) authorize(ctx context.Context, t *mirrorv1.ClusterMirrorTarget, m *mirrorv1.ArtifactMirror) (string, string, error) {
 	if reason, msg, err := r.reserved(ctx, t, m); err != nil || reason != "" {
 		return reason, msg, err
 	}
-	i := slices.IndexFunc(t.Spec.Projects, func(p mirrorv1alpha1.TargetProject) bool { return p.Name == m.Spec.Target.Project })
+	i := slices.IndexFunc(t.Spec.Projects, func(p mirrorv1.TargetProject) bool { return p.Name == m.Spec.Target.Project })
 	if i < 0 {
 		return ReasonProjectNotAllowed, fmt.Sprintf("project %s is not listed in ClusterMirrorTarget %s", m.Spec.Target.Project, t.Name), nil
 	}
@@ -447,7 +447,7 @@ func (r *ArtifactMirrorReconciler) authorize(ctx context.Context, t *mirrorv1alp
 	if msg := verificationUnsupported(t, m); msg != "" {
 		return ReasonVerificationUnsupported, msg, nil
 	}
-	if m.Spec.Type == mirrorv1alpha1.ArtifactTypeHelmRepo {
+	if m.Spec.Type == mirrorv1.ArtifactTypeHelmRepo {
 		// A classic repository takes basic auth only.
 		if cred, _ := sourceRefs(t, string(m.Spec.Source.Registry)); sourceAuth(cred) != "" {
 			return ReasonInvalidSpec, fmt.Sprintf("type HelmRepo cannot use the %s of sourceCredentials for %s, a classic Helm repository takes a dockerconfigjson with a username and password",
@@ -466,8 +466,8 @@ func (r *ArtifactMirrorReconciler) authorize(ctx context.Context, t *mirrorv1alp
 // reserved refuses a user mirror in a project that a target on the same
 // registry reserves for its generated mirrors. Any target counts, not only
 // the mirror's own: two targets on one registry write the same paths.
-func (r *ArtifactMirrorReconciler) reserved(ctx context.Context, t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror) (string, string, error) {
-	var list mirrorv1alpha1.ClusterMirrorTargetList
+func (r *ArtifactMirrorReconciler) reserved(ctx context.Context, t *mirrorv1.ClusterMirrorTarget, m *mirrorv1.ArtifactMirror) (string, string, error) {
+	var list mirrorv1.ClusterMirrorTargetList
 	if err := r.List(ctx, &list); err != nil {
 		return "", "", err
 	}
@@ -483,7 +483,7 @@ func (r *ArtifactMirrorReconciler) reserved(ctx context.Context, t *mirrorv1alph
 }
 
 // registryKey is a registry host in lower case without the default port.
-func registryKey(h mirrorv1alpha1.RegistryHost) string {
+func registryKey(h mirrorv1.RegistryHost) string {
 	return strings.TrimSuffix(strings.ToLower(string(h)), ":443")
 }
 
@@ -500,8 +500,8 @@ func (r *ArtifactMirrorReconciler) deniedPrefixes() []netip.Prefix {
 // conflict refuses a mirror whose target repository belongs to another
 // source (threat model T17). The oldest authorized mirror of a target
 // repository owns it; mirrors with the owner's source may share it.
-func (r *ArtifactMirrorReconciler) conflict(ctx context.Context, t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror) (string, string, error) {
-	var list mirrorv1alpha1.ArtifactMirrorList
+func (r *ArtifactMirrorReconciler) conflict(ctx context.Context, t *mirrorv1.ClusterMirrorTarget, m *mirrorv1.ArtifactMirror) (string, string, error) {
+	var list mirrorv1.ArtifactMirrorList
 	if err := r.List(ctx, &list, client.MatchingFields{indexTargetKey: targetKey(m)}); err != nil {
 		return "", "", err
 	}
@@ -531,16 +531,16 @@ func (r *ArtifactMirrorReconciler) conflict(ctx context.Context, t *mirrorv1alph
 // conflictSource is the source of m for the collision check: Image and
 // HelmOCI copy the same OCI bytes by digest and share a class, a classic Helm
 // repository on the same host and path is another source.
-func conflictSource(m *mirrorv1alpha1.ArtifactMirror) string {
+func conflictSource(m *mirrorv1.ArtifactMirror) string {
 	src := canonicalSource(m.Spec.Source)
-	if m.Spec.Type == mirrorv1alpha1.ArtifactTypeHelmRepo {
+	if m.Spec.Type == mirrorv1.ArtifactTypeHelmRepo {
 		src += " (HelmRepo)"
 	}
 	return src
 }
 
 // older orders mirrors by creation time, then namespace and name.
-func older(a, b *mirrorv1alpha1.ArtifactMirror) bool {
+func older(a, b *mirrorv1.ArtifactMirror) bool {
 	if !a.CreationTimestamp.Equal(&b.CreationTimestamp) {
 		return a.CreationTimestamp.Before(&b.CreationTimestamp)
 	}
@@ -549,7 +549,7 @@ func older(a, b *mirrorv1alpha1.ArtifactMirror) bool {
 
 // mirrorObjects lists the CronJobs and ConfigMaps in the operator namespace
 // that carry the hash label of m and name m in their annotations.
-func (r *ArtifactMirrorReconciler) mirrorObjects(ctx context.Context, m *mirrorv1alpha1.ArtifactMirror) ([]client.Object, error) {
+func (r *ArtifactMirrorReconciler) mirrorObjects(ctx context.Context, m *mirrorv1.ArtifactMirror) ([]client.Object, error) {
 	opts := []client.ListOption{
 		client.InNamespace(r.Namespace),
 		client.MatchingLabels{LabelMirror: mirrorHash(m.Namespace, m.Name)},
@@ -590,7 +590,7 @@ func (r *ArtifactMirrorReconciler) deleteObjects(ctx context.Context, objs []cli
 
 // cleanup removes the CronJob, with its Jobs, and the ConfigMap of a
 // mirror. It deletes only objects whose annotations name the mirror.
-func (r *ArtifactMirrorReconciler) cleanup(ctx context.Context, m *mirrorv1alpha1.ArtifactMirror) error {
+func (r *ArtifactMirrorReconciler) cleanup(ctx context.Context, m *mirrorv1.ArtifactMirror) error {
 	r.trackingMismatch.Delete(client.ObjectKeyFromObject(m))
 	r.sbomEvents.Delete(client.ObjectKeyFromObject(m))
 	objs, err := r.mirrorObjects(ctx, m)
@@ -603,7 +603,7 @@ func (r *ArtifactMirrorReconciler) cleanup(ctx context.Context, m *mirrorv1alpha
 // removeRenamed deletes the objects of m that sit under another name, such
 // as the tagwarden-<hash> names of earlier versions. Orphan keeps a running
 // sync Job alive until it finishes; its TTL then cleans it up.
-func (r *ArtifactMirrorReconciler) removeRenamed(ctx context.Context, m *mirrorv1alpha1.ArtifactMirror, current string) error {
+func (r *ArtifactMirrorReconciler) removeRenamed(ctx context.Context, m *mirrorv1.ArtifactMirror, current string) error {
 	objs, err := r.mirrorObjects(ctx, m)
 	if err != nil {
 		return err
@@ -629,7 +629,7 @@ func (r *ArtifactMirrorReconciler) mirrorFromAnnotations(_ context.Context, obj 
 }
 
 func (r *ArtifactMirrorReconciler) mirrorsMatching(ctx context.Context, opts ...client.ListOption) []reconcile.Request {
-	var list mirrorv1alpha1.ArtifactMirrorList
+	var list mirrorv1.ArtifactMirrorList
 	if err := r.List(ctx, &list, opts...); err != nil {
 		return nil
 	}
@@ -644,48 +644,48 @@ func (r *ArtifactMirrorReconciler) mirrorsMatching(ctx context.Context, opts ...
 func (r *ArtifactMirrorReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	ctx := context.Background()
 	idx := mgr.GetFieldIndexer()
-	if err := idx.IndexField(ctx, &mirrorv1alpha1.ArtifactMirror{}, indexTargetName, func(o client.Object) []string {
-		return []string{o.(*mirrorv1alpha1.ArtifactMirror).Spec.TargetRef}
+	if err := idx.IndexField(ctx, &mirrorv1.ArtifactMirror{}, indexTargetName, func(o client.Object) []string {
+		return []string{o.(*mirrorv1.ArtifactMirror).Spec.TargetRef}
 	}); err != nil {
 		return err
 	}
-	if err := idx.IndexField(ctx, &mirrorv1alpha1.ArtifactMirror{}, indexTargetKey, func(o client.Object) []string {
-		return []string{targetKey(o.(*mirrorv1alpha1.ArtifactMirror))}
+	if err := idx.IndexField(ctx, &mirrorv1.ArtifactMirror{}, indexTargetKey, func(o client.Object) []string {
+		return []string{targetKey(o.(*mirrorv1.ArtifactMirror))}
 	}); err != nil {
 		return err
 	}
 	byAnnotations := handler.EnqueueRequestsFromMapFunc(r.mirrorFromAnnotations)
 	return ctrl.NewControllerManagedBy(mgr).
 		WithOptions(ctrlcontroller.Options{MaxConcurrentReconciles: r.MaxConcurrentReconciles}).
-		For(&mirrorv1alpha1.ArtifactMirror{}).
+		For(&mirrorv1.ArtifactMirror{}).
 		// A mirror that moves onto, leaves or claims a path changes who owns
 		// it, so the other mirrors of the path are checked again.
-		Watches(&mirrorv1alpha1.ArtifactMirror{}, handler.EnqueueRequestsFromMapFunc(
+		Watches(&mirrorv1.ArtifactMirror{}, handler.EnqueueRequestsFromMapFunc(
 			func(ctx context.Context, o client.Object) []reconcile.Request {
-				return r.mirrorsMatching(ctx, client.MatchingFields{indexTargetKey: targetKey(o.(*mirrorv1alpha1.ArtifactMirror))})
+				return r.mirrorsMatching(ctx, client.MatchingFields{indexTargetKey: targetKey(o.(*mirrorv1.ArtifactMirror))})
 			})).
 		// A mirror that comes, goes or changes target changes which mirrors
 		// of its namespace fit the target's maxMirrorsPerNamespace.
-		Watches(&mirrorv1alpha1.ArtifactMirror{}, handler.EnqueueRequestsFromMapFunc(
+		Watches(&mirrorv1.ArtifactMirror{}, handler.EnqueueRequestsFromMapFunc(
 			func(ctx context.Context, o client.Object) []reconcile.Request {
 				return r.mirrorsMatching(ctx, client.InNamespace(o.GetNamespace()),
-					client.MatchingFields{indexTargetName: o.(*mirrorv1alpha1.ArtifactMirror).Spec.TargetRef})
+					client.MatchingFields{indexTargetName: o.(*mirrorv1.ArtifactMirror).Spec.TargetRef})
 			}), builder.WithPredicates(predicate.Funcs{
 			UpdateFunc: func(e ctrlevent.UpdateEvent) bool {
-				o, n := e.ObjectOld.(*mirrorv1alpha1.ArtifactMirror), e.ObjectNew.(*mirrorv1alpha1.ArtifactMirror)
+				o, n := e.ObjectOld.(*mirrorv1.ArtifactMirror), e.ObjectNew.(*mirrorv1.ArtifactMirror)
 				return o.Spec.TargetRef != n.Spec.TargetRef || o.DeletionTimestamp.IsZero() != n.DeletionTimestamp.IsZero()
 			},
 			GenericFunc: func(ctrlevent.GenericEvent) bool { return false },
 		})).
 		// A target change can reserve a project for every target on its
 		// registry, so the mirrors of all of them are checked again.
-		Watches(&mirrorv1alpha1.ClusterMirrorTarget{}, handler.EnqueueRequestsFromMapFunc(
+		Watches(&mirrorv1.ClusterMirrorTarget{}, handler.EnqueueRequestsFromMapFunc(
 			func(ctx context.Context, o client.Object) []reconcile.Request {
-				var targets mirrorv1alpha1.ClusterMirrorTargetList
+				var targets mirrorv1.ClusterMirrorTargetList
 				if err := r.List(ctx, &targets); err != nil {
 					return nil
 				}
-				key := registryKey(o.(*mirrorv1alpha1.ClusterMirrorTarget).Spec.Registry)
+				key := registryKey(o.(*mirrorv1.ClusterMirrorTarget).Spec.Registry)
 				reqs := r.mirrorsMatching(ctx, client.MatchingFields{indexTargetName: o.GetName()})
 				for i := range targets.Items {
 					if t := &targets.Items[i]; t.Name != o.GetName() && registryKey(t.Spec.Registry) == key {
@@ -698,9 +698,9 @@ func (r *ArtifactMirrorReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// covers; old and new objects are both mapped, so a narrowed scope
 		// re-renders the mirrors it left. Expiry arrives as the Active
 		// condition update of the exception controller.
-		Watches(&mirrorv1alpha1.VulnerabilityException{}, handler.EnqueueRequestsFromMapFunc(
+		Watches(&mirrorv1.VulnerabilityException{}, handler.EnqueueRequestsFromMapFunc(
 			func(ctx context.Context, o client.Object) []reconcile.Request {
-				e := o.(*mirrorv1alpha1.VulnerabilityException)
+				e := o.(*mirrorv1.VulnerabilityException)
 				reqs := make([]reconcile.Request, 0, len(e.Spec.Namespaces))
 				for _, ns := range e.Spec.Namespaces {
 					reqs = append(reqs, r.mirrorsMatching(ctx, client.InNamespace(ns), client.MatchingFields{indexTargetName: e.Spec.TargetRef})...)

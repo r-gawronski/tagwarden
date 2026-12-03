@@ -29,7 +29,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 )
 
@@ -41,12 +41,12 @@ import (
 // to render: under onScanError Block the mirror is refused with the
 // returned message, so nothing is copied unscanned; under Report it
 // renders ungated and copies, as a scan error would.
-func (r *ArtifactMirrorReconciler) gate(ctx context.Context, t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror, s *syncspec.Spec) (*sidecar, string, error) {
+func (r *ArtifactMirrorReconciler) gate(ctx context.Context, t *mirrorv1.ClusterMirrorTarget, m *mirrorv1.ArtifactMirror, s *syncspec.Spec) (*sidecar, string, error) {
 	g := gateOf(t)
 	if g == nil || !isGenerated(t, m) {
 		return nil, "", nil
 	}
-	var list mirrorv1alpha1.VulnerabilityExceptionList
+	var list mirrorv1.VulnerabilityExceptionList
 	if err := r.List(ctx, &list); err != nil {
 		return nil, "", err
 	}
@@ -73,12 +73,12 @@ func (r *ArtifactMirrorReconciler) gate(ctx context.Context, t *mirrorv1alpha1.C
 		}
 	}
 	if problem != "" {
-		if g.OnScanError == mirrorv1alpha1.GateActionBlock {
+		if g.OnScanError == mirrorv1.GateActionBlock {
 			return nil, fmt.Sprintf("gate enabled but scanner not configured on ClusterMirrorTarget %s (%s); onScanError is Block, images are not copied", t.Name, problem), nil
 		}
 		return nil, "", nil
 	}
-	if g.OnVulnerableTag == mirrorv1alpha1.OnVulnerableTagUntag && g.Action == mirrorv1alpha1.GateActionBlock {
+	if g.OnVulnerableTag == mirrorv1.OnVulnerableTagUntag && g.Action == mirrorv1.GateActionBlock {
 		if out.Untaggable, err = r.untaggable(ctx, t, m); err != nil {
 			return nil, "", err
 		}
@@ -91,7 +91,7 @@ func (r *ArtifactMirrorReconciler) gate(ctx context.Context, t *mirrorv1alpha1.C
 	case g.Scanner != nil && g.Scanner.TokenSecretRef != nil:
 		sc.token = g.Scanner.TokenSecretRef
 	case (g.Scanner == nil || g.Scanner.URL == "") && r.Scanner.TokenSecret != "":
-		sc.token = &mirrorv1alpha1.TokenSecretKeyRef{Name: r.Scanner.TokenSecret, Key: defaultTokenKey}
+		sc.token = &mirrorv1.TokenSecretKeyRef{Name: r.Scanner.TokenSecret, Key: defaultTokenKey}
 	}
 	return sc, "", nil
 }
@@ -101,7 +101,7 @@ func (r *ArtifactMirrorReconciler) gate(ctx context.Context, t *mirrorv1alpha1.C
 // on the target (status.synced), and none that another mirror holds
 // (heldTags). With Untag the action is Block, so the project is reserved
 // for generated mirrors, which select explicit tags only.
-func (r *ArtifactMirrorReconciler) untaggable(ctx context.Context, t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror) ([]string, error) {
+func (r *ArtifactMirrorReconciler) untaggable(ctx context.Context, t *mirrorv1.ClusterMirrorTarget, m *mirrorv1.ArtifactMirror) ([]string, error) {
 	held, all, err := r.heldTags(ctx, t, m)
 	if err != nil || all {
 		return nil, err
@@ -120,17 +120,17 @@ func (r *ArtifactMirrorReconciler) untaggable(ctx context.Context, t *mirrorv1al
 // must not be deleted for m (threat model T13, T17). Mirrors being deleted
 // hold nothing. A mirror with tag patterns may select any tag, so it holds
 // them all: all is then true and held is not complete.
-func (r *ArtifactMirrorReconciler) heldTags(ctx context.Context, t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror) (held map[string]bool, all bool, err error) {
-	var targets mirrorv1alpha1.ClusterMirrorTargetList
+func (r *ArtifactMirrorReconciler) heldTags(ctx context.Context, t *mirrorv1.ClusterMirrorTarget, m *mirrorv1.ArtifactMirror) (held map[string]bool, all bool, err error) {
+	var targets mirrorv1.ClusterMirrorTargetList
 	if err := r.List(ctx, &targets); err != nil {
 		return nil, false, err
 	}
-	var others []mirrorv1alpha1.ArtifactMirror
+	var others []mirrorv1.ArtifactMirror
 	for _, o := range targets.Items {
 		if registryKey(o.Spec.Registry) != registryKey(t.Spec.Registry) {
 			continue
 		}
-		var list mirrorv1alpha1.ArtifactMirrorList
+		var list mirrorv1.ArtifactMirrorList
 		key := o.Name + "/" + string(m.Spec.Target.Project) + "/" + targetPath(m)
 		if err := r.List(ctx, &list, client.MatchingFields{indexTargetKey: key}); err != nil {
 			return nil, false, err
@@ -156,20 +156,20 @@ func (r *ArtifactMirrorReconciler) heldTags(ctx context.Context, t *mirrorv1alph
 // name so the spec does not change with list order: same target, m's
 // namespace and source, not expired and within maxExceptionDuration. The
 // Job checks expiry again against its own clock.
-func activeExceptions(excs []mirrorv1alpha1.VulnerabilityException, t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror, now time.Time) []mirrorv1alpha1.VulnerabilityException {
+func activeExceptions(excs []mirrorv1.VulnerabilityException, t *mirrorv1.ClusterMirrorTarget, m *mirrorv1.ArtifactMirror, now time.Time) []mirrorv1.VulnerabilityException {
 	maxDuration := defaultMaxExceptionDuration
 	if g := gateOf(t); g != nil && g.MaxExceptionDuration != nil {
 		maxDuration = g.MaxExceptionDuration.Duration
 	}
 	src := canonicalSource(m.Spec.Source)
-	var out []mirrorv1alpha1.VulnerabilityException
+	var out []mirrorv1.VulnerabilityException
 	for _, e := range excs {
 		if e.Spec.TargetRef == t.Name && slices.Contains(e.Spec.Namespaces, m.Namespace) && e.Spec.Repository == src &&
 			e.DeletionTimestamp.IsZero() && now.Before(e.Spec.Expires.Time) && !e.Spec.Expires.After(e.CreationTimestamp.Add(maxDuration)) {
 			out = append(out, e)
 		}
 	}
-	slices.SortFunc(out, func(a, b mirrorv1alpha1.VulnerabilityException) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(out, func(a, b mirrorv1.VulnerabilityException) int { return strings.Compare(a.Name, b.Name) })
 	return out
 }
 
@@ -191,20 +191,20 @@ const (
 
 // Event reasons of the gate, on mirrors and pods.
 const (
-	reasonVulnerabilitiesFound  = mirrorv1alpha1.EventReasonVulnerabilitiesFound
-	reasonVulnerabilityScanFail = mirrorv1alpha1.EventReasonVulnerabilityScanFailed
-	reasonVulnerabilityBlocked  = mirrorv1alpha1.EventReasonVulnerabilityBlocked
-	reasonExceptionApplied      = mirrorv1alpha1.EventReasonVulnerabilityExceptionApplied
-	reasonVulnerableTagFound    = mirrorv1alpha1.EventReasonVulnerableTagFound
-	reasonTagUntagged           = mirrorv1alpha1.EventReasonTagUntagged
-	reasonImageVulnerable       = mirrorv1alpha1.EventReasonMirroredImageVulnerable
+	reasonVulnerabilitiesFound  = mirrorv1.EventReasonVulnerabilitiesFound
+	reasonVulnerabilityScanFail = mirrorv1.EventReasonVulnerabilityScanFailed
+	reasonVulnerabilityBlocked  = mirrorv1.EventReasonVulnerabilityBlocked
+	reasonExceptionApplied      = mirrorv1.EventReasonVulnerabilityExceptionApplied
+	reasonVulnerableTagFound    = mirrorv1.EventReasonVulnerableTagFound
+	reasonTagUntagged           = mirrorv1.EventReasonTagUntagged
+	reasonImageVulnerable       = mirrorv1.EventReasonMirroredImageVulnerable
 )
 
 // gateConditions keeps the gate status of m in line with its rendering:
 // none on mirrors that are not gated, VulnerabilityGate False with a
 // Warning Event when a gated mirror gets no usable scanner (sc nil), and
 // no stale not-configured condition once it has one.
-func gateConditions(m *mirrorv1alpha1.ArtifactMirror, gated bool, sc *sidecar, ev *pending) {
+func gateConditions(m *mirrorv1.ArtifactMirror, gated bool, sc *sidecar, ev *pending) {
 	st := &m.Status
 	switch {
 	case !gated:
@@ -232,13 +232,13 @@ func gateConditions(m *mirrorv1alpha1.ArtifactMirror, gated bool, sc *sidecar, e
 // judged earlier. Judged pairs from another fingerprint are dropped. Only
 // a successful run with a complete synced list prunes tags that are no
 // longer selected; a pruned judged tag is only scanned again.
-func applyGate(m *mirrorv1alpha1.ArtifactMirror, rep *syncspec.Report, ok bool, isNew bool, start time.Time, ev *pending) {
+func applyGate(m *mirrorv1.ArtifactMirror, rep *syncspec.Report, ok bool, isNew bool, start time.Time, ev *pending) {
 	st := &m.Status
 	javaScanned := recordJava(st, rep)
 	keep := mergeJudged(st, rep, ok, start)
 	acceptedEvents(st, rep, keep, isNew, ev)
 
-	findings := make([]mirrorv1alpha1.VulnerabilityFinding, 0, len(rep.TagFindings)+len(st.Findings))
+	findings := make([]mirrorv1.VulnerabilityFinding, 0, len(rep.TagFindings)+len(st.Findings))
 	for _, f := range rep.TagFindings {
 		findings = append(findings, toFinding(f, javaScanned))
 	}
@@ -250,7 +250,7 @@ func applyGate(m *mirrorv1alpha1.ArtifactMirror, rep *syncspec.Report, ok bool, 
 			findings = append(findings, f)
 		}
 	}
-	st.Vulnerable = slices.DeleteFunc(st.Vulnerable, func(v mirrorv1alpha1.VulnerableTag) bool { return !keep(v.Tag) })
+	st.Vulnerable = slices.DeleteFunc(st.Vulnerable, func(v mirrorv1.VulnerableTag) bool { return !keep(v.Tag) })
 	if len(st.Vulnerable) == 0 {
 		st.Vulnerable = nil
 	}
@@ -262,20 +262,20 @@ func applyGate(m *mirrorv1alpha1.ArtifactMirror, rep *syncspec.Report, ok bool, 
 // status.vulnerable, and the tags it judged leave status.findings: their
 // sync-time entries are older than the re-scan. Its scan errors go to
 // status.findings like those of a sync. Idempotent like applyGate.
-func applyRescan(m *mirrorv1alpha1.ArtifactMirror, rep *syncspec.Report, ok bool, isNew bool, start time.Time, ev *pending) {
+func applyRescan(m *mirrorv1.ArtifactMirror, rep *syncspec.Report, ok bool, isNew bool, start time.Time, ev *pending) {
 	st := &m.Status
 	javaScanned := recordJava(st, rep)
 	keep := mergeJudged(st, rep, ok, start)
 	acceptedEvents(st, rep, keep, isNew, ev)
 
-	var vulnerable []mirrorv1alpha1.VulnerableTag
-	var findings []mirrorv1alpha1.VulnerabilityFinding
+	var vulnerable []mirrorv1.VulnerableTag
+	var findings []mirrorv1.VulnerabilityFinding
 	for _, f := range rep.TagFindings {
-		if f.Verdict == mirrorv1alpha1.VerdictScanError {
+		if f.Verdict == mirrorv1.VerdictScanError {
 			findings = append(findings, toFinding(f, javaScanned))
 			continue
 		}
-		vulnerable = append(vulnerable, mirrorv1alpha1.VulnerableTag{Tag: f.Tag, Digest: f.Digest, Severity: f.Severity,
+		vulnerable = append(vulnerable, mirrorv1.VulnerableTag{Tag: f.Tag, Digest: f.Digest, Severity: f.Severity,
 			Counts: f.Counts, TopIDs: f.TopIDs, Action: f.RescanAction, ScannedAt: metav1.NewTime(f.ScannedAt)})
 	}
 	if isNew {
@@ -290,7 +290,7 @@ func applyRescan(m *mirrorv1alpha1.ArtifactMirror, rep *syncspec.Report, ok bool
 			}
 		}
 	}
-	slices.SortStableFunc(vulnerable, func(a, b mirrorv1alpha1.VulnerableTag) int {
+	slices.SortStableFunc(vulnerable, func(a, b mirrorv1.VulnerableTag) int {
 		return cmp.Or(cmp.Compare(severityRank(vulnerableFinding(b)), severityRank(vulnerableFinding(a))), strings.Compare(a.Tag, b.Tag))
 	})
 	st.Vulnerable = vulnerable[:min(len(vulnerable), maxFindings)]
@@ -311,12 +311,12 @@ func applyRescan(m *mirrorv1alpha1.ArtifactMirror, rep *syncspec.Report, ok bool
 // run judged replace their entries, so an exception that stops applying is
 // announced again if it returns; a re-scan with the same use stays quiet.
 // Entries of tags the run did not judge are kept while keep says so.
-func acceptedEvents(st *mirrorv1alpha1.ArtifactMirrorStatus, rep *syncspec.Report, keep func(string) bool, isNew bool, ev *pending) {
+func acceptedEvents(st *mirrorv1.ArtifactMirrorStatus, rep *syncspec.Report, keep func(string) bool, isNew bool, ev *pending) {
 	old := st.Gate.Accepted
-	var out []mirrorv1alpha1.AcceptedTag
+	var out []mirrorv1.AcceptedTag
 	n := 0
 	for _, a := range rep.AcceptedBy {
-		e := mirrorv1alpha1.AcceptedTag{Tag: a.Tag, Digest: a.Digest, Exception: a.Exception}
+		e := mirrorv1.AcceptedTag{Tag: a.Tag, Digest: a.Digest, Exception: a.Exception}
 		out = append(out, e)
 		if !isNew || slices.Contains(old, e) {
 			continue
@@ -339,7 +339,7 @@ func acceptedEvents(st *mirrorv1alpha1.ArtifactMirrorStatus, rep *syncspec.Repor
 
 // recordJava sets status.javaScanned from the report and returns it; true
 // when unknown.
-func recordJava(st *mirrorv1alpha1.ArtifactMirrorStatus, rep *syncspec.Report) bool {
+func recordJava(st *mirrorv1.ArtifactMirrorStatus, rep *syncspec.Report) bool {
 	if rep.JavaScanned != nil {
 		st.JavaScanned = new(*rep.JavaScanned)
 	}
@@ -350,7 +350,7 @@ func recordJava(st *mirrorv1alpha1.ArtifactMirrorStatus, rep *syncspec.Report) b
 // before the stored ones under the same fingerprint, and returns whether
 // an old entry of a tag is kept: the run did not judge or report it, and
 // it is still on the target unless the run failed or its list was cut.
-func mergeJudged(st *mirrorv1alpha1.ArtifactMirrorStatus, rep *syncspec.Report, ok bool, start time.Time) func(string) bool {
+func mergeJudged(st *mirrorv1.ArtifactMirrorStatus, rep *syncspec.Report, ok bool, start time.Time) func(string) bool {
 	run := map[string]bool{}
 	for _, j := range rep.Judged {
 		run[j.Tag] = true
@@ -358,7 +358,7 @@ func mergeJudged(st *mirrorv1alpha1.ArtifactMirrorStatus, rep *syncspec.Report, 
 	scanErr := map[string]bool{}
 	for _, f := range rep.TagFindings {
 		run[f.Tag] = true
-		scanErr[f.Tag] = f.Verdict == mirrorv1alpha1.VerdictScanError
+		scanErr[f.Tag] = f.Verdict == mirrorv1.VerdictScanError
 	}
 	present := map[string]string{}
 	for _, s := range rep.Synced {
@@ -370,15 +370,15 @@ func mergeJudged(st *mirrorv1alpha1.ArtifactMirrorStatus, rep *syncspec.Report, 
 	// pairs the run also reports on the target with the same digest, and
 	// not as a scan error, are kept (threat model T12, T34). judgedAt is
 	// the controller's record of the Job start, never a report time.
-	var oldAccepted []mirrorv1alpha1.AcceptedTag
+	var oldAccepted []mirrorv1.AcceptedTag
 	if st.Gate != nil {
 		oldAccepted = st.Gate.Accepted
 	}
-	var judged []mirrorv1alpha1.JudgedTag
+	var judged []mirrorv1.JudgedTag
 	at := metav1.NewTime(start)
 	for _, j := range rep.Judged {
 		if d, on := present[j.Tag]; on && d == j.Digest && !scanErr[j.Tag] {
-			judged = append(judged, mirrorv1alpha1.JudgedTag{Tag: j.Tag, Digest: j.Digest, JudgedAt: at.DeepCopy()})
+			judged = append(judged, mirrorv1.JudgedTag{Tag: j.Tag, Digest: j.Digest, JudgedAt: at.DeepCopy()})
 		}
 	}
 	if old := st.Gate; old != nil && old.JudgedFingerprint == rep.JudgedFingerprint {
@@ -388,13 +388,13 @@ func mergeJudged(st *mirrorv1alpha1.ArtifactMirrorStatus, rep *syncspec.Report, 
 			}
 		}
 	}
-	st.Gate = &mirrorv1alpha1.GateStatus{JudgedFingerprint: rep.JudgedFingerprint, Judged: judged[:min(len(judged), maxJudged)],
+	st.Gate = &mirrorv1.GateStatus{JudgedFingerprint: rep.JudgedFingerprint, Judged: judged[:min(len(judged), maxJudged)],
 		Accepted: oldAccepted}
 	return keep
 }
 
-func toFinding(f syncspec.TagFinding, javaScanned bool) mirrorv1alpha1.VulnerabilityFinding {
-	return mirrorv1alpha1.VulnerabilityFinding{
+func toFinding(f syncspec.TagFinding, javaScanned bool) mirrorv1.VulnerabilityFinding {
+	return mirrorv1.VulnerabilityFinding{
 		Tag: f.Tag, Digest: f.Digest, Verdict: f.Verdict, Outcome: f.Outcome, PresentOnTarget: f.PresentOnTarget,
 		Severity: f.Severity, Counts: f.Counts, TopIDs: f.TopIDs, ScanError: f.ScanError,
 		JavaScanned: javaScanned, ScannedAt: metav1.NewTime(f.ScannedAt),
@@ -403,11 +403,11 @@ func toFinding(f syncspec.TagFinding, javaScanned bool) mirrorv1alpha1.Vulnerabi
 
 // vulnerableFinding views a re-scan entry as a finding for the conditions:
 // Blocked once the tag is gone from the target.
-func vulnerableFinding(v mirrorv1alpha1.VulnerableTag) mirrorv1alpha1.VulnerabilityFinding {
-	f := mirrorv1alpha1.VulnerabilityFinding{Tag: v.Tag, Digest: v.Digest, Verdict: mirrorv1alpha1.VerdictFindings,
-		Outcome: mirrorv1alpha1.OutcomeCopied, Severity: v.Severity, Counts: v.Counts, TopIDs: v.TopIDs, ScannedAt: v.ScannedAt}
-	if v.Action == mirrorv1alpha1.VulnerableUntagged {
-		f.Outcome = mirrorv1alpha1.OutcomeBlocked
+func vulnerableFinding(v mirrorv1.VulnerableTag) mirrorv1.VulnerabilityFinding {
+	f := mirrorv1.VulnerabilityFinding{Tag: v.Tag, Digest: v.Digest, Verdict: mirrorv1.VerdictFindings,
+		Outcome: mirrorv1.OutcomeCopied, Severity: v.Severity, Counts: v.Counts, TopIDs: v.TopIDs, ScannedAt: v.ScannedAt}
+	if v.Action == mirrorv1.VulnerableUntagged {
+		f.Outcome = mirrorv1.OutcomeBlocked
 	}
 	return f
 }
@@ -415,9 +415,9 @@ func vulnerableFinding(v mirrorv1alpha1.VulnerableTag) mirrorv1alpha1.Vulnerabil
 // setFindings sorts findings newest scan first, then most severe, sets
 // the conditions from them and status.vulnerable before the cap, and
 // stores at most maxFindings.
-func setFindings(m *mirrorv1alpha1.ArtifactMirror, findings []mirrorv1alpha1.VulnerabilityFinding, gate string, javaScanned bool) {
+func setFindings(m *mirrorv1.ArtifactMirror, findings []mirrorv1.VulnerabilityFinding, gate string, javaScanned bool) {
 	st := &m.Status
-	slices.SortStableFunc(findings, func(a, b mirrorv1alpha1.VulnerabilityFinding) int {
+	slices.SortStableFunc(findings, func(a, b mirrorv1.VulnerabilityFinding) int {
 		return cmp.Or(b.ScannedAt.Compare(a.ScannedAt.Time), cmp.Compare(severityRank(b), severityRank(a)), strings.Compare(a.Tag, b.Tag))
 	})
 	all := slices.Clone(findings)
@@ -432,19 +432,19 @@ func setFindings(m *mirrorv1alpha1.ArtifactMirror, findings []mirrorv1alpha1.Vul
 }
 
 // severityRank orders findings: scan errors and higher severities first.
-func severityRank(f mirrorv1alpha1.VulnerabilityFinding) int {
-	if f.Verdict == mirrorv1alpha1.VerdictScanError {
+func severityRank(f mirrorv1.VulnerabilityFinding) int {
+	if f.Verdict == mirrorv1.VerdictScanError {
 		return 6
 	}
-	return map[mirrorv1alpha1.Severity]int{
-		mirrorv1alpha1.SeverityCritical: 5, mirrorv1alpha1.SeverityHigh: 4, mirrorv1alpha1.SeverityMedium: 3,
-		mirrorv1alpha1.SeverityLow: 2, mirrorv1alpha1.SeverityUnknown: 1,
+	return map[mirrorv1.Severity]int{
+		mirrorv1.SeverityCritical: 5, mirrorv1.SeverityHigh: 4, mirrorv1.SeverityMedium: 3,
+		mirrorv1.SeverityLow: 2, mirrorv1.SeverityUnknown: 1,
 	}[f.Severity]
 }
 
 // setGateConditions sets VulnerabilitiesFound and VulnerabilityGate from
 // all findings, before the status cap, and the run-level gate state.
-func setGateConditions(m *mirrorv1alpha1.ArtifactMirror, findings []mirrorv1alpha1.VulnerabilityFinding, gate string, javaScanned bool) {
+func setGateConditions(m *mirrorv1.ArtifactMirror, findings []mirrorv1.VulnerabilityFinding, gate string, javaScanned bool) {
 	suffix := ""
 	if !javaScanned {
 		suffix = "; " + javaNotScanned
@@ -454,10 +454,10 @@ func setGateConditions(m *mirrorv1alpha1.ArtifactMirror, findings []mirrorv1alph
 	scanReason := ""
 	for _, f := range findings {
 		switch f.Verdict {
-		case mirrorv1alpha1.VerdictFindings:
+		case mirrorv1.VerdictFindings:
 			vulnerable = append(vulnerable, fmt.Sprintf("%s %s (%s)", f.Tag, f.Severity, strings.Join(f.TopIDs, ", ")))
-			blocked = blocked || f.Outcome == mirrorv1alpha1.OutcomeBlocked
-		case mirrorv1alpha1.VerdictScanError:
+			blocked = blocked || f.Outcome == mirrorv1.OutcomeBlocked
+		case mirrorv1.VerdictScanError:
 			failed = append(failed, fmt.Sprintf("%s (%s)", f.Tag, f.ScanError))
 			scanReason = cmp.Or(scanReason, f.ScanError)
 		}
@@ -492,10 +492,10 @@ func setGateConditions(m *mirrorv1alpha1.ArtifactMirror, findings []mirrorv1alph
 
 // gateEvents queues one Warning per tag and digest that is new in this
 // run's findings, at most maxGateEvents.
-func gateEvents(ev *pending, old, run []mirrorv1alpha1.VulnerabilityFinding) {
+func gateEvents(ev *pending, old, run []mirrorv1.VulnerabilityFinding) {
 	n := 0
 	for _, f := range run {
-		if slices.ContainsFunc(old, func(o mirrorv1alpha1.VulnerabilityFinding) bool {
+		if slices.ContainsFunc(old, func(o mirrorv1.VulnerabilityFinding) bool {
 			return o.Tag == f.Tag && o.Digest == f.Digest && o.Verdict == f.Verdict && o.Outcome == f.Outcome
 		}) {
 			continue
@@ -504,10 +504,10 @@ func gateEvents(ev *pending, old, run []mirrorv1alpha1.VulnerabilityFinding) {
 			return
 		}
 		outcome := "copied"
-		if f.Outcome == mirrorv1alpha1.OutcomeBlocked {
+		if f.Outcome == mirrorv1.OutcomeBlocked {
 			outcome = "blocked"
 		}
-		if f.Verdict == mirrorv1alpha1.VerdictScanError {
+		if f.Verdict == mirrorv1.VerdictScanError {
 			ev.add(corev1.EventTypeWarning, reasonVulnerabilityScanFail, "Scan",
 				fmt.Sprintf("%s: tag %s (%s) could not be scanned, %s", f.ScanError, f.Tag, f.Digest, outcome))
 			continue
@@ -520,10 +520,10 @@ func gateEvents(ev *pending, old, run []mirrorv1alpha1.VulnerabilityFinding) {
 // rescanEvents queues one Warning per tag, digest and action that is new
 // in this re-scan's findings, at most maxGateEvents: TagUntagged for a
 // deleted tag, VulnerableTagFound otherwise.
-func rescanEvents(ev *pending, old, run []mirrorv1alpha1.VulnerableTag) {
+func rescanEvents(ev *pending, old, run []mirrorv1.VulnerableTag) {
 	n := 0
 	for _, v := range run {
-		if slices.ContainsFunc(old, func(o mirrorv1alpha1.VulnerableTag) bool {
+		if slices.ContainsFunc(old, func(o mirrorv1.VulnerableTag) bool {
 			return o.Tag == v.Tag && o.Digest == v.Digest && o.Action == v.Action
 		}) {
 			continue
@@ -532,7 +532,7 @@ func rescanEvents(ev *pending, old, run []mirrorv1alpha1.VulnerableTag) {
 			return
 		}
 		reason := reasonVulnerableTagFound
-		if v.Action == mirrorv1alpha1.VulnerableUntagged {
+		if v.Action == mirrorv1.VulnerableUntagged {
 			reason = reasonTagUntagged
 		}
 		ev.add(corev1.EventTypeWarning, reason, "Rescan", fmt.Sprintf("re-scan: tag %s (%s): %s; %s",
@@ -541,24 +541,24 @@ func rescanEvents(ev *pending, old, run []mirrorv1alpha1.VulnerableTag) {
 }
 
 // untagText says what a re-scan did with a vulnerable tag.
-func untagText(a mirrorv1alpha1.VulnerableTagAction) string {
+func untagText(a mirrorv1.VulnerableTagAction) string {
 	switch a {
-	case mirrorv1alpha1.VulnerableUntagged:
+	case mirrorv1.VulnerableUntagged:
 		return "tag deleted from the target, the digest stays"
-	case mirrorv1alpha1.VulnerableUntagFailed:
+	case mirrorv1.VulnerableUntagFailed:
 		return "untag failed, tag kept"
-	case mirrorv1alpha1.VulnerableUntagRefused:
+	case mirrorv1.VulnerableUntagRefused:
 		return "tag kept: not recorded by this mirror, selected by another mirror or moved"
 	}
 	return "tag kept"
 }
 
 // findingSummary is "<n> <severity> (<top three IDs>)".
-func findingSummary(f mirrorv1alpha1.VulnerabilityFinding) string {
-	n := map[mirrorv1alpha1.Severity]int32{
-		mirrorv1alpha1.SeverityCritical: f.Counts.Critical, mirrorv1alpha1.SeverityHigh: f.Counts.High,
-		mirrorv1alpha1.SeverityMedium: f.Counts.Medium, mirrorv1alpha1.SeverityLow: f.Counts.Low,
-		mirrorv1alpha1.SeverityUnknown: f.Counts.Unknown,
+func findingSummary(f mirrorv1.VulnerabilityFinding) string {
+	n := map[mirrorv1.Severity]int32{
+		mirrorv1.SeverityCritical: f.Counts.Critical, mirrorv1.SeverityHigh: f.Counts.High,
+		mirrorv1.SeverityMedium: f.Counts.Medium, mirrorv1.SeverityLow: f.Counts.Low,
+		mirrorv1.SeverityUnknown: f.Counts.Unknown,
 	}[f.Severity]
 	return fmt.Sprintf("%d %s (%s)", n, f.Severity, strings.Join(f.TopIDs[:min(len(f.TopIDs), 3)], ", "))
 }

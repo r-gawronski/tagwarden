@@ -46,7 +46,7 @@ No new field on `ArtifactMirror`. The existing source fields name the
 repository and the chart:
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ArtifactMirror
 metadata: {name: cert-manager, namespace: team-a}
 spec:

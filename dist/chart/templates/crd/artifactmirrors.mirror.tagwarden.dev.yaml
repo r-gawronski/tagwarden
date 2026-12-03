@@ -44,7 +44,7 @@ spec:
     - jsonPath: .metadata.creationTimestamp
       name: Age
       type: date
-    name: v1alpha1
+    name: v1
     schema:
       openAPIV3Schema:
         description: ArtifactMirror is a tenant request to mirror an artifact into
@@ -697,6 +697,688 @@ spec:
         type: object
     served: true
     storage: true
+    subresources:
+      status: {}
+  - additionalPrinterColumns:
+    - jsonPath: .spec.type
+      name: Type
+      type: string
+    - jsonPath: .spec.source.registry
+      name: Registry
+      type: string
+    - jsonPath: .spec.source.repository
+      name: Source
+      type: string
+    - jsonPath: .status.lastSyncTime
+      name: Last Sync
+      type: date
+    - jsonPath: .status.conditions[?(@.type=="Synced")].status
+      name: Synced
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="Ready")].status
+      name: Ready
+      type: string
+    - jsonPath: .spec.suspend
+      name: Suspend
+      type: boolean
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    deprecated: true
+    deprecationWarning: mirror.tagwarden.dev/v1 is deprecated, use mirror.tagwarden.dev/v1
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: ArtifactMirror is a tenant request to mirror an artifact into
+          a ClusterMirrorTarget.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: spec defines the desired state of ArtifactMirror
+            properties:
+              onTagMutation:
+                description: |-
+                  onTagMutation is the action taken when an upstream tag of this mirror
+                  points to a new digest. When empty, spec.policy.onTagMutation of the
+                  ClusterMirrorTarget applies. A value different from the target's
+                  must be listed in the target's spec.policy.allowedOnTagMutation,
+                  otherwise the mirror is not Ready and does not sync.
+                enum:
+                - Fail
+                - Overwrite
+                - Ignore
+                type: string
+              requiredPlatforms:
+                description: |-
+                  requiredPlatforms lists platforms, as os/arch[/variant], that must
+                  exist in the source. A tag missing any of them fails and is not
+                  mirrored. The whole index is always mirrored so digests and
+                  signatures stay valid.
+                items:
+                  maxLength: 64
+                  pattern: ^[a-z0-9]+/[a-z0-9_]+(/[a-z0-9]+)?$
+                  type: string
+                maxItems: 20
+                type: array
+                x-kubernetes-list-type: set
+              schedule:
+                description: |-
+                  schedule is a cron expression with 5 fields, or one of @yearly,
+                  @annually, @monthly, @weekly, @daily, @midnight, @hourly.
+                  Time zone prefixes and @every are not supported.
+                maxLength: 100
+                type: string
+                x-kubernetes-validations:
+                - message: must be a 5-field cron expression or a macro such as @daily
+                  rule: self.matches('^(@(yearly|annually|monthly|weekly|daily|midnight|hourly)|[0-9A-Za-z*/,?-]+(
+                    +[0-9A-Za-z*/,?-]+){4})$')
+              source:
+                description: source is the upstream artifact.
+                properties:
+                  registry:
+                    description: |-
+                      registry is the upstream registry as host[:port], without a scheme.
+                      It must be listed in the target's allowedSources.
+                    maxLength: 253
+                    minLength: 1
+                    type: string
+                    x-kubernetes-validations:
+                    - message: must be host[:port] without a scheme, credentials or
+                        path
+                      rule: self.matches(r'^([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*|\[[0-9a-fA-F:.]+\])(:[0-9]{1,5})?$')
+                  repository:
+                    description: repository is the path in the upstream registry,
+                      for example library/nginx.
+                    maxLength: 255
+                    minLength: 1
+                    pattern: ^[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*)*$
+                    type: string
+                required:
+                - registry
+                - repository
+                type: object
+              suspend:
+                description: suspend stops scheduling new syncs.
+                type: boolean
+              tags:
+                description: tags selects the upstream tags to mirror.
+                properties:
+                  allowPrerelease:
+                    description: |-
+                      allowPrerelease keeps prerelease versions when semverRange or
+                      keepLatest is set. They are dropped by default. A semverRange that
+                      names a prerelease, such as ">=1.11.0-0", still needs
+                      allowPrerelease: true to select prereleases.
+                    type: boolean
+                  exclude:
+                    description: exclude drops a tag if any pattern matches.
+                    items:
+                      maxLength: 256
+                      type: string
+                    maxItems: 20
+                    type: array
+                    x-kubernetes-list-type: set
+                  include:
+                    description: |-
+                      include keeps a tag if any pattern matches. Patterns are Go RE2
+                      regular expressions and are not anchored: use ^...$ for a full match.
+                    items:
+                      maxLength: 256
+                      type: string
+                    maxItems: 20
+                    minItems: 1
+                    type: array
+                    x-kubernetes-list-type: set
+                  keepLatest:
+                    description: |-
+                      keepLatest keeps only the N highest semver tags after filtering.
+                      Tags that are not semver are dropped.
+                    format: int32
+                    maximum: 100
+                    minimum: 1
+                    type: integer
+                  prune:
+                    description: |-
+                      prune deletes the tags this mirror created on the target (status.owned)
+                      once the selection no longer includes them. Only the tag goes, never
+                      the digest. Tags another mirror of the same target repository selects
+                      stay, and so do tags the mirror did not create. Off by default.
+                    type: boolean
+                  semverRange:
+                    description: |-
+                      semverRange keeps semver tags within the constraint, for example ">=1.10.0 <2.0.0".
+                      Tags that are not semver are dropped.
+                    maxLength: 256
+                    minLength: 1
+                    type: string
+                  tags:
+                    description: |-
+                      tags lists exact tags to mirror in addition to the selected ones.
+                      They bypass all filters. When include, semverRange and keepLatest are
+                      unset, only these tags are mirrored.
+                    items:
+                      maxLength: 128
+                      pattern: ^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$
+                      type: string
+                    maxItems: 100
+                    minItems: 1
+                    type: array
+                    x-kubernetes-list-type: set
+                type: object
+                x-kubernetes-validations:
+                - message: set at least one of include, semverRange, keepLatest or
+                    tags
+                  rule: has(self.include) || has(self.semverRange) || has(self.keepLatest)
+                    || has(self.tags)
+              target:
+                description: target is where the artifact lands in the target registry.
+                properties:
+                  project:
+                    description: |-
+                      project is the top-level project in the target registry. It must be
+                      listed in the target's projects with a namespaceSelector that matches
+                      this mirror's namespace.
+                    maxLength: 255
+                    minLength: 1
+                    pattern: ^[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*$
+                    type: string
+                  repository:
+                    description: |-
+                      repository overrides the path inside the project.
+                      Defaults to <source registry>/<source repository>. A different path
+                      requires allowRepositoryOverride: true on the project in the
+                      ClusterMirrorTarget; otherwise the mirror is refused.
+                    maxLength: 255
+                    minLength: 1
+                    pattern: ^[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*)*$
+                    type: string
+                required:
+                - project
+                type: object
+              targetRef:
+                description: targetRef is the name of the ClusterMirrorTarget to mirror
+                  into.
+                maxLength: 253
+                minLength: 1
+                type: string
+              type:
+                default: Image
+                description: type is the kind of artifact to mirror.
+                enum:
+                - Image
+                - HelmOCI
+                - HelmRepo
+                type: string
+            required:
+            - schedule
+            - source
+            - tags
+            - target
+            - targetRef
+            type: object
+            x-kubernetes-validations:
+            - message: requiredPlatforms does not apply to type HelmRepo
+              rule: '!has(self.type) || self.type != ''HelmRepo'' || !has(self.requiredPlatforms)'
+          status:
+            description: status defines the observed state of ArtifactMirror
+            properties:
+              conditions:
+                description: |-
+                  conditions represent the current state. The Ready condition reports
+                  whether the resource is usable.
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              findings:
+                description: |-
+                  findings lists the tags of a generated mirror that the vulnerability
+                  gate found vulnerable or could not judge, at most 20.
+                items:
+                  description: |-
+                    VulnerabilityFinding is the gate result of one tag with findings or a
+                    scan error. Full detail is in the audit log.
+                  properties:
+                    counts:
+                      description: counts are the findings per severity.
+                      properties:
+                        critical:
+                          format: int32
+                          minimum: 0
+                          type: integer
+                        high:
+                          format: int32
+                          minimum: 0
+                          type: integer
+                        low:
+                          format: int32
+                          minimum: 0
+                          type: integer
+                        medium:
+                          format: int32
+                          minimum: 0
+                          type: integer
+                        unknown:
+                          format: int32
+                          minimum: 0
+                          type: integer
+                      type: object
+                    digest:
+                      description: digest is the index or manifest digest the tag
+                        resolved to.
+                      maxLength: 71
+                      type: string
+                    javaScanned:
+                      description: javaScanned is false when JAR files were not scanned.
+                      type: boolean
+                    outcome:
+                      description: outcome is Copied or Blocked.
+                      enum:
+                      - Copied
+                      - Blocked
+                      type: string
+                    presentOnTarget:
+                      description: |-
+                        presentOnTarget is true when the tag was already on the target, for
+                        example copied by a generated mirror of another namespace.
+                      type: boolean
+                    scanError:
+                      description: |-
+                        scanError is the reason the tag could not be judged: DBStale,
+                        ScannerUnavailable, VersionMismatch or ScanFailed.
+                      enum:
+                      - DBStale
+                      - ScannerUnavailable
+                      - VersionMismatch
+                      - ScanFailed
+                      type: string
+                    scannedAt:
+                      description: scannedAt is when the tag was scanned.
+                      format: date-time
+                      type: string
+                    severity:
+                      description: severity is the highest severity among the findings.
+                      enum:
+                      - Critical
+                      - High
+                      - Medium
+                      - Low
+                      - Unknown
+                      type: string
+                    tag:
+                      description: tag is the upstream tag.
+                      maxLength: 128
+                      type: string
+                    topIDs:
+                      description: topIDs are up to five vulnerability IDs, highest
+                        severity first.
+                      items:
+                        pattern: ^[A-Z]+-[0-9A-Za-z-]{1,64}$
+                        type: string
+                      maxItems: 5
+                      type: array
+                      x-kubernetes-list-type: atomic
+                    verdict:
+                      description: verdict is Findings or ScanError.
+                      enum:
+                      - Findings
+                      - ScanError
+                      type: string
+                  required:
+                  - digest
+                  - javaScanned
+                  - outcome
+                  - scannedAt
+                  - tag
+                  - verdict
+                  type: object
+                maxItems: 20
+                type: array
+                x-kubernetes-list-type: atomic
+              gate:
+                description: |-
+                  gate holds the judged verdicts of a generated mirror of a gated
+                  target. Absent on mirrors that are not gated.
+                properties:
+                  accepted:
+                    description: |-
+                      accepted lists the exceptions that let findings through on a tag,
+                      as last reported. The controller records one
+                      VulnerabilityExceptionApplied Event for each entry that is new. At
+                      most 200.
+                    items:
+                      description: AcceptedTag is the use of one VulnerabilityException
+                        on a tag.
+                      properties:
+                        digest:
+                          description: digest is the index or manifest digest that
+                            was judged.
+                          maxLength: 71
+                          type: string
+                        exception:
+                          description: exception is the name of the VulnerabilityException.
+                          maxLength: 253
+                          type: string
+                        tag:
+                          description: tag is the target tag.
+                          maxLength: 128
+                          type: string
+                      required:
+                      - digest
+                      - exception
+                      - tag
+                      type: object
+                    maxItems: 200
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  judged:
+                    description: |-
+                      judged lists the tags and digests a gated run gave a final verdict
+                      (passed, accepted or findings), never scan errors. At most 200; tags
+                      that do not fit are scanned again.
+                    items:
+                      description: JudgedTag is a tag and digest with a final gate
+                        verdict.
+                      properties:
+                        digest:
+                          description: digest is the index or manifest digest that
+                            was judged.
+                          maxLength: 71
+                          type: string
+                        judgedAt:
+                          description: |-
+                            judgedAt is the start of the Job that judged the pair, set by the
+                            controller. With rescanInterval set, a pair older than the interval,
+                            or without judgedAt, is judged again.
+                          format: date-time
+                          type: string
+                        tag:
+                          description: tag is the target tag.
+                          maxLength: 128
+                          type: string
+                      required:
+                      - digest
+                      - tag
+                      type: object
+                    maxItems: 200
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  judgedFingerprint:
+                    description: |-
+                      judgedFingerprint is the policy fingerprint the judged list was made
+                      under: the gate policy, the active exceptions and the scanner
+                      major.minor. A Job under another fingerprint judges every tag again.
+                    pattern: ^[0-9a-f]{64}$
+                    type: string
+                type: object
+              javaScanned:
+                description: |-
+                  javaScanned is false on generated mirrors of a gated target while
+                  scanner.javaDB is Disabled, so the JAR files that are not scanned
+                  stay visible. Absent on mirrors that are not gated.
+                type: boolean
+              lastRescan:
+                description: lastRescan is when the controller last started a re-scan
+                  Job.
+                format: date-time
+                type: string
+              lastSuccessfulSyncTime:
+                description: lastSuccessfulSyncTime is when the last successful sync
+                  finished.
+                format: date-time
+                type: string
+              lastSyncRequest:
+                description: |-
+                  lastSyncRequest is the last tagwarden.dev/sync-now request the
+                  controller handled.
+                properties:
+                  handledAt:
+                    description: handledAt is when the controller last changed the
+                      result.
+                    format: date-time
+                    type: string
+                  message:
+                    description: |-
+                      message describes the result, such as the Job created or why the
+                      request waits or was refused.
+                    maxLength: 1024
+                    type: string
+                  result:
+                    description: result is Started, Deferred or Refused.
+                    enum:
+                    - Started
+                    - Deferred
+                    - Refused
+                    type: string
+                  value:
+                    description: value of the annotation, cut to 256 bytes.
+                    maxLength: 256
+                    type: string
+                required:
+                - handledAt
+                - result
+                - value
+                type: object
+              lastSyncStartTime:
+                description: |-
+                  lastSyncStartTime is when the last sync Job started, scheduled or
+                  requested. Requests wait until limits.minSyncInterval of the target
+                  has passed since then.
+                format: date-time
+                type: string
+              lastSyncTime:
+                description: lastSyncTime is when the last sync finished.
+                format: date-time
+                type: string
+              observedGeneration:
+                description: observedGeneration is the spec generation the status
+                  refers to.
+                format: int64
+                type: integer
+              owned:
+                description: |-
+                  owned lists the tags this mirror put on the target and the digest
+                  each had when it did. Prune deletes only these. It is kept with
+                  spec.tags.prune off, so turning prune on later covers the tags the
+                  mirror created meanwhile. The controller keeps at most 200 entries;
+                  when it is cut, the oldest versions are no longer recorded and are
+                  never pruned.
+                items:
+                  description: SyncedTag records a mirrored tag and its digest.
+                  properties:
+                    digest:
+                      description: digest is the manifest digest the tag was copied
+                        by.
+                      type: string
+                    tag:
+                      description: tag is the mirrored tag.
+                      type: string
+                  required:
+                  - digest
+                  - tag
+                  type: object
+                maxItems: 200
+                type: array
+                x-kubernetes-list-type: atomic
+              synced:
+                description: |-
+                  synced lists the mirrored tags and their digests, newest first. The
+                  controller keeps at most 200 entries and sets the Synced condition
+                  reason Truncated when the list is cut.
+                items:
+                  description: SyncedTag records a mirrored tag and its digest.
+                  properties:
+                    digest:
+                      description: digest is the manifest digest the tag was copied
+                        by.
+                      type: string
+                    tag:
+                      description: tag is the mirrored tag.
+                      type: string
+                  required:
+                  - digest
+                  - tag
+                  type: object
+                maxItems: 200
+                type: array
+                x-kubernetes-list-type: atomic
+              vulnerable:
+                description: |-
+                  vulnerable lists the tags on the target that the last re-scan found
+                  vulnerable, most severe first, at most 20. A later sync that judges
+                  a tag again replaces its entry with one in findings.
+                items:
+                  description: VulnerableTag is a tag on the target that a re-scan
+                    found vulnerable.
+                  properties:
+                    action:
+                      description: action is what the re-scan did with the tag.
+                      enum:
+                      - Kept
+                      - Untagged
+                      - UntagFailed
+                      - UntagRefused
+                      type: string
+                    counts:
+                      description: counts are the findings per severity.
+                      properties:
+                        critical:
+                          format: int32
+                          minimum: 0
+                          type: integer
+                        high:
+                          format: int32
+                          minimum: 0
+                          type: integer
+                        low:
+                          format: int32
+                          minimum: 0
+                          type: integer
+                        medium:
+                          format: int32
+                          minimum: 0
+                          type: integer
+                        unknown:
+                          format: int32
+                          minimum: 0
+                          type: integer
+                      type: object
+                    digest:
+                      description: digest is the index or manifest digest the target
+                        tag pointed to.
+                      maxLength: 71
+                      type: string
+                    scannedAt:
+                      description: scannedAt is when the tag was scanned.
+                      format: date-time
+                      type: string
+                    severity:
+                      description: severity is the highest severity among the findings.
+                      enum:
+                      - Critical
+                      - High
+                      - Medium
+                      - Low
+                      - Unknown
+                      type: string
+                    tag:
+                      description: tag is the target tag.
+                      maxLength: 128
+                      type: string
+                    topIDs:
+                      description: topIDs are up to five vulnerability IDs, highest
+                        severity first.
+                      items:
+                        pattern: ^[A-Z]+-[0-9A-Za-z-]{1,64}$
+                        type: string
+                      maxItems: 5
+                      type: array
+                      x-kubernetes-list-type: atomic
+                  required:
+                  - action
+                  - digest
+                  - scannedAt
+                  - tag
+                  type: object
+                maxItems: 20
+                type: array
+                x-kubernetes-list-type: atomic
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: false
     subresources:
       status: {}
 {{- end }}

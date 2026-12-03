@@ -112,7 +112,7 @@ var _ = Describe("Helm repository mirroring", Ordered, Label("helmrepo"), func()
 	SetDefaultEventuallyPollingInterval(2 * time.Second)
 
 	target := func(entries ...string) []byte {
-		return fmt.Appendf(nil, `{"apiVersion":"mirror.tagwarden.dev/v1alpha1","kind":"ClusterMirrorTarget",`+
+		return fmt.Appendf(nil, `{"apiVersion":"mirror.tagwarden.dev/v1","kind":"ClusterMirrorTarget",`+
 			`"metadata":{"name":%q},"spec":{"registry":%q,"credentialsSecretRef":{"name":"target-push"},`+
 			`"caBundleSecretRef":{"name":"e2e-ca"},`+
 			`"proxy":{"httpsProxy":"http://proxy.e2e-infra.svc.cluster.local:3128",`+
@@ -199,7 +199,7 @@ var _ = Describe("Helm repository mirroring", Ordered, Label("helmrepo"), func()
 		kubectlApply(target(verification("signed"), verification("forged"),
 			verification("unsigned")))
 		for _, c := range []string{"signed", "forged", "unsigned"} {
-			kubectlApply(fmt.Appendf(nil, `{"apiVersion":"mirror.tagwarden.dev/v1alpha1","kind":"ArtifactMirror",`+
+			kubectlApply(fmt.Appendf(nil, `{"apiVersion":"mirror.tagwarden.dev/v1","kind":"ArtifactMirror",`+
 				`"metadata":{"name":"chart-%s","namespace":%q},"spec":{"targetRef":%q,"schedule":"0 0 1 1 *","type":"HelmRepo",`+
 				`"source":{"registry":%q,"repository":%q},"target":{"project":"mirror","repository":"e2e/%s"},`+
 				`"tags":{"semverRange":">=1.0.0"}}}`, c, e2eTeam, chartsTarget, chartsHost, c, c))

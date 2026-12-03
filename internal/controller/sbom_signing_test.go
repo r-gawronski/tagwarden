@@ -35,7 +35,7 @@ import (
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/sbom"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 )
@@ -72,9 +72,9 @@ func signingKeys(t interface {
 		pem.EncodeToMemory(&pem.Block{Type: "ENCRYPTED SIGSTORE PRIVATE KEY", Bytes: e})
 }
 
-func signingPolicy(passwordKey string) *mirrorv1alpha1.SBOMPolicy {
-	return &mirrorv1alpha1.SBOMPolicy{Mode: mirrorv1alpha1.SBOMModeGenerate, Required: true,
-		Signing: &mirrorv1alpha1.SBOMSigning{KeySecretRef: mirrorv1alpha1.SBOMKeyRef{Name: signingKeyName, Key: keyFile}, PasswordKey: passwordKey}}
+func signingPolicy(passwordKey string) *mirrorv1.SBOMPolicy {
+	return &mirrorv1.SBOMPolicy{Mode: mirrorv1.SBOMModeGenerate, Required: true,
+		Signing: &mirrorv1.SBOMSigning{KeySecretRef: mirrorv1.SBOMKeyRef{Name: signingKeyName, Key: keyFile}, PasswordKey: passwordKey}}
 }
 
 func TestSigningKeyOf(t *testing.T) {
@@ -135,7 +135,7 @@ func TestSigningKeyOf(t *testing.T) {
 		})
 	}
 	r := &ClusterMirrorTargetReconciler{Namespace: operatorNamespace}
-	if k, err := r.signingKeyOf(context.Background(), &mirrorv1alpha1.SBOMPolicy{Mode: mirrorv1alpha1.SBOMModeGenerate}); k != nil || err != nil {
+	if k, err := r.signingKeyOf(context.Background(), &mirrorv1.SBOMPolicy{Mode: mirrorv1.SBOMModeGenerate}); k != nil || err != nil {
 		t.Errorf("no signing: %v %v", k, err)
 	}
 }

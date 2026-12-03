@@ -38,39 +38,39 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 )
 
 const sbomRegistry = "sbom.example.internal"
 
 // sbomTarget is a target on sbomRegistry with the given projects and policy.
-func sbomTarget(name string, p *mirrorv1alpha1.SBOMPolicy, projects ...mirrorv1alpha1.ProjectName) *mirrorv1alpha1.ClusterMirrorTarget {
+func sbomTarget(name string, p *mirrorv1.SBOMPolicy, projects ...mirrorv1.ProjectName) *mirrorv1.ClusterMirrorTarget {
 	t := newTarget(name)
 	t.Spec.Registry = sbomRegistry
 	t.Spec.Projects = nil
 	for _, pr := range projects {
-		t.Spec.Projects = append(t.Spec.Projects, mirrorv1alpha1.TargetProject{Name: pr, NamespaceSelector: &metav1.LabelSelector{}})
+		t.Spec.Projects = append(t.Spec.Projects, mirrorv1.TargetProject{Name: pr, NamespaceSelector: &metav1.LabelSelector{}})
 	}
 	t.Spec.SBOM = p
 	return t
 }
 
-func required(mode mirrorv1alpha1.SBOMMode, format mirrorv1alpha1.SBOMFormat) *mirrorv1alpha1.SBOMPolicy {
-	return &mirrorv1alpha1.SBOMPolicy{Mode: mode, Format: format, Required: true}
+func required(mode mirrorv1.SBOMMode, format mirrorv1.SBOMFormat) *mirrorv1.SBOMPolicy {
+	return &mirrorv1.SBOMPolicy{Mode: mode, Format: format, Required: true}
 }
 
 func TestSBOMOf(t *testing.T) {
 	for name, tc := range map[string]struct {
-		p  *mirrorv1alpha1.SBOMPolicy
+		p  *mirrorv1.SBOMPolicy
 		on bool
 	}{
 		"absent":         {},
-		"empty mode":     {p: &mirrorv1alpha1.SBOMPolicy{}},
-		"disabled":       {p: &mirrorv1alpha1.SBOMPolicy{Mode: mirrorv1alpha1.SBOMModeDisabled}},
-		"prefer":         {p: &mirrorv1alpha1.SBOMPolicy{Mode: mirrorv1alpha1.SBOMModePreferUpstream}, on: true},
-		"generate":       {p: &mirrorv1alpha1.SBOMPolicy{Mode: mirrorv1alpha1.SBOMModeGenerate}, on: true},
-		"generate, req.": {p: required(mirrorv1alpha1.SBOMModeGenerate, ""), on: true},
+		"empty mode":     {p: &mirrorv1.SBOMPolicy{}},
+		"disabled":       {p: &mirrorv1.SBOMPolicy{Mode: mirrorv1.SBOMModeDisabled}},
+		"prefer":         {p: &mirrorv1.SBOMPolicy{Mode: mirrorv1.SBOMModePreferUpstream}, on: true},
+		"generate":       {p: &mirrorv1.SBOMPolicy{Mode: mirrorv1.SBOMModeGenerate}, on: true},
+		"generate, req.": {p: required(mirrorv1.SBOMModeGenerate, ""), on: true},
 	} {
 		tg := sbomTarget("t", tc.p, "shared")
 		if got := sbomOf(tg) != nil; got != tc.on {
@@ -81,22 +81,22 @@ func TestSBOMOf(t *testing.T) {
 
 func TestEffectiveGenerator(t *testing.T) {
 	const otherImage = "registry.example.internal/platform/trivy@sha256:" + "ab" + "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd"
-	generate := func(g *mirrorv1alpha1.SBOMGenerator) *mirrorv1alpha1.SBOMPolicy {
-		return &mirrorv1alpha1.SBOMPolicy{Mode: mirrorv1alpha1.SBOMModeGenerate, Generator: g}
+	generate := func(g *mirrorv1.SBOMGenerator) *mirrorv1.SBOMPolicy {
+		return &mirrorv1.SBOMPolicy{Mode: mirrorv1.SBOMModeGenerate, Generator: g}
 	}
 	for _, tc := range []struct {
 		name           string
-		p              *mirrorv1alpha1.SBOMPolicy
+		p              *mirrorv1.SBOMPolicy
 		defaults       ScannerConfig
 		image, version string
 		problem        bool
 	}{
 		{name: "manager defaults", p: generate(nil), defaults: suiteScanner, image: trivyImage, version: trivyVersion},
-		{name: "generator without image", p: generate(&mirrorv1alpha1.SBOMGenerator{JavaDB: mirrorv1alpha1.JavaDBDisabled}),
+		{name: "generator without image", p: generate(&mirrorv1.SBOMGenerator{JavaDB: mirrorv1.JavaDBDisabled}),
 			defaults: suiteScanner, image: trivyImage, version: trivyVersion},
-		{name: "generator overrides", p: generate(&mirrorv1alpha1.SBOMGenerator{Image: otherImage, Version: nextVersion}),
+		{name: "generator overrides", p: generate(&mirrorv1.SBOMGenerator{Image: otherImage, Version: nextVersion}),
 			defaults: suiteScanner, image: otherImage, version: nextVersion},
-		{name: "generator without defaults", p: generate(&mirrorv1alpha1.SBOMGenerator{Image: otherImage, Version: nextVersion}),
+		{name: "generator without defaults", p: generate(&mirrorv1.SBOMGenerator{Image: otherImage, Version: nextVersion}),
 			image: otherImage, version: nextVersion},
 		{name: "nothing", p: generate(nil), problem: true},
 		{name: "image without version", p: generate(nil), defaults: ScannerConfig{Image: trivyImage}, problem: true},
@@ -115,22 +115,22 @@ func TestEffectiveGenerator(t *testing.T) {
 
 func TestWeakerTargets(t *testing.T) {
 	const (
-		gen    = mirrorv1alpha1.SBOMModeGenerate
-		prefer = mirrorv1alpha1.SBOMModePreferUpstream
-		cdx    = mirrorv1alpha1.SBOMFormatCycloneDX
-		spdx   = mirrorv1alpha1.SBOMFormatSPDX
+		gen    = mirrorv1.SBOMModeGenerate
+		prefer = mirrorv1.SBOMModePreferUpstream
+		cdx    = mirrorv1.SBOMFormatCycloneDX
+		spdx   = mirrorv1.SBOMFormatSPDX
 	)
 	strict := sbomTarget("strict", required(gen, cdx), "shared", "team-a")
 	for _, tc := range []struct {
 		name  string
-		self  *mirrorv1alpha1.ClusterMirrorTarget
-		other *mirrorv1alpha1.ClusterMirrorTarget
+		self  *mirrorv1.ClusterMirrorTarget
+		other *mirrorv1.ClusterMirrorTarget
 		want  string
 	}{
 		{name: "no policy", self: strict, other: sbomTarget("o", nil, "shared"), want: "o (projects shared: no SBOM policy)"},
-		{name: "disabled", self: strict, other: sbomTarget("o", &mirrorv1alpha1.SBOMPolicy{Mode: mirrorv1alpha1.SBOMModeDisabled}, "team-a"),
+		{name: "disabled", self: strict, other: sbomTarget("o", &mirrorv1.SBOMPolicy{Mode: mirrorv1.SBOMModeDisabled}, "team-a"),
 			want: "o (projects team-a: no SBOM policy)"},
-		{name: "not required", self: strict, other: sbomTarget("o", &mirrorv1alpha1.SBOMPolicy{Mode: gen, Format: cdx}, "shared", "team-a"),
+		{name: "not required", self: strict, other: sbomTarget("o", &mirrorv1.SBOMPolicy{Mode: gen, Format: cdx}, "shared", "team-a"),
 			want: "o (projects shared, team-a: SBOM not required)"},
 		{name: "other format", self: strict, other: sbomTarget("o", required(gen, spdx), "shared"), want: "o (projects shared: format SPDX)"},
 		{name: "prefer upstream under generate", self: strict, other: sbomTarget("o", required(prefer, cdx), "shared"),
@@ -140,27 +140,27 @@ func TestWeakerTargets(t *testing.T) {
 			other: sbomTarget("o", required(gen, cdx), "shared")},
 		{name: "same policy", self: strict, other: sbomTarget("o", required(gen, cdx), "shared")},
 		{name: "other projects", self: strict, other: sbomTarget("o", nil, "team-b")},
-		{name: "other registry", self: strict, other: func() *mirrorv1alpha1.ClusterMirrorTarget {
+		{name: "other registry", self: strict, other: func() *mirrorv1.ClusterMirrorTarget {
 			o := sbomTarget("o", nil, "shared")
 			o.Spec.Registry = "elsewhere.example.internal"
 			return o
 		}()},
-		{name: "same registry in another case and port 443", self: strict, other: func() *mirrorv1alpha1.ClusterMirrorTarget {
+		{name: "same registry in another case and port 443", self: strict, other: func() *mirrorv1.ClusterMirrorTarget {
 			o := sbomTarget("o", nil, "shared")
 			o.Spec.Registry = "SBOM.example.internal:443"
 			return o
 		}(), want: "o (projects shared: no SBOM policy)"},
-		{name: "being deleted", self: strict, other: func() *mirrorv1alpha1.ClusterMirrorTarget {
+		{name: "being deleted", self: strict, other: func() *mirrorv1.ClusterMirrorTarget {
 			o := sbomTarget("o", nil, "shared")
 			now := metav1.Now()
 			o.DeletionTimestamp = &now
 			return o
 		}()},
-		{name: "self not required", self: sbomTarget("strict", &mirrorv1alpha1.SBOMPolicy{Mode: gen}, "shared"),
+		{name: "self not required", self: sbomTarget("strict", &mirrorv1.SBOMPolicy{Mode: gen}, "shared"),
 			other: sbomTarget("o", nil, "shared")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := strings.Join(weakerTargets(tc.self, []mirrorv1alpha1.ClusterMirrorTarget{*tc.self, *tc.other}), "|")
+			got := strings.Join(weakerTargets(tc.self, []mirrorv1.ClusterMirrorTarget{*tc.self, *tc.other}), "|")
 			if got != tc.want {
 				t.Errorf("weakerTargets = %q, want %q", got, tc.want)
 			}
@@ -169,11 +169,11 @@ func TestWeakerTargets(t *testing.T) {
 }
 
 func TestSBOMCondition(t *testing.T) {
-	strict := sbomTarget("strict", required(mirrorv1alpha1.SBOMModeGenerate, ""), "shared")
+	strict := sbomTarget("strict", required(mirrorv1.SBOMModeGenerate, ""), "shared")
 	strict.Generation = 3
 	open := sbomTarget("open", nil, "shared")
 
-	c := sbomCondition(strict, []mirrorv1alpha1.ClusterMirrorTarget{*strict}, suiteScanner, nil)
+	c := sbomCondition(strict, []mirrorv1.ClusterMirrorTarget{*strict}, suiteScanner, nil)
 	if c.Status != metav1.ConditionTrue || c.Reason != ReasonReady || c.ObservedGeneration != 3 ||
 		c.Message != "mode Generate, format CycloneDX, required true, generator trivy/"+trivyVersion {
 		t.Errorf("ready: %+v", c)
@@ -183,23 +183,23 @@ func TestSBOMCondition(t *testing.T) {
 		!strings.HasSuffix(c.Message, "; image mirrors get no CronJob") {
 		t.Errorf("not configured: %+v", c)
 	}
-	optional := sbomTarget("optional", &mirrorv1alpha1.SBOMPolicy{Mode: mirrorv1alpha1.SBOMModeGenerate}, "shared")
+	optional := sbomTarget("optional", &mirrorv1.SBOMPolicy{Mode: mirrorv1.SBOMModeGenerate}, "shared")
 	if c = sbomCondition(optional, nil, ScannerConfig{}, nil); !strings.HasSuffix(c.Message, "; Jobs run without the generator") {
 		t.Errorf("not configured, optional: %+v", c)
 	}
 	// Not configured wins over a weaker target.
-	c = sbomCondition(strict, []mirrorv1alpha1.ClusterMirrorTarget{*strict, *open}, ScannerConfig{}, nil)
+	c = sbomCondition(strict, []mirrorv1.ClusterMirrorTarget{*strict, *open}, ScannerConfig{}, nil)
 	if c.Reason != ReasonNotConfigured {
 		t.Errorf("not configured and weaker: %+v", c)
 	}
-	c = sbomCondition(strict, []mirrorv1alpha1.ClusterMirrorTarget{*strict, *open}, suiteScanner, nil)
+	c = sbomCondition(strict, []mirrorv1.ClusterMirrorTarget{*strict, *open}, suiteScanner, nil)
 	if c.Status != metav1.ConditionFalse || c.Reason != ReasonWeakerTargetOnRegistry ||
 		!strings.Contains(c.Message, "registry sbom.example.internal") || !strings.Contains(c.Message, "open (projects shared: no SBOM policy)") {
 		t.Errorf("weaker: %+v", c)
 	}
 
 	// Many weaker targets: the message stays within the cap.
-	many := make([]mirrorv1alpha1.ClusterMirrorTarget, 0, 101)
+	many := make([]mirrorv1.ClusterMirrorTarget, 0, 101)
 	many = append(many, *strict)
 	for i := range 100 {
 		many = append(many, *sbomTarget(strings.Repeat("x", 40)+string(rune('a'+i%26))+string(rune('a'+i/26)), nil, "shared"))
@@ -230,22 +230,22 @@ func sbomGauge() float64 {
 
 func TestReconcileSBOMNotConfigured(t *testing.T) {
 	const name = unconfiguredTarget
-	tg := sbomTarget(name, &mirrorv1alpha1.SBOMPolicy{Mode: mirrorv1alpha1.SBOMModePreferUpstream}, "shared")
+	tg := sbomTarget(name, &mirrorv1.SBOMPolicy{Mode: mirrorv1.SBOMModePreferUpstream}, "shared")
 	sch := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(sch); err != nil {
 		t.Fatal(err)
 	}
-	if err := mirrorv1alpha1.AddToScheme(sch); err != nil {
+	if err := mirrorv1.AddToScheme(sch); err != nil {
 		t.Fatal(err)
 	}
 	c := fake.NewClientBuilder().WithScheme(sch).WithObjects(tg).
-		WithStatusSubresource(&mirrorv1alpha1.ClusterMirrorTarget{}).Build()
+		WithStatusSubresource(&mirrorv1.ClusterMirrorTarget{}).Build()
 	rec := &testRecorder{}
 	r := &ClusterMirrorTargetReconciler{Client: c, Recorder: rec, Namespace: operatorNamespace}
 	req := ctrl.Request{NamespacedName: types.NamespacedName{Name: name}}
 	ctx := context.Background()
 	condition := func() *metav1.Condition {
-		var got mirrorv1alpha1.ClusterMirrorTarget
+		var got mirrorv1.ClusterMirrorTarget
 		if err := c.Get(ctx, req.NamespacedName, &got); err != nil {
 			t.Fatal(err)
 		}
@@ -313,16 +313,16 @@ func TestReconcileSBOMNotConfigured(t *testing.T) {
 var _ = Describe("SBOM policy", func() {
 	sbomReady := func(name string) func() *metav1.Condition {
 		return func() *metav1.Condition {
-			var t mirrorv1alpha1.ClusterMirrorTarget
+			var t mirrorv1.ClusterMirrorTarget
 			if k8sClient.Get(ctx, types.NamespacedName{Name: name}, &t) != nil {
 				return nil
 			}
 			return meta.FindStatusCondition(t.Status.Conditions, ConditionSBOMReady)
 		}
 	}
-	update := func(name string, mutate func(*mirrorv1alpha1.ClusterMirrorTarget)) {
+	update := func(name string, mutate func(*mirrorv1.ClusterMirrorTarget)) {
 		ExpectWithOffset(1, retry.RetryOnConflict(retry.DefaultRetry, func() error {
-			var t mirrorv1alpha1.ClusterMirrorTarget
+			var t mirrorv1.ClusterMirrorTarget
 			if err := k8sClient.Get(ctx, types.NamespacedName{Name: name}, &t); err != nil {
 				return err
 			}
@@ -332,12 +332,12 @@ var _ = Describe("SBOM policy", func() {
 	}
 
 	It("defaults the policy and reports SBOMReady with the manager's Trivy image", func() {
-		t := sbomTarget("sbom-defaults", &mirrorv1alpha1.SBOMPolicy{Mode: mirrorv1alpha1.SBOMModeGenerate,
-			Generator: &mirrorv1alpha1.SBOMGenerator{}}, "solo")
+		t := sbomTarget("sbom-defaults", &mirrorv1.SBOMPolicy{Mode: mirrorv1.SBOMModeGenerate,
+			Generator: &mirrorv1.SBOMGenerator{}}, "solo")
 		Expect(k8sClient.Create(ctx, t)).To(Succeed())
 		DeferCleanup(k8sClient.Delete, ctx, t)
-		Expect(t.Spec.SBOM.Format).To(Equal(mirrorv1alpha1.SBOMFormatCycloneDX))
-		Expect(t.Spec.SBOM.Generator.JavaDB).To(Equal(mirrorv1alpha1.JavaDBDisabled))
+		Expect(t.Spec.SBOM.Format).To(Equal(mirrorv1.SBOMFormatCycloneDX))
+		Expect(t.Spec.SBOM.Generator.JavaDB).To(Equal(mirrorv1.JavaDBDisabled))
 		Expect(t.Spec.SBOM.Generator.Timeout.Duration.String()).To(Equal("10m0s"))
 		Expect(t.Spec.SBOM.Generator.Storage.String()).To(Equal("20Gi"))
 
@@ -347,12 +347,12 @@ var _ = Describe("SBOM policy", func() {
 			ContainElement(ContainSubstring("Normal " + ConditionSBOMReady)))
 
 		By("removing the condition when the policy is turned off")
-		update(t.Name, func(t *mirrorv1alpha1.ClusterMirrorTarget) { t.Spec.SBOM.Mode = mirrorv1alpha1.SBOMModeDisabled })
+		update(t.Name, func(t *mirrorv1.ClusterMirrorTarget) { t.Spec.SBOM.Mode = mirrorv1.SBOMModeDisabled })
 		Eventually(sbomReady(t.Name)).Should(BeNil())
 	})
 
 	It("reports a weaker target on the same registry and follows its changes", func() {
-		strict := sbomTarget("sbom-strict", required(mirrorv1alpha1.SBOMModeGenerate, mirrorv1alpha1.SBOMFormatCycloneDX), "sbom-shared")
+		strict := sbomTarget("sbom-strict", required(mirrorv1.SBOMModeGenerate, mirrorv1.SBOMFormatCycloneDX), "sbom-shared")
 		Expect(k8sClient.Create(ctx, strict)).To(Succeed())
 		DeferCleanup(k8sClient.Delete, ctx, strict)
 		Eventually(sbomReady(strict.Name)).Should(HaveField("Status", metav1.ConditionTrue))
@@ -368,13 +368,13 @@ var _ = Describe("SBOM policy", func() {
 		Consistently(sbomReady(open.Name), "1s").Should(BeNil())
 
 		By("clearing the reason when the other target requires the same policy")
-		update(open.Name, func(t *mirrorv1alpha1.ClusterMirrorTarget) {
-			t.Spec.SBOM = required(mirrorv1alpha1.SBOMModeGenerate, mirrorv1alpha1.SBOMFormatCycloneDX)
+		update(open.Name, func(t *mirrorv1.ClusterMirrorTarget) {
+			t.Spec.SBOM = required(mirrorv1.SBOMModeGenerate, mirrorv1.SBOMFormatCycloneDX)
 		})
 		Eventually(sbomReady(strict.Name)).Should(HaveField("Status", metav1.ConditionTrue))
 
 		By("reporting it again when the other target moves to the weaker format")
-		update(open.Name, func(t *mirrorv1alpha1.ClusterMirrorTarget) { t.Spec.SBOM.Format = mirrorv1alpha1.SBOMFormatSPDX })
+		update(open.Name, func(t *mirrorv1.ClusterMirrorTarget) { t.Spec.SBOM.Format = mirrorv1.SBOMFormatSPDX })
 		Eventually(sbomReady(strict.Name)).Should(HaveField("Reason", ReasonWeakerTargetOnRegistry))
 
 		By("clearing it when the other target is deleted")
@@ -383,69 +383,69 @@ var _ = Describe("SBOM policy", func() {
 	})
 
 	DescribeTable("rejects an invalid policy",
-		func(mutate func(*mirrorv1alpha1.ClusterMirrorTarget), message string) {
-			obj := sbomTarget("sbom-invalid", &mirrorv1alpha1.SBOMPolicy{Mode: mirrorv1alpha1.SBOMModeGenerate}, "shared")
+		func(mutate func(*mirrorv1.ClusterMirrorTarget), message string) {
+			obj := sbomTarget("sbom-invalid", &mirrorv1.SBOMPolicy{Mode: mirrorv1.SBOMModeGenerate}, "shared")
 			mutate(obj)
 			err := k8sClient.Create(ctx, obj)
 			Expect(err).To(HaveOccurred())
 			Expect(err.Error()).To(ContainSubstring(message))
 		},
-		Entry("required without a mode", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
-			o.Spec.SBOM = &mirrorv1alpha1.SBOMPolicy{Required: true}
+		Entry("required without a mode", func(o *mirrorv1.ClusterMirrorTarget) {
+			o.Spec.SBOM = &mirrorv1.SBOMPolicy{Required: true}
 		}, "required needs mode PreferUpstream or Generate"),
-		Entry("required with mode Disabled", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
-			o.Spec.SBOM = required(mirrorv1alpha1.SBOMModeDisabled, "")
+		Entry("required with mode Disabled", func(o *mirrorv1.ClusterMirrorTarget) {
+			o.Spec.SBOM = required(mirrorv1.SBOMModeDisabled, "")
 		}, "required needs mode PreferUpstream or Generate"),
-		Entry("signing with mode Disabled", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
-			o.Spec.SBOM = &mirrorv1alpha1.SBOMPolicy{Mode: mirrorv1alpha1.SBOMModeDisabled, Signing: signingPolicy("").Signing}
+		Entry("signing with mode Disabled", func(o *mirrorv1.ClusterMirrorTarget) {
+			o.Spec.SBOM = &mirrorv1.SBOMPolicy{Mode: mirrorv1.SBOMModeDisabled, Signing: signingPolicy("").Signing}
 		}, "signing needs mode PreferUpstream or Generate"),
-		Entry("signing without a mode", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
-			o.Spec.SBOM = &mirrorv1alpha1.SBOMPolicy{Signing: signingPolicy("").Signing}
+		Entry("signing without a mode", func(o *mirrorv1.ClusterMirrorTarget) {
+			o.Spec.SBOM = &mirrorv1.SBOMPolicy{Signing: signingPolicy("").Signing}
 		}, "signing needs mode PreferUpstream or Generate"),
-		Entry("signing without a key name", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
-			o.Spec.SBOM.Signing = &mirrorv1alpha1.SBOMSigning{KeySecretRef: mirrorv1alpha1.SBOMKeyRef{Key: keyFile}}
+		Entry("signing without a key name", func(o *mirrorv1.ClusterMirrorTarget) {
+			o.Spec.SBOM.Signing = &mirrorv1.SBOMSigning{KeySecretRef: mirrorv1.SBOMKeyRef{Key: keyFile}}
 		}, "spec.sbom.signing.keySecretRef.name"),
-		Entry("signing without a key", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
-			o.Spec.SBOM.Signing = &mirrorv1alpha1.SBOMSigning{KeySecretRef: mirrorv1alpha1.SBOMKeyRef{Name: signingKeyName}}
+		Entry("signing without a key", func(o *mirrorv1.ClusterMirrorTarget) {
+			o.Spec.SBOM.Signing = &mirrorv1.SBOMSigning{KeySecretRef: mirrorv1.SBOMKeyRef{Name: signingKeyName}}
 		}, "spec.sbom.signing.keySecretRef.key"),
-		Entry("unknown mode", func(o *mirrorv1alpha1.ClusterMirrorTarget) { o.Spec.SBOM.Mode = "Always" }, "spec.sbom.mode"),
-		Entry("Trivy flag name as format", func(o *mirrorv1alpha1.ClusterMirrorTarget) { o.Spec.SBOM.Format = "spdx-json" }, "spec.sbom.format"),
-		Entry("image without version", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
-			o.Spec.SBOM.Generator = &mirrorv1alpha1.SBOMGenerator{Image: trivyImage}
+		Entry("unknown mode", func(o *mirrorv1.ClusterMirrorTarget) { o.Spec.SBOM.Mode = "Always" }, "spec.sbom.mode"),
+		Entry("Trivy flag name as format", func(o *mirrorv1.ClusterMirrorTarget) { o.Spec.SBOM.Format = "spdx-json" }, "spec.sbom.format"),
+		Entry("image without version", func(o *mirrorv1.ClusterMirrorTarget) {
+			o.Spec.SBOM.Generator = &mirrorv1.SBOMGenerator{Image: trivyImage}
 		}, "set image and version together"),
-		Entry("image by tag", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
-			o.Spec.SBOM.Generator = &mirrorv1alpha1.SBOMGenerator{Image: "registry.example.internal/trivy:0.76.1", Version: trivyVersion}
+		Entry("image by tag", func(o *mirrorv1.ClusterMirrorTarget) {
+			o.Spec.SBOM.Generator = &mirrorv1.SBOMGenerator{Image: "registry.example.internal/trivy:0.76.1", Version: trivyVersion}
 		}, "must be pinned by digest"),
-		Entry("javaDB PerJob without repository", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
-			o.Spec.SBOM.Generator = &mirrorv1alpha1.SBOMGenerator{JavaDB: mirrorv1alpha1.JavaDBPerJob}
+		Entry("javaDB PerJob without repository", func(o *mirrorv1.ClusterMirrorTarget) {
+			o.Spec.SBOM.Generator = &mirrorv1.SBOMGenerator{JavaDB: mirrorv1.JavaDBPerJob}
 		}, "javaDB PerJob needs javaDBRepository"),
-		Entry("Java DB outside the target registry", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
-			o.Spec.SBOM.Generator = &mirrorv1alpha1.SBOMGenerator{JavaDB: mirrorv1alpha1.JavaDBPerJob,
+		Entry("Java DB outside the target registry", func(o *mirrorv1.ClusterMirrorTarget) {
+			o.Spec.SBOM.Generator = &mirrorv1.SBOMGenerator{JavaDB: mirrorv1.JavaDBPerJob,
 				JavaDBRepository: "elsewhere.example.internal/trivy-java-db:1"}
 		}, "sbom.generator.javaDBRepository must be in spec.registry"),
-		Entry("timeout below 1m", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
-			o.Spec.SBOM.Generator = &mirrorv1alpha1.SBOMGenerator{Timeout: &metav1.Duration{Duration: 30e9}}
+		Entry("timeout below 1m", func(o *mirrorv1.ClusterMirrorTarget) {
+			o.Spec.SBOM.Generator = &mirrorv1.SBOMGenerator{Timeout: &metav1.Duration{Duration: 30e9}}
 		}, "must be between 1m and 1h"),
-		Entry("generator image other than the scanner image", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
-			o.Spec.SBOM.Generator = &mirrorv1alpha1.SBOMGenerator{Image: trivyImage, Version: trivyVersion}
-			o.Spec.AutoMirror = &mirrorv1alpha1.AutoMirror{Project: "shared", VulnerabilityGate: &mirrorv1alpha1.VulnerabilityGate{
-				Scanner: &mirrorv1alpha1.ScannerSpec{Image: trivyImage, Version: nextVersion}}}
+		Entry("generator image other than the scanner image", func(o *mirrorv1.ClusterMirrorTarget) {
+			o.Spec.SBOM.Generator = &mirrorv1.SBOMGenerator{Image: trivyImage, Version: trivyVersion}
+			o.Spec.AutoMirror = &mirrorv1.AutoMirror{Project: "shared", VulnerabilityGate: &mirrorv1.VulnerabilityGate{
+				Scanner: &mirrorv1.ScannerSpec{Image: trivyImage, Version: nextVersion}}}
 		}, "must equal autoMirror.vulnerabilityGate.scanner image and version"),
 	)
 
 	It("renders the generator into the Jobs of image mirrors only", func() {
-		tg := createReadyTarget("sbom-render", func(t *mirrorv1alpha1.ClusterMirrorTarget) {
-			t.Spec.SBOM = required(mirrorv1alpha1.SBOMModeGenerate, mirrorv1alpha1.SBOMFormatSPDX)
+		tg := createReadyTarget("sbom-render", func(t *mirrorv1.ClusterMirrorTarget) {
+			t.Spec.SBOM = required(mirrorv1.SBOMModeGenerate, mirrorv1.SBOMFormatSPDX)
 		})
 		DeferCleanup(k8sClient.Delete, ctx, tg)
 		image := newMirror(teamA, "sbom-image")
 		image.Spec.TargetRef = tg.Name
 		helm := newMirror(teamA, "sbom-helm")
-		helm.Spec.TargetRef, helm.Spec.Type = tg.Name, mirrorv1alpha1.ArtifactTypeHelmOCI
+		helm.Spec.TargetRef, helm.Spec.Type = tg.Name, mirrorv1.ArtifactTypeHelmOCI
 		helm.Spec.Target.Repository, helm.Spec.RequiredPlatforms = "charts/pause", nil
 		createMirror(image)
 		createMirror(helm)
-		sidecars := func(m *mirrorv1alpha1.ArtifactMirror) func() []string {
+		sidecars := func(m *mirrorv1.ArtifactMirror) func() []string {
 			return func() []string {
 				cj, err := cronJob(m)()
 				if err != nil {
@@ -465,19 +465,19 @@ var _ = Describe("SBOM policy", func() {
 		Expect(k8sClient.Get(ctx, objectKey(image), &cm)).To(Succeed())
 		spec, err := syncspec.Decode(strings.NewReader(cm.Data[specKey]))
 		Expect(err).NotTo(HaveOccurred())
-		Expect(spec.SBOM).To(HaveField("Format", mirrorv1alpha1.SBOMFormatSPDX))
+		Expect(spec.SBOM).To(HaveField("Format", mirrorv1.SBOMFormatSPDX))
 		Expect(spec.SBOM).To(HaveField("Required", true))
 
 		By("rendering as before when the policy is turned off")
-		update(tg.Name, func(t *mirrorv1alpha1.ClusterMirrorTarget) {
-			t.Spec.SBOM = &mirrorv1alpha1.SBOMPolicy{Mode: mirrorv1alpha1.SBOMModeDisabled}
+		update(tg.Name, func(t *mirrorv1.ClusterMirrorTarget) {
+			t.Spec.SBOM = &mirrorv1.SBOMPolicy{Mode: mirrorv1.SBOMModeDisabled}
 		})
 		Eventually(sidecars(image)).Should(Equal([]string{"label="}))
 	})
 
 	It("reports SBOM failures on the mirror, once per tag and digest", func() {
-		tg := createReadyTarget("sbom-status", func(t *mirrorv1alpha1.ClusterMirrorTarget) {
-			t.Spec.SBOM = required(mirrorv1alpha1.SBOMModeGenerate, "")
+		tg := createReadyTarget("sbom-status", func(t *mirrorv1.ClusterMirrorTarget) {
+			t.Spec.SBOM = required(mirrorv1.SBOMModeGenerate, "")
 		})
 		DeferCleanup(k8sClient.Delete, ctx, tg)
 		m := newMirror(teamA, "sbom-status")
@@ -493,7 +493,7 @@ var _ = Describe("SBOM policy", func() {
 		}).Should(Equal(SBOMTrivy))
 		mirrorCond := func(typ string) func() *metav1.Condition {
 			return func() *metav1.Condition {
-				var got mirrorv1alpha1.ArtifactMirror
+				var got mirrorv1.ArtifactMirror
 				if k8sClient.Get(ctx, client.ObjectKeyFromObject(m), &got) != nil {
 					return nil
 				}
@@ -535,7 +535,7 @@ var _ = Describe("SBOM policy", func() {
 		expectConditionsCurrent(m)
 
 		By("removing the condition when the policy is turned off")
-		update(tg.Name, func(t *mirrorv1alpha1.ClusterMirrorTarget) { t.Spec.SBOM = nil })
+		update(tg.Name, func(t *mirrorv1.ClusterMirrorTarget) { t.Spec.SBOM = nil })
 		Eventually(mirrorCond(ConditionSBOM)).Should(BeNil())
 	})
 
@@ -547,12 +547,12 @@ var _ = Describe("SBOM policy", func() {
 			Data: map[string][]byte{keyFile: []byte(notAKey)}}
 		Expect(k8sClient.Create(ctx, sec)).To(Succeed())
 		DeferCleanup(k8sClient.Delete, ctx, sec)
-		tg := sbomTarget("sbom-signing", required(mirrorv1alpha1.SBOMModeGenerate, ""), "solo")
-		tg.Spec.SBOM.Signing = &mirrorv1alpha1.SBOMSigning{KeySecretRef: mirrorv1alpha1.SBOMKeyRef{Name: keyHolder, Key: keyFile}, PasswordKey: "pw"}
+		tg := sbomTarget("sbom-signing", required(mirrorv1.SBOMModeGenerate, ""), "solo")
+		tg.Spec.SBOM.Signing = &mirrorv1.SBOMSigning{KeySecretRef: mirrorv1.SBOMKeyRef{Name: keyHolder, Key: keyFile}, PasswordKey: "pw"}
 		Expect(k8sClient.Create(ctx, tg)).To(Succeed())
 		DeferCleanup(k8sClient.Delete, ctx, tg)
-		sbomStatus := func() *mirrorv1alpha1.SBOMStatus {
-			var got mirrorv1alpha1.ClusterMirrorTarget
+		sbomStatus := func() *mirrorv1.SBOMStatus {
+			var got mirrorv1.ClusterMirrorTarget
 			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: tg.Name}, &got)).To(Succeed())
 			return got.Status.SBOM
 		}
@@ -591,7 +591,7 @@ var _ = Describe("SBOM policy", func() {
 		}).ShouldNot(Or(Equal(fp), BeEmpty()))
 
 		By("never putting key material into status, conditions or Events")
-		var got mirrorv1alpha1.ClusterMirrorTarget
+		var got mirrorv1.ClusterMirrorTarget
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: tg.Name}, &got)).To(Succeed())
 		all := got.Status.SBOM.SigningPublicKey + strings.Join(recorder.Events("", tg.Name), "\n")
 		for _, c := range got.Status.Conditions {
@@ -602,7 +602,7 @@ var _ = Describe("SBOM policy", func() {
 		}
 
 		By("dropping the public key when signing is turned off")
-		update(tg.Name, func(t *mirrorv1alpha1.ClusterMirrorTarget) { t.Spec.SBOM.Signing = nil })
+		update(tg.Name, func(t *mirrorv1.ClusterMirrorTarget) { t.Spec.SBOM.Signing = nil })
 		Eventually(sbomStatus).Should(BeNil())
 	})
 
@@ -613,9 +613,9 @@ var _ = Describe("SBOM policy", func() {
 			Data: map[string][]byte{keyFile: []byte(notAKey), "pw": []byte("x")}}
 		Expect(k8sClient.Create(ctx, sec)).To(Succeed())
 		DeferCleanup(k8sClient.Delete, ctx, sec)
-		tg := createReadyTarget("sbom-signing-mirror", func(t *mirrorv1alpha1.ClusterMirrorTarget) {
-			t.Spec.SBOM = required(mirrorv1alpha1.SBOMModeGenerate, "")
-			t.Spec.SBOM.Signing = &mirrorv1alpha1.SBOMSigning{KeySecretRef: mirrorv1alpha1.SBOMKeyRef{Name: keyHolder, Key: keyFile}, PasswordKey: "pw"}
+		tg := createReadyTarget("sbom-signing-mirror", func(t *mirrorv1.ClusterMirrorTarget) {
+			t.Spec.SBOM = required(mirrorv1.SBOMModeGenerate, "")
+			t.Spec.SBOM.Signing = &mirrorv1.SBOMSigning{KeySecretRef: mirrorv1.SBOMKeyRef{Name: keyHolder, Key: keyFile}, PasswordKey: "pw"}
 		})
 		DeferCleanup(k8sClient.Delete, ctx, tg)
 		Eventually(sbomReady(tg.Name)).Should(HaveField("Reason", ReasonInvalidSecret))
@@ -654,12 +654,12 @@ var _ = Describe("SBOM policy", func() {
 	})
 
 	It("accepts a full policy with a matching scanner image", func() {
-		obj := sbomTarget("sbom-full", required(mirrorv1alpha1.SBOMModePreferUpstream, mirrorv1alpha1.SBOMFormatSPDX), "shared")
-		obj.Spec.SBOM.Generator = &mirrorv1alpha1.SBOMGenerator{Image: trivyImage, Version: trivyVersion,
-			JavaDB: mirrorv1alpha1.JavaDBPerJob, JavaDBRepository: sbomRegistry + "/platform/trivy-java-db:1",
+		obj := sbomTarget("sbom-full", required(mirrorv1.SBOMModePreferUpstream, mirrorv1.SBOMFormatSPDX), "shared")
+		obj.Spec.SBOM.Generator = &mirrorv1.SBOMGenerator{Image: trivyImage, Version: trivyVersion,
+			JavaDB: mirrorv1.JavaDBPerJob, JavaDBRepository: sbomRegistry + "/platform/trivy-java-db:1",
 			Timeout: &metav1.Duration{Duration: 3600e9}}
-		obj.Spec.AutoMirror = &mirrorv1alpha1.AutoMirror{Project: "shared", VulnerabilityGate: &mirrorv1alpha1.VulnerabilityGate{
-			Scanner: &mirrorv1alpha1.ScannerSpec{Image: trivyImage, Version: trivyVersion}}}
+		obj.Spec.AutoMirror = &mirrorv1.AutoMirror{Project: "shared", VulnerabilityGate: &mirrorv1.VulnerabilityGate{
+			Scanner: &mirrorv1.ScannerSpec{Image: trivyImage, Version: trivyVersion}}}
 		Expect(k8sClient.Create(ctx, obj)).To(Succeed())
 		Expect(k8sClient.Delete(ctx, obj)).To(Succeed())
 	})

@@ -33,7 +33,7 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 
-	"github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/sbom"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 	"github.com/r-gawronski/tagwarden/internal/vuln"
@@ -48,7 +48,7 @@ var ErrSBOMGeneratorUnavailable = errors.New("sync: SBOM generator sidecar unava
 // from the layout or, under PreferUpstream, copied from upstream.
 type SBOM struct {
 	// Mode is PreferUpstream or Generate.
-	Mode   v1alpha1.SBOMMode
+	Mode   mirrorv1.SBOMMode
 	Format sbom.Format
 	// Required keeps a new tag whose SBOMs cannot all be attached from
 	// being published.
@@ -241,7 +241,7 @@ func (s *syncer) prepareSBOM(ctx context.Context, c child, budget *int64, r *SBO
 		r.fail(syncspec.SBOMGenerationFailed, c.unusable)
 		return sbomItem{}, false
 	}
-	if s.sbom.Mode == v1alpha1.SBOMModePreferUpstream {
+	if s.sbom.Mode == mirrorv1.SBOMModePreferUpstream {
 		if up := s.upstreamSBOM(ctx, c.digest, budget); up != nil {
 			return sbomItem{c: c, up: up}, true
 		}
@@ -588,7 +588,7 @@ func (s *syncer) presentSBOMs(ctx context.Context, p *remote.Puller, repo name.R
 			r.Platforms = append(r.Platforms, pl)
 			continue
 		}
-		if s.sbom.Mode == v1alpha1.SBOMModePreferUpstream {
+		if s.sbom.Mode == mirrorv1.SBOMModePreferUpstream {
 			if d := s.targetUpstream(ctx, c.digest, refs); d != "" {
 				pl.Referrer = d
 				r.Platforms = append(r.Platforms, pl)

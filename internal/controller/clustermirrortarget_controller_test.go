@@ -34,7 +34,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/util/retry"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 )
 
 const caKey = "ca.crt"
@@ -81,7 +81,7 @@ func targetSecrets(prefix string) []*corev1.Secret {
 }
 
 // newTarget returns validTarget pointing at the Secrets of targetSecrets(name).
-func newTarget(name string) *mirrorv1alpha1.ClusterMirrorTarget {
+func newTarget(name string) *mirrorv1.ClusterMirrorTarget {
 	t := validTarget(name)
 	t.Spec.CredentialsSecretRef.Name = name + "-push"
 	t.Spec.CABundleSecretRef.Name = name + "-ca"
@@ -92,12 +92,12 @@ func newTarget(name string) *mirrorv1alpha1.ClusterMirrorTarget {
 }
 
 // createReadyTarget creates a target with valid Secrets and waits for Ready.
-func createReadyTarget(name string, mutate ...func(*mirrorv1alpha1.ClusterMirrorTarget)) *mirrorv1alpha1.ClusterMirrorTarget {
+func createReadyTarget(name string, mutate ...func(*mirrorv1.ClusterMirrorTarget)) *mirrorv1.ClusterMirrorTarget {
 	return createReadyTargetWith(name, targetSecrets(name), mutate...)
 }
 
 // createReadyTargetWith is createReadyTarget with the given Secrets.
-func createReadyTargetWith(name string, secrets []*corev1.Secret, mutate ...func(*mirrorv1alpha1.ClusterMirrorTarget)) *mirrorv1alpha1.ClusterMirrorTarget {
+func createReadyTargetWith(name string, secrets []*corev1.Secret, mutate ...func(*mirrorv1.ClusterMirrorTarget)) *mirrorv1.ClusterMirrorTarget {
 	for _, s := range secrets {
 		Expect(k8sClient.Create(ctx, s)).To(Succeed())
 	}
@@ -112,7 +112,7 @@ func createReadyTargetWith(name string, secrets []*corev1.Secret, mutate ...func
 }
 
 func targetReady(name string) *metav1.Condition {
-	var t mirrorv1alpha1.ClusterMirrorTarget
+	var t mirrorv1.ClusterMirrorTarget
 	if k8sClient.Get(ctx, types.NamespacedName{Name: name}, &t) != nil {
 		return nil
 	}
@@ -147,7 +147,7 @@ var _ = Describe("ClusterMirrorTarget Controller", func() {
 			HaveField("Reason", ReasonReady),
 			HaveField("ObservedGeneration", t.Generation),
 		))
-		var got mirrorv1alpha1.ClusterMirrorTarget
+		var got mirrorv1.ClusterMirrorTarget
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: t.Name}, &got)).To(Succeed())
 		Expect(got.Status.ObservedGeneration).To(Equal(got.Generation))
 		Expect(got.Generation).NotTo(BeZero())
@@ -161,13 +161,13 @@ var _ = Describe("ClusterMirrorTarget Controller", func() {
 		Expect(k8sClient.Create(ctx, t)).To(Succeed())
 		DeferCleanup(k8sClient.Delete, ctx, t)
 		observed := func() int64 {
-			var got mirrorv1alpha1.ClusterMirrorTarget
+			var got mirrorv1.ClusterMirrorTarget
 			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: t.Name}, &got)).To(Succeed())
 			return got.Status.ObservedGeneration
 		}
 		Eventually(observed).Should(Equal(t.Generation))
 		Expect(retry.RetryOnConflict(retry.DefaultRetry, func() error {
-			var cur mirrorv1alpha1.ClusterMirrorTarget
+			var cur mirrorv1.ClusterMirrorTarget
 			if err := k8sClient.Get(ctx, types.NamespacedName{Name: t.Name}, &cur); err != nil {
 				return err
 			}
@@ -224,7 +224,7 @@ var _ = Describe("ClusterMirrorTarget Controller", func() {
 	)
 
 	DescribeTable("refuses allowedSources that map to one target path segment",
-		func(name string, sources []mirrorv1alpha1.RegistryHost, message string) {
+		func(name string, sources []mirrorv1.RegistryHost, message string) {
 			for _, s := range targetSecrets(name) {
 				Expect(k8sClient.Create(ctx, s)).To(Succeed())
 				DeferCleanup(k8sClient.Delete, ctx, s)
@@ -240,15 +240,15 @@ var _ = Describe("ClusterMirrorTarget Controller", func() {
 			))
 			Eventually(func() []string { return recorder.Events("", name) }).Should(ContainElement(ContainSubstring("Warning " + ReasonAmbiguousAllowedSources)))
 		},
-		Entry("port and dash", "tgt-ambiguous-port", []mirrorv1alpha1.RegistryHost{"reg.example.internal:5000", "reg.example.internal-5000"},
+		Entry("port and dash", "tgt-ambiguous-port", []mirrorv1.RegistryHost{"reg.example.internal:5000", "reg.example.internal-5000"},
 			"reg.example.internal-5000"),
-		Entry("IPv6 forms", "tgt-ambiguous-ipv6", []mirrorv1alpha1.RegistryHost{"[2001:db8::1]:5000", "2001-db8--1-5000"},
+		Entry("IPv6 forms", "tgt-ambiguous-ipv6", []mirrorv1.RegistryHost{"[2001:db8::1]:5000", "2001-db8--1-5000"},
 			"2001-db8--1-5000"),
 	)
 
 	It("allows Docker Hub aliases, which are one registry", func() {
-		createReadyTarget("tgt-docker-aliases", func(t *mirrorv1alpha1.ClusterMirrorTarget) {
-			t.Spec.AllowedSources = []mirrorv1alpha1.RegistryHost{dockerHubHost, "index.docker.io", "Registry-1.Docker.IO"}
+		createReadyTarget("tgt-docker-aliases", func(t *mirrorv1.ClusterMirrorTarget) {
+			t.Spec.AllowedSources = []mirrorv1.RegistryHost{dockerHubHost, "index.docker.io", "Registry-1.Docker.IO"}
 		})
 	})
 

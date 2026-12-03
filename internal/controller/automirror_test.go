@@ -15,7 +15,7 @@ import (
 	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 )
 
 const (
@@ -34,10 +34,10 @@ var _ = Describe("auto-mirror", func() {
 
 	BeforeEach(func() {
 		if targetReady(autoTarget) == nil {
-			createReadyTarget(autoTarget, func(t *mirrorv1alpha1.ClusterMirrorTarget) {
-				t.Spec.AllowedSources = []mirrorv1alpha1.RegistryHost{dockerHubHost, ghcrRegistry}
-				t.Spec.Projects = []mirrorv1alpha1.TargetProject{{Name: sharedProject, NamespaceSelector: &metav1.LabelSelector{}}}
-				t.Spec.AutoMirror = &mirrorv1alpha1.AutoMirror{Enabled: true, Project: sharedProject, Schedule: "0 */6 * * *",
+			createReadyTarget(autoTarget, func(t *mirrorv1.ClusterMirrorTarget) {
+				t.Spec.AllowedSources = []mirrorv1.RegistryHost{dockerHubHost, ghcrRegistry}
+				t.Spec.Projects = []mirrorv1.TargetProject{{Name: sharedProject, NamespaceSelector: &metav1.LabelSelector{}}}
+				t.Spec.AutoMirror = &mirrorv1.AutoMirror{Enabled: true, Project: sharedProject, Schedule: "0 */6 * * *",
 					MaxMirrorsPerNamespace: new(int32(2))}
 			})
 			createReadyTarget(plainTarget)
@@ -51,7 +51,7 @@ var _ = Describe("auto-mirror", func() {
 			// Pods first, or the controller recreates the mirrors.
 			Expect(k8sClient.DeleteAllOf(ctx, &corev1.Pod{}, client.InNamespace(ns), client.GracePeriodSeconds(0))).To(Succeed())
 			time.Sleep(500 * time.Millisecond)
-			var l mirrorv1alpha1.ArtifactMirrorList
+			var l mirrorv1.ArtifactMirrorList
 			Expect(k8sClient.List(ctx, &l, client.InNamespace(ns))).To(Succeed())
 			for i := range l.Items {
 				deleteAndWait(&l.Items[i])
@@ -62,7 +62,7 @@ var _ = Describe("auto-mirror", func() {
 	pod := func(ns, target string, images ...string) *corev1.Pod {
 		p := &corev1.Pod{
 			ObjectMeta: metav1.ObjectMeta{Name: fmt.Sprintf("p%d", autoSeq.Add(1)), Namespace: ns,
-				Annotations: map[string]string{mirrorv1alpha1.AutoMirrorAnnotation: target}},
+				Annotations: map[string]string{mirrorv1.AutoMirrorAnnotation: target}},
 		}
 		for i, img := range images {
 			p.Spec.Containers = append(p.Spec.Containers, corev1.Container{Name: fmt.Sprintf("c%d", i), Image: img})
@@ -70,33 +70,33 @@ var _ = Describe("auto-mirror", func() {
 		Expect(k8sClient.Create(ctx, p)).To(Succeed())
 		return p
 	}
-	generated := func(ns string) func() []mirrorv1alpha1.ArtifactMirror {
-		return func() []mirrorv1alpha1.ArtifactMirror {
-			var l mirrorv1alpha1.ArtifactMirrorList
-			Expect(k8sClient.List(ctx, &l, client.InNamespace(ns), client.MatchingLabels{mirrorv1alpha1.LabelGenerated: "true"})).To(Succeed())
+	generated := func(ns string) func() []mirrorv1.ArtifactMirror {
+		return func() []mirrorv1.ArtifactMirror {
+			var l mirrorv1.ArtifactMirrorList
+			Expect(k8sClient.List(ctx, &l, client.InNamespace(ns), client.MatchingLabels{mirrorv1.LabelGenerated: "true"})).To(Succeed())
 			return l.Items
 		}
 	}
 	events := func(p *corev1.Pod) func() string {
 		return func() string { return strings.Join(recorder.Events(p.Namespace, p.Name), "\n") }
 	}
-	only := func(ns string) mirrorv1alpha1.ArtifactMirror {
-		var got []mirrorv1alpha1.ArtifactMirror
+	only := func(ns string) mirrorv1.ArtifactMirror {
+		var got []mirrorv1.ArtifactMirror
 		EventuallyWithOffset(1, func() int { got = generated(ns)(); return len(got) }).Should(Equal(1))
 		return got[0]
 	}
 
 	It("rejects an autoMirror project that is not listed", func() {
 		t := newTarget("auto-bad")
-		t.Spec.AutoMirror = &mirrorv1alpha1.AutoMirror{Enabled: true, Project: "unlisted"}
+		t.Spec.AutoMirror = &mirrorv1.AutoMirror{Enabled: true, Project: "unlisted"}
 		Expect(k8sClient.Create(ctx, t)).To(MatchError(ContainSubstring("autoMirror.project must be listed in projects")))
 	})
 
 	// extraTarget creates a Ready target with the projects shared and other.
-	extraTarget := func(name string, auto mirrorv1alpha1.AutoMirror, selOther *metav1.LabelSelector) {
-		createReadyTarget(name, func(t *mirrorv1alpha1.ClusterMirrorTarget) {
-			t.Spec.AllowedSources = []mirrorv1alpha1.RegistryHost{dockerHubHost, ghcrRegistry}
-			t.Spec.Projects = []mirrorv1alpha1.TargetProject{
+	extraTarget := func(name string, auto mirrorv1.AutoMirror, selOther *metav1.LabelSelector) {
+		createReadyTarget(name, func(t *mirrorv1.ClusterMirrorTarget) {
+			t.Spec.AllowedSources = []mirrorv1.RegistryHost{dockerHubHost, ghcrRegistry}
+			t.Spec.Projects = []mirrorv1.TargetProject{
 				{Name: sharedProject, NamespaceSelector: &metav1.LabelSelector{}},
 				{Name: otherProject, NamespaceSelector: selOther},
 			}
@@ -116,11 +116,11 @@ var _ = Describe("auto-mirror", func() {
 		ns := newNS()
 		name := generatedName(imageSource{Registry: ghcrRegistry, Repository: "org/imp"})
 		imp := newMirror(ns, name)
-		imp.Labels = map[string]string{mirrorv1alpha1.LabelGenerated: trueValue}
+		imp.Labels = map[string]string{mirrorv1.LabelGenerated: trueValue}
 		imp.Spec.TargetRef = autoTarget
-		imp.Spec.Source = mirrorv1alpha1.Source{Registry: dockerHubHost, Repository: libraryNginx}
-		imp.Spec.Target = mirrorv1alpha1.Target{Project: sharedProject}
-		imp.Spec.Tags = mirrorv1alpha1.TagSelector{Tags: []string{tag10}}
+		imp.Spec.Source = mirrorv1.Source{Registry: dockerHubHost, Repository: libraryNginx}
+		imp.Spec.Target = mirrorv1.Target{Project: sharedProject}
+		imp.Spec.Tags = mirrorv1.TagSelector{Tags: []string{tag10}}
 		Expect(k8sClient.Create(ctx, imp)).To(Succeed())
 		p := pod(ns, autoTarget, "ghcr.io/org/imp:2")
 		Eventually(events(p)).Should(ContainSubstring("NameConflict"))
@@ -130,11 +130,11 @@ var _ = Describe("auto-mirror", func() {
 	})
 
 	It("moves generated mirrors to a new autoMirror project", func() {
-		extraTarget("auto-drift", mirrorv1alpha1.AutoMirror{Enabled: true, Project: sharedProject}, &metav1.LabelSelector{})
+		extraTarget("auto-drift", mirrorv1.AutoMirror{Enabled: true, Project: sharedProject}, &metav1.LabelSelector{})
 		ns := newNS()
 		pod(ns, "auto-drift", "ghcr.io/org/drift:1")
 		Expect(string(only(ns).Spec.Target.Project)).To(Equal(sharedProject))
-		var t mirrorv1alpha1.ClusterMirrorTarget
+		var t mirrorv1.ClusterMirrorTarget
 		Expect(retry.RetryOnConflict(retry.DefaultRetry, func() error {
 			if err := k8sClient.Get(ctx, types.NamespacedName{Name: "auto-drift"}, &t); err != nil {
 				return err
@@ -146,7 +146,7 @@ var _ = Describe("auto-mirror", func() {
 	})
 
 	It("refuses before creating anything when the project does not allow the namespace", func() {
-		extraTarget("auto-sel", mirrorv1alpha1.AutoMirror{Enabled: true, Project: otherProject},
+		extraTarget("auto-sel", mirrorv1.AutoMirror{Enabled: true, Project: otherProject},
 			&metav1.LabelSelector{MatchLabels: map[string]string{"example.com/auto": "yes"}})
 		ns := newNS()
 		p := pod(ns, "auto-sel", "ghcr.io/org/app:1")
@@ -164,7 +164,7 @@ var _ = Describe("auto-mirror", func() {
 	It("rejects an autoMirror project that allows repository overrides", func() {
 		t := newTarget("auto-override")
 		t.Spec.Projects[0].AllowRepositoryOverride = true
-		t.Spec.AutoMirror = &mirrorv1alpha1.AutoMirror{Enabled: true, Project: t.Spec.Projects[0].Name}
+		t.Spec.AutoMirror = &mirrorv1.AutoMirror{Enabled: true, Project: t.Spec.Projects[0].Name}
 		Expect(k8sClient.Create(ctx, t)).To(MatchError(ContainSubstring("must not allow repository overrides")))
 	})
 
@@ -179,9 +179,9 @@ var _ = Describe("auto-mirror", func() {
 		ns := newNS()
 		p := pod(ns, autoTarget, "nginx:1.27", "docker.io/library/nginx:1.26", "ghcr.io/org/app:v1@sha256:"+strings.Repeat("a", 64))
 		_ = p
-		var all []mirrorv1alpha1.ArtifactMirror
+		var all []mirrorv1.ArtifactMirror
 		Eventually(func() int { all = generated(ns)(); return len(all) }).Should(Equal(2))
-		var nginx mirrorv1alpha1.ArtifactMirror
+		var nginx mirrorv1.ArtifactMirror
 		for _, m := range all {
 			if m.Spec.Source.Repository == libraryNginx {
 				nginx = m
@@ -192,8 +192,8 @@ var _ = Describe("auto-mirror", func() {
 		Expect(nginx.Spec.Source.Registry).To(BeEquivalentTo(dockerHubHost))
 		Expect(nginx.Spec.Target.Project).To(BeEquivalentTo(sharedProject))
 		Expect(nginx.Spec.Schedule).To(Equal("0 */6 * * *"))
-		Expect(nginx.Labels).To(HaveKeyWithValue(mirrorv1alpha1.LabelAutoTarget, autoTarget))
-		Expect(nginx.Annotations).To(HaveKey(mirrorv1alpha1.SyncNowAnnotation))
+		Expect(nginx.Labels).To(HaveKeyWithValue(mirrorv1.LabelAutoTarget, autoTarget))
+		Expect(nginx.Annotations).To(HaveKey(mirrorv1.SyncNowAnnotation))
 		Eventually(events(p)).Should(ContainSubstring("Normal MirrorRequested"))
 		Eventually(mirrorReady(&nginx)).Should(HaveField("Status", metav1.ConditionTrue))
 	})
@@ -202,14 +202,14 @@ var _ = Describe("auto-mirror", func() {
 		ns := newNS()
 		pod(ns, autoTarget, "nginx:1.27")
 		m := only(ns)
-		first := m.Annotations[mirrorv1alpha1.SyncNowAnnotation]
+		first := m.Annotations[mirrorv1.SyncNowAnnotation]
 		pod(ns, autoTarget, "nginx:1.27")
 		Consistently(generated(ns), "1s").Should(HaveLen(1))
-		Expect(only(ns).Annotations[mirrorv1alpha1.SyncNowAnnotation]).To(Equal(first))
+		Expect(only(ns).Annotations[mirrorv1.SyncNowAnnotation]).To(Equal(first))
 
 		pod(ns, autoTarget, "nginx:1.28")
 		Eventually(func() []string { return only(ns).Spec.Tags.Tags }).Should(Equal([]string{tag127, "1.28"}))
-		Expect(only(ns).Annotations[mirrorv1alpha1.SyncNowAnnotation]).NotTo(Equal(first))
+		Expect(only(ns).Annotations[mirrorv1.SyncNowAnnotation]).NotTo(Equal(first))
 	})
 
 	It("maps refs that point at the target registry back to the source", func() {
@@ -241,9 +241,9 @@ var _ = Describe("auto-mirror", func() {
 		ns := newNS()
 		m := newMirror(ns, "mine")
 		m.Spec.TargetRef = autoTarget
-		m.Spec.Source = mirrorv1alpha1.Source{Registry: dockerHubHost, Repository: libraryNginx}
-		m.Spec.Target = mirrorv1alpha1.Target{Project: sharedProject}
-		m.Spec.Tags = mirrorv1alpha1.TagSelector{Tags: []string{tag10}}
+		m.Spec.Source = mirrorv1.Source{Registry: dockerHubHost, Repository: libraryNginx}
+		m.Spec.Target = mirrorv1.Target{Project: sharedProject}
+		m.Spec.Tags = mirrorv1.TagSelector{Tags: []string{tag10}}
 		createMirror(m)
 		p := pod(ns, autoTarget, "nginx:1.27")
 		Eventually(events(p)).Should(ContainSubstring("AlreadyMirrored"))

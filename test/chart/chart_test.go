@@ -28,7 +28,7 @@ import (
 
 	"sigs.k8s.io/yaml"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 )
 
 const chartDir = "../../dist/chart"
@@ -36,7 +36,7 @@ const chartDir = "../../dist/chart"
 func render(t *testing.T, args ...string) (string, error) {
 	t.Helper()
 	cmd := exec.Command("helm", append([]string{"template", "tagwarden", chartDir,
-		"--namespace", "tagwarden-system", "--api-versions", "mirror.tagwarden.dev/v1alpha1"}, args...)...) //nolint:gosec
+		"--namespace", "tagwarden-system", "--api-versions", "mirror.tagwarden.dev/v1"}, args...)...) //nolint:gosec
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
@@ -57,9 +57,9 @@ func TestCustomResources(t *testing.T) {
 		var obj any
 		switch meta.Kind {
 		case "ClusterMirrorTarget":
-			obj = &mirrorv1alpha1.ClusterMirrorTarget{}
+			obj = &mirrorv1.ClusterMirrorTarget{}
 		case "ArtifactMirror":
-			obj = &mirrorv1alpha1.ArtifactMirror{}
+			obj = &mirrorv1.ArtifactMirror{}
 		default:
 			continue
 		}

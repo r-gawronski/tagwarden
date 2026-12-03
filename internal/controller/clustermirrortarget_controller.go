@@ -42,7 +42,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/helmrepo"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 )
@@ -86,7 +86,7 @@ type probeResult struct {
 // Reconcile sets the Ready condition of a ClusterMirrorTarget and, when
 // enabled, the gate and SBOM conditions.
 func (r *ClusterMirrorTargetReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	var t mirrorv1alpha1.ClusterMirrorTarget
+	var t mirrorv1.ClusterMirrorTarget
 	if err := r.Get(ctx, req.NamespacedName, &t); err != nil {
 		if apierrors.IsNotFound(err) {
 			gateUnscanned.DeleteLabelValues(req.Name)
@@ -183,7 +183,7 @@ func (r *ClusterMirrorTargetReconciler) Reconcile(ctx context.Context, req ctrl.
 // setSBOMCondition sets SBOMReady and the not-configured gauge of t, or
 // removes both when t has no SBOM policy. It returns the condition when
 // its status or reason changed, for the Event, and whether t changed.
-func (r *ClusterMirrorTargetReconciler) setSBOMCondition(ctx context.Context, t *mirrorv1alpha1.ClusterMirrorTarget) (*metav1.Condition, bool, error) {
+func (r *ClusterMirrorTargetReconciler) setSBOMCondition(ctx context.Context, t *mirrorv1.ClusterMirrorTarget) (*metav1.Condition, bool, error) {
 	p := sbomOf(t)
 	if p == nil {
 		sbomNotConfigured.DeleteLabelValues(t.Name)
@@ -194,9 +194,9 @@ func (r *ClusterMirrorTargetReconciler) setSBOMCondition(ctx context.Context, t 
 	if err != nil {
 		return nil, false, err
 	}
-	var targets []mirrorv1alpha1.ClusterMirrorTarget
+	var targets []mirrorv1.ClusterMirrorTarget
 	if p.Required {
-		var list mirrorv1alpha1.ClusterMirrorTargetList
+		var list mirrorv1.ClusterMirrorTargetList
 		if err := r.List(ctx, &list); err != nil {
 			return nil, false, err
 		}
@@ -218,10 +218,10 @@ func (r *ClusterMirrorTargetReconciler) setSBOMCondition(ctx context.Context, t 
 
 // setSBOMStatus publishes the public key of the signing key, or removes it
 // when there is none or it cannot be used. It reports whether t changed.
-func setSBOMStatus(t *mirrorv1alpha1.ClusterMirrorTarget, key *signingKey) bool {
-	var want *mirrorv1alpha1.SBOMStatus
+func setSBOMStatus(t *mirrorv1.ClusterMirrorTarget, key *signingKey) bool {
+	var want *mirrorv1.SBOMStatus
 	if key != nil && key.signer != nil {
-		want = &mirrorv1alpha1.SBOMStatus{SigningPublicKey: key.signer.PublicKeyPEM(), SigningKeyFingerprint: key.signer.Fingerprint()}
+		want = &mirrorv1.SBOMStatus{SigningPublicKey: key.signer.PublicKeyPEM(), SigningKeyFingerprint: key.signer.Fingerprint()}
 	}
 	if equality.Semantic.DeepEqual(t.Status.SBOM, want) {
 		return false
@@ -234,7 +234,7 @@ func setSBOMStatus(t *mirrorv1alpha1.ClusterMirrorTarget, key *signingKey) bool 
 // a gate. It probes each scanner URL and CA at most once per interval, so
 // status updates and many targets do not hammer a server that is down. It
 // reads the CA Secret, never the token.
-func (r *ClusterMirrorTargetReconciler) scanner(ctx context.Context, g *mirrorv1alpha1.VulnerabilityGate) (metav1.Condition, metav1.Condition, error) {
+func (r *ClusterMirrorTargetReconciler) scanner(ctx context.Context, g *mirrorv1.VulnerabilityGate) (metav1.Condition, metav1.Condition, error) {
 	maxAge := defaultMaxDBAge
 	if g.MaxDBAge != nil {
 		maxAge = g.MaxDBAge.Duration
@@ -304,8 +304,8 @@ func (r *ClusterMirrorTargetReconciler) scanner(ctx context.Context, g *mirrorv1
 // map to the same segment of the default target path, such as
 // reg.example.internal:5000 and reg.example.internal-5000. Default paths
 // stay unique per source only without such pairs (threat model T23).
-func ambiguousSources(t *mirrorv1alpha1.ClusterMirrorTarget) (string, string) {
-	seen := map[string]mirrorv1alpha1.RegistryHost{}
+func ambiguousSources(t *mirrorv1.ClusterMirrorTarget) (string, string) {
+	seen := map[string]mirrorv1.RegistryHost{}
 	for _, a := range t.Spec.AllowedSources {
 		seg := registrySegment(a)
 		if b, ok := seen[seg]; ok && syncspec.CanonicalRegistry(string(a)) != syncspec.CanonicalRegistry(string(b)) {
@@ -320,9 +320,9 @@ func ambiguousSources(t *mirrorv1alpha1.ClusterMirrorTarget) (string, string) {
 // sourceCABundles entries for one registry. The CRD keys the lists by the
 // literal host, so the controller compares the canonical form (case, Docker
 // Hub names).
-func duplicateSourceRegistries(t *mirrorv1alpha1.ClusterMirrorTarget) (string, string) {
-	dup := func(field string, hosts []mirrorv1alpha1.RegistryHost) (string, string) {
-		seen := map[string]mirrorv1alpha1.RegistryHost{}
+func duplicateSourceRegistries(t *mirrorv1.ClusterMirrorTarget) (string, string) {
+	dup := func(field string, hosts []mirrorv1.RegistryHost) (string, string) {
+		seen := map[string]mirrorv1.RegistryHost{}
 		for _, h := range hosts {
 			c := syncspec.CanonicalRegistry(string(h))
 			if prev, ok := seen[c]; ok {
@@ -332,8 +332,8 @@ func duplicateSourceRegistries(t *mirrorv1alpha1.ClusterMirrorTarget) (string, s
 		}
 		return "", ""
 	}
-	creds := make([]mirrorv1alpha1.RegistryHost, 0, len(t.Spec.SourceCredentials))
-	cas := make([]mirrorv1alpha1.RegistryHost, 0, len(t.Spec.SourceCABundles))
+	creds := make([]mirrorv1.RegistryHost, 0, len(t.Spec.SourceCredentials))
+	cas := make([]mirrorv1.RegistryHost, 0, len(t.Spec.SourceCABundles))
 	for _, c := range t.Spec.SourceCredentials {
 		creds = append(creds, c.Registry)
 	}
@@ -360,7 +360,7 @@ func duplicateSourceRegistries(t *mirrorv1alpha1.ClusterMirrorTarget) (string, s
 
 // missingIdentity refuses cloud workload identity auth without the
 // matching identity in spec.workloadIdentity.
-func missingIdentity(t *mirrorv1alpha1.ClusterMirrorTarget) (string, string) {
+func missingIdentity(t *mirrorv1.ClusterMirrorTarget) (string, string) {
 	wi := t.Spec.WorkloadIdentity
 	if usesAuth(t, syncspec.AuthAzureWorkloadIdentity) && (wi == nil || wi.Azure == nil) {
 		return ReasonInvalidSpec, "azureWorkloadIdentity requires spec.workloadIdentity.azure"
@@ -376,14 +376,14 @@ func missingIdentity(t *mirrorv1alpha1.ClusterMirrorTarget) (string, string) {
 
 // usesAuth reports whether the target push or any source entry uses the
 // cloud provider.
-func usesAuth(t *mirrorv1alpha1.ClusterMirrorTarget, provider string) bool {
+func usesAuth(t *mirrorv1.ClusterMirrorTarget, provider string) bool {
 	return targetAuth(t) == provider || slices.ContainsFunc(t.Spec.SourceCredentials,
-		func(c mirrorv1alpha1.SourceCredential) bool { return sourceAuth(&c) == provider })
+		func(c mirrorv1.SourceCredential) bool { return sourceAuth(&c) == provider })
 }
 
 // sourceRefs returns the credentials and CA entries for a source
 // registry, or nil. The first entry wins; duplicates make the target not Ready.
-func sourceRefs(t *mirrorv1alpha1.ClusterMirrorTarget, registry string) (cred *mirrorv1alpha1.SourceCredential, ca *mirrorv1alpha1.SecretKeyRef) {
+func sourceRefs(t *mirrorv1.ClusterMirrorTarget, registry string) (cred *mirrorv1.SourceCredential, ca *mirrorv1.SecretKeyRef) {
 	c := syncspec.CanonicalRegistry(registry)
 	for i := range t.Spec.SourceCredentials {
 		if e := &t.Spec.SourceCredentials[i]; cred == nil && syncspec.CanonicalRegistry(string(e.Registry)) == c {
@@ -400,10 +400,10 @@ func sourceRefs(t *mirrorv1alpha1.ClusterMirrorTarget, registry string) (cred *m
 
 // check returns a reason and message for the first invalid Secret, or an
 // empty reason. Messages name Secrets and keys, never their content.
-func (r *ClusterMirrorTargetReconciler) check(ctx context.Context, t *mirrorv1alpha1.ClusterMirrorTarget) (string, string, error) {
+func (r *ClusterMirrorTargetReconciler) check(ctx context.Context, t *mirrorv1.ClusterMirrorTarget) (string, string, error) {
 	type dockerRef struct {
 		secret   string
-		registry mirrorv1alpha1.RegistryHost
+		registry mirrorv1.RegistryHost
 	}
 	var docker []dockerRef
 	if ref := t.Spec.CredentialsSecretRef; ref != nil {
@@ -430,7 +430,7 @@ func (r *ClusterMirrorTargetReconciler) check(ctx context.Context, t *mirrorv1al
 			return ReasonInvalidSecret, fmt.Sprintf("Secret %s has no auths entry for %s", s.Name, d.registry), nil
 		}
 	}
-	cas := []*mirrorv1alpha1.SecretKeyRef{t.Spec.CABundleSecretRef}
+	cas := []*mirrorv1.SecretKeyRef{t.Spec.CABundleSecretRef}
 	for i := range t.Spec.SourceCABundles {
 		cas = append(cas, &t.Spec.SourceCABundles[i].SecretRef)
 	}
@@ -513,7 +513,7 @@ func hasAuth(data []byte, host string) bool {
 }
 
 // referencesSecret reports whether t references the named Secret.
-func referencesSecret(t *mirrorv1alpha1.ClusterMirrorTarget, name string) bool {
+func referencesSecret(t *mirrorv1.ClusterMirrorTarget, name string) bool {
 	var names []string
 	if r := t.Spec.CredentialsSecretRef; r != nil {
 		names = append(names, r.Name)
@@ -563,7 +563,7 @@ func (r *ClusterMirrorTargetReconciler) targetsForSecret(ctx context.Context, ob
 	if obj.GetNamespace() != r.Namespace {
 		return nil
 	}
-	var list mirrorv1alpha1.ClusterMirrorTargetList
+	var list mirrorv1.ClusterMirrorTargetList
 	if err := r.List(ctx, &list); err != nil {
 		return nil
 	}
@@ -579,9 +579,9 @@ func (r *ClusterMirrorTargetReconciler) targetsForSecret(ctx context.Context, ob
 // SetupWithManager sets up the controller with the Manager.
 func (r *ClusterMirrorTargetReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&mirrorv1alpha1.ClusterMirrorTarget{}).
+		For(&mirrorv1.ClusterMirrorTarget{}).
 		Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(r.targetsForSecret)).
-		Watches(&mirrorv1alpha1.ClusterMirrorTarget{}, handler.EnqueueRequestsFromMapFunc(r.targetsWithRequiredSBOM),
+		Watches(&mirrorv1.ClusterMirrorTarget{}, handler.EnqueueRequestsFromMapFunc(r.targetsWithRequiredSBOM),
 			builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		Named("clustermirrortarget").
 		Complete(r)
@@ -602,7 +602,7 @@ func minPositive(a, b time.Duration) time.Duration {
 // schedules a look at notAfter, since an expiring root is time passing and
 // no edit. It returns the condition when its status or reason changed, for
 // the Event, and whether t changed.
-func setTrustedRoot(t *mirrorv1alpha1.ClusterMirrorTarget, c *metav1.Condition, res *ctrl.Result) (*metav1.Condition, bool) {
+func setTrustedRoot(t *mirrorv1.ClusterMirrorTarget, c *metav1.Condition, res *ctrl.Result) (*metav1.Condition, bool) {
 	if c == nil {
 		return nil, meta.RemoveStatusCondition(&t.Status.Conditions, ConditionTrustedRootReady)
 	}
@@ -618,7 +618,7 @@ func setTrustedRoot(t *mirrorv1alpha1.ClusterMirrorTarget, c *metav1.Condition, 
 
 // problem returns the reason and message that make a target not Ready, empty
 // when it is, and the TrustedRootReady condition of its keyless policies.
-func (r *ClusterMirrorTargetReconciler) problem(ctx context.Context, t *mirrorv1alpha1.ClusterMirrorTarget) (string, string, *metav1.Condition, error) {
+func (r *ClusterMirrorTargetReconciler) problem(ctx context.Context, t *mirrorv1.ClusterMirrorTarget) (string, string, *metav1.Condition, error) {
 	reason, msg := ambiguousSources(t)
 	if reason == "" {
 		reason, msg = duplicateSourceRegistries(t)

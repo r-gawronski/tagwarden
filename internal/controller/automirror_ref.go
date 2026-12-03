@@ -22,14 +22,14 @@ import (
 
 	"github.com/google/go-containerregistry/pkg/name"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 )
 
 // Reasons of pod Events that have no mirror condition behind them.
 const (
-	reasonDigestOnly   = mirrorv1alpha1.EventReasonDigestOnlyNotSupported
-	reasonInvalidImage = mirrorv1alpha1.EventReasonInvalidImage
+	reasonDigestOnly   = mirrorv1.EventReasonDigestOnlyNotSupported
+	reasonInvalidImage = mirrorv1.EventReasonInvalidImage
 )
 
 var errDigestOnly = errors.New("image is pinned by digest only, which auto-mirror does not support yet")
@@ -48,7 +48,7 @@ func (s imageSource) key() string { return s.Registry + "/" + s.Repository }
 // <registry>/<project>/<source-registry-segment>/<repo>:<tag>. The digest of
 // repo:tag@digest is dropped; the tag is mirrored by the digest it resolves
 // to at sync time.
-func parseImage(ref string, t *mirrorv1alpha1.ClusterMirrorTarget) (imageSource, error) {
+func parseImage(ref string, t *mirrorv1.ClusterMirrorTarget) (imageSource, error) {
 	base, _, hasDigest := strings.Cut(ref, "@")
 	last := base[strings.LastIndex(base, "/")+1:]
 	if hasDigest && !strings.Contains(last, ":") {
@@ -80,7 +80,7 @@ func parseImage(ref string, t *mirrorv1alpha1.ClusterMirrorTarget) (imageSource,
 	for _, a := range t.Spec.AllowedSources {
 		if registrySegment(a) == seg {
 			// Same canonical form as a direct ref, so the generated name matches.
-			src := mirrorv1alpha1.Source{Registry: mirrorv1alpha1.RegistryHost(syncspec.CanonicalRegistry(string(a))), Repository: repo}
+			src := mirrorv1.Source{Registry: mirrorv1.RegistryHost(syncspec.CanonicalRegistry(string(a))), Repository: repo}
 			reg, repo, _ := strings.Cut(canonicalSource(src), "/")
 			return imageSource{Registry: reg, Repository: repo, Tag: s.Tag}, nil
 		}

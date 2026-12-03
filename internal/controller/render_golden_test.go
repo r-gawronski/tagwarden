@@ -31,7 +31,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 )
 
 var updateGolden = flag.Bool("update-golden", false, "rewrite testdata/*.golden.json")
@@ -40,29 +40,29 @@ var updateGolden = flag.Bool("update-golden", false, "rewrite testdata/*.golden.
 // vulnerability gate. The golden files were written before the gate
 // existed, so a diff means ungated Jobs no longer render as before.
 func TestUngatedRenderGolden(t *testing.T) {
-	gatedOff := func(tg *mirrorv1alpha1.ClusterMirrorTarget) {
-		tg.Spec.AutoMirror = &mirrorv1alpha1.AutoMirror{Enabled: true, Project: teamA,
-			VulnerabilityGate: &mirrorv1alpha1.VulnerabilityGate{Enabled: false, Action: mirrorv1alpha1.GateActionBlock}}
+	gatedOff := func(tg *mirrorv1.ClusterMirrorTarget) {
+		tg.Spec.AutoMirror = &mirrorv1.AutoMirror{Enabled: true, Project: teamA,
+			VulnerabilityGate: &mirrorv1.VulnerabilityGate{Enabled: false, Action: mirrorv1.GateActionBlock}}
 	}
-	gatedOn := func(tg *mirrorv1alpha1.ClusterMirrorTarget) {
-		tg.Spec.AutoMirror = &mirrorv1alpha1.AutoMirror{Enabled: true, Project: teamA,
-			VulnerabilityGate: &mirrorv1alpha1.VulnerabilityGate{Enabled: true, Action: mirrorv1alpha1.GateActionBlock}}
+	gatedOn := func(tg *mirrorv1.ClusterMirrorTarget) {
+		tg.Spec.AutoMirror = &mirrorv1.AutoMirror{Enabled: true, Project: teamA,
+			VulnerabilityGate: &mirrorv1.VulnerabilityGate{Enabled: true, Action: mirrorv1.GateActionBlock}}
 	}
-	generated := func(m *mirrorv1alpha1.ArtifactMirror) {
+	generated := func(m *mirrorv1.ArtifactMirror) {
 		m.Namespace = teamA
-		m.Spec.Target = mirrorv1alpha1.Target{Project: teamA}
+		m.Spec.Target = mirrorv1.Target{Project: teamA}
 		m.Name = generatedNameOf(canonicalSource(m.Spec.Source))
-		m.Labels = map[string]string{mirrorv1alpha1.LabelGenerated: trueValue, mirrorv1alpha1.LabelAutoTarget: m.Spec.TargetRef}
+		m.Labels = map[string]string{mirrorv1.LabelGenerated: trueValue, mirrorv1.LabelAutoTarget: m.Spec.TargetRef}
 	}
-	helmSource := func(m *mirrorv1alpha1.ArtifactMirror) {
-		m.Spec.Type = mirrorv1alpha1.ArtifactTypeHelmRepo
+	helmSource := func(m *mirrorv1.ArtifactMirror) {
+		m.Spec.Type = mirrorv1.ArtifactTypeHelmRepo
 		m.Spec.RequiredPlatforms = nil
-		m.Spec.Source = mirrorv1alpha1.Source{Registry: chartsHostA, Repository: chartRepo}
+		m.Spec.Source = mirrorv1.Source{Registry: chartsHostA, Repository: chartRepo}
 	}
 	for _, tc := range []struct {
 		name   string
-		target func(*mirrorv1alpha1.ClusterMirrorTarget)
-		mirror func(*mirrorv1alpha1.ArtifactMirror)
+		target func(*mirrorv1.ClusterMirrorTarget)
+		mirror func(*mirrorv1.ArtifactMirror)
 	}{
 		{name: "plain"},
 		{name: "azure", target: useAzure},
@@ -73,8 +73,8 @@ func TestUngatedRenderGolden(t *testing.T) {
 		{name: "user-on-gated-target", target: gatedOn},
 		// A classic Helm repository without and with a provenance keyring.
 		{name: "helmrepo", mirror: helmSource},
-		{name: "helmrepo-keyring", mirror: helmSource, target: func(tg *mirrorv1alpha1.ClusterMirrorTarget) {
-			tg.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{provenance(chartsHostA, "stable", "charts-keyring")}
+		{name: "helmrepo-keyring", mirror: helmSource, target: func(tg *mirrorv1.ClusterMirrorTarget) {
+			tg.Spec.SourceVerification = []mirrorv1.SourceVerification{provenance(chartsHostA, "stable", "charts-keyring")}
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -110,7 +110,7 @@ func TestUngatedRenderGolden(t *testing.T) {
 
 // renderUngated renders the spec ConfigMap and CronJob the way reconcile
 // does for a mirror without the gate.
-func renderUngated(t *testing.T, tg *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror) (*batchv1.CronJob, *corev1.ConfigMap) {
+func renderUngated(t *testing.T, tg *mirrorv1.ClusterMirrorTarget, m *mirrorv1.ArtifactMirror) (*batchv1.CronJob, *corev1.ConfigMap) {
 	t.Helper()
 	s := syncSpec(tg, m, []string{deniedCIDR})
 	r := &ArtifactMirrorReconciler{Client: fake.NewClientBuilder().WithScheme(goldenScheme(t)).Build(), Scanner: testScanner}
@@ -133,7 +133,7 @@ func renderUngated(t *testing.T, tg *mirrorv1alpha1.ClusterMirrorTarget, m *mirr
 
 func goldenScheme(t *testing.T) *runtime.Scheme {
 	s := runtime.NewScheme()
-	if err := mirrorv1alpha1.AddToScheme(s); err != nil {
+	if err := mirrorv1.AddToScheme(s); err != nil {
 		t.Fatal(err)
 	}
 	return s
@@ -145,21 +145,21 @@ func goldenScheme(t *testing.T) *runtime.Scheme {
 func TestGatedRenderGolden(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
-		target func(*mirrorv1alpha1.ClusterMirrorTarget)
+		target func(*mirrorv1.ClusterMirrorTarget)
 	}{
 		{name: "plain"},
-		{name: "perjob-external", target: func(tg *mirrorv1alpha1.ClusterMirrorTarget) {
-			tg.Spec.AutoMirror.VulnerabilityGate.Scanner = &mirrorv1alpha1.ScannerSpec{
+		{name: "perjob-external", target: func(tg *mirrorv1.ClusterMirrorTarget) {
+			tg.Spec.AutoMirror.VulnerabilityGate.Scanner = &mirrorv1.ScannerSpec{
 				URL: externalScanner, Image: trivyImage, Version: trivyVersion,
-				JavaDB: mirrorv1alpha1.JavaDBPerJob, JavaDBRepository: testJavaDBRepo,
+				JavaDB: mirrorv1.JavaDBPerJob, JavaDBRepository: testJavaDBRepo,
 				Storage:           new(resource.MustParse("30Gi")),
-				TokenSecretRef:    &mirrorv1alpha1.TokenSecretKeyRef{Name: externalToken},
-				CABundleSecretRef: &mirrorv1alpha1.SecretKeyRef{Name: "scanner-ca", Key: caKey},
+				TokenSecretRef:    &mirrorv1.TokenSecretKeyRef{Name: externalToken},
+				CABundleSecretRef: &mirrorv1.SecretKeyRef{Name: "scanner-ca", Key: caKey},
 			}
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			tg, m := gatedFixture(mirrorv1alpha1.VulnerabilityGate{Enabled: true, Action: mirrorv1alpha1.GateActionBlock})
+			tg, m := gatedFixture(mirrorv1.VulnerabilityGate{Enabled: true, Action: mirrorv1.GateActionBlock})
 			if tc.target != nil {
 				tc.target(tg)
 			}

@@ -27,7 +27,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 )
 
 // The suite runs the ArtifactMirror controller with four workers. These
@@ -45,7 +45,7 @@ var _ = Describe("ArtifactMirror controller with several workers", func() {
 	readyMirrors := func(namespaces ...string) []string {
 		var out []string
 		for _, ns := range namespaces {
-			var list mirrorv1alpha1.ArtifactMirrorList
+			var list mirrorv1.ArtifactMirrorList
 			Expect(k8sClient.List(ctx, &list, client.InNamespace(ns))).To(Succeed())
 			for i := range list.Items {
 				m := &list.Items[i]
@@ -59,7 +59,7 @@ var _ = Describe("ArtifactMirror controller with several workers", func() {
 	}
 
 	It("gives a contested target path to the oldest mirror only", func() {
-		all := make([]*mirrorv1alpha1.ArtifactMirror, 0, count)
+		all := make([]*mirrorv1.ArtifactMirror, 0, count)
 		for i := range count {
 			ns := fmt.Sprintf("conc-path-%d", i%3)
 			if i < 3 {
@@ -101,10 +101,10 @@ var _ = Describe("ArtifactMirror controller with several workers", func() {
 	It("lets exactly the oldest mirrors of a namespace in", func() {
 		const limit, total = 50, 60
 		namespace("conc-count")
-		t := createReadyTarget("conc-count", func(t *mirrorv1alpha1.ClusterMirrorTarget) {
-			t.Spec.Limits = &mirrorv1alpha1.TargetLimits{MaxMirrorsPerNamespace: new(int32(limit))}
+		t := createReadyTarget("conc-count", func(t *mirrorv1.ClusterMirrorTarget) {
+			t.Spec.Limits = &mirrorv1.TargetLimits{MaxMirrorsPerNamespace: new(int32(limit))}
 		})
-		all := make([]*mirrorv1alpha1.ArtifactMirror, 0, total)
+		all := make([]*mirrorv1.ArtifactMirror, 0, total)
 		for i := range total {
 			m := newMirror("conc-count", fmt.Sprintf("count-%02d", i))
 			m.Spec.TargetRef = t.Name
@@ -118,7 +118,7 @@ var _ = Describe("ArtifactMirror controller with several workers", func() {
 			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(m), m)).To(Succeed())
 		}
 		byAge := slices.Clone(all)
-		slices.SortFunc(byAge, func(a, b *mirrorv1alpha1.ArtifactMirror) int {
+		slices.SortFunc(byAge, func(a, b *mirrorv1.ArtifactMirror) int {
 			switch {
 			case older(a, b):
 				return -1

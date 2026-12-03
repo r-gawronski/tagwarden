@@ -35,7 +35,7 @@ import (
 	"github.com/Masterminds/semver/v3"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 )
 
@@ -124,7 +124,7 @@ type ScannerConfig struct {
 }
 
 // gateOf returns the vulnerability gate of t, or nil when it is off.
-func gateOf(t *mirrorv1alpha1.ClusterMirrorTarget) *mirrorv1alpha1.VulnerabilityGate {
+func gateOf(t *mirrorv1.ClusterMirrorTarget) *mirrorv1.VulnerabilityGate {
 	if am := t.Spec.AutoMirror; am != nil && am.VulnerabilityGate != nil && am.VulnerabilityGate.Enabled {
 		return am.VulnerabilityGate
 	}
@@ -133,7 +133,7 @@ func gateOf(t *mirrorv1alpha1.ClusterMirrorTarget) *mirrorv1alpha1.Vulnerability
 
 // effectiveScanner overlays the set fields of s on the manager defaults.
 // It returns a message when the result is not usable.
-func effectiveScanner(s *mirrorv1alpha1.ScannerSpec, defaults ScannerConfig) (ScannerConfig, string) {
+func effectiveScanner(s *mirrorv1.ScannerSpec, defaults ScannerConfig) (ScannerConfig, string) {
 	c := defaults
 	if s != nil {
 		if s.URL != "" {

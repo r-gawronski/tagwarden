@@ -32,7 +32,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 )
 
@@ -45,13 +45,13 @@ var sidecarCommand = []string{"/bin/sh", "-c", syncspec.SidecarScript}
 const otherTrivyImage = "registry.example.internal/platform/trivy@sha256:" + "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 // withSBOM sets an SBOM policy on the target.
-func withSBOM(p mirrorv1alpha1.SBOMPolicy) func(*mirrorv1alpha1.ClusterMirrorTarget) {
-	return func(tg *mirrorv1alpha1.ClusterMirrorTarget) { tg.Spec.SBOM = &p }
+func withSBOM(p mirrorv1.SBOMPolicy) func(*mirrorv1.ClusterMirrorTarget) {
+	return func(tg *mirrorv1.ClusterMirrorTarget) { tg.Spec.SBOM = &p }
 }
 
 // renderSBOM resolves the gate and the SBOM policy the way reconcile does
 // and renders the CronJob. It fails when the Job would refuse the spec.
-func renderSBOM(t *testing.T, r *ArtifactMirrorReconciler, tg *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror) (*batchv1.CronJob, *corev1.ConfigMap, syncspec.Spec) {
+func renderSBOM(t *testing.T, r *ArtifactMirrorReconciler, tg *mirrorv1.ClusterMirrorTarget, m *mirrorv1.ArtifactMirror) (*batchv1.CronJob, *corev1.ConfigMap, syncspec.Spec) {
 	t.Helper()
 	s := syncSpec(tg, m, []string{deniedCIDR})
 	sc, msg, err := r.gate(context.Background(), tg, m, &s)
@@ -82,15 +82,15 @@ func renderSBOM(t *testing.T, r *ArtifactMirrorReconciler, tg *mirrorv1alpha1.Cl
 // TestNoSBOMPolicyRendersAsBefore checks that a policy that does not apply
 // (Disabled, or a Helm mirror) renders byte for byte like no policy.
 func TestNoSBOMPolicyRendersAsBefore(t *testing.T) {
-	on := mirrorv1alpha1.SBOMPolicy{Mode: mirrorv1alpha1.SBOMModeGenerate, Required: true}
+	on := mirrorv1.SBOMPolicy{Mode: mirrorv1.SBOMModeGenerate, Required: true}
 	for _, tc := range []struct {
 		name   string
-		policy mirrorv1alpha1.SBOMPolicy
-		mirror func(*mirrorv1alpha1.ArtifactMirror)
+		policy mirrorv1.SBOMPolicy
+		mirror func(*mirrorv1.ArtifactMirror)
 	}{
-		{name: "mode Disabled", policy: mirrorv1alpha1.SBOMPolicy{Mode: mirrorv1alpha1.SBOMModeDisabled, Format: mirrorv1alpha1.SBOMFormatSPDX}},
-		{name: "empty mode", policy: mirrorv1alpha1.SBOMPolicy{}},
-		{name: "helm oci", policy: on, mirror: func(m *mirrorv1alpha1.ArtifactMirror) { m.Spec.Type = mirrorv1alpha1.ArtifactTypeHelmOCI }},
+		{name: "mode Disabled", policy: mirrorv1.SBOMPolicy{Mode: mirrorv1.SBOMModeDisabled, Format: mirrorv1.SBOMFormatSPDX}},
+		{name: "empty mode", policy: mirrorv1.SBOMPolicy{}},
+		{name: "helm oci", policy: on, mirror: func(m *mirrorv1.ArtifactMirror) { m.Spec.Type = mirrorv1.ArtifactTypeHelmOCI }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := validMirror("render")
@@ -115,13 +115,13 @@ func TestNoSBOMPolicyRendersAsBefore(t *testing.T) {
 func TestSBOMRender(t *testing.T) {
 	m := validMirror("render")
 	tg := validTarget(m.Spec.TargetRef)
-	withSBOM(mirrorv1alpha1.SBOMPolicy{Mode: mirrorv1alpha1.SBOMModeGenerate, Format: mirrorv1alpha1.SBOMFormatSPDX, Required: true})(tg)
+	withSBOM(mirrorv1.SBOMPolicy{Mode: mirrorv1.SBOMModeGenerate, Format: mirrorv1.SBOMFormatSPDX, Required: true})(tg)
 	cj, _, spec := renderSBOM(t, reconcilerWith(t), tg, m)
 	pod := cj.Spec.JobTemplate.Spec.Template
 
-	want := &syncspec.SBOM{Mode: mirrorv1alpha1.SBOMModeGenerate, Format: mirrorv1alpha1.SBOMFormatSPDX, Required: true,
+	want := &syncspec.SBOM{Mode: mirrorv1.SBOMModeGenerate, Format: mirrorv1.SBOMFormatSPDX, Required: true,
 		Generator: syncspec.SBOMGenerator{Version: trivyVersion, Image: trivyImage,
-			Timeout: metav1.Duration{Duration: 10 * time.Minute}, JavaDB: mirrorv1alpha1.JavaDBDisabled}}
+			Timeout: metav1.Duration{Duration: 10 * time.Minute}, JavaDB: mirrorv1.JavaDBDisabled}}
 	if !equality.Semantic.DeepEqual(spec.SBOM, want) {
 		t.Errorf("spec sbom = %+v, want %+v", spec.SBOM, want)
 	}
@@ -149,7 +149,7 @@ func TestSBOMRender(t *testing.T) {
 	}
 	// No scanner URL, no template, no token, no proxy: only these.
 	wantEnv := []corev1.EnvVar{
-		{Name: syncspec.ScannerJavaDBEnv, Value: string(mirrorv1alpha1.JavaDBDisabled)},
+		{Name: syncspec.ScannerJavaDBEnv, Value: string(mirrorv1.JavaDBDisabled)},
 		{Name: syncspec.SBOMTimeoutEnv, Value: "10m0s"},
 		{Name: "HOME", Value: syncspec.ScanDir},
 		{Name: "TMPDIR", Value: syncspec.ScanDir},
@@ -169,8 +169,8 @@ func TestSBOMRenderGenerator(t *testing.T) {
 	m := validMirror("render")
 	tg := validTarget(m.Spec.TargetRef)
 	storage, limits := resource.MustParse("5Gi"), corev1.ResourceRequirements{Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("4Gi")}}
-	withSBOM(mirrorv1alpha1.SBOMPolicy{Mode: mirrorv1alpha1.SBOMModePreferUpstream, Generator: &mirrorv1alpha1.SBOMGenerator{
-		Image: otherTrivyImage, Version: nextVersion, JavaDB: mirrorv1alpha1.JavaDBPerJob,
+	withSBOM(mirrorv1.SBOMPolicy{Mode: mirrorv1.SBOMModePreferUpstream, Generator: &mirrorv1.SBOMGenerator{
+		Image: otherTrivyImage, Version: nextVersion, JavaDB: mirrorv1.JavaDBPerJob,
 		JavaDBRepository: testJavaDBRepo,
 		Timeout:          &metav1.Duration{Duration: 3 * time.Minute}, Storage: &storage, Resources: &limits,
 	}})(tg)
@@ -180,8 +180,8 @@ func TestSBOMRenderGenerator(t *testing.T) {
 	cj, _, spec := renderSBOM(t, r, tg, m)
 	pod := cj.Spec.JobTemplate.Spec.Template
 	g := spec.SBOM.Generator
-	if spec.SBOM.Mode != mirrorv1alpha1.SBOMModePreferUpstream || spec.SBOM.Format != mirrorv1alpha1.SBOMFormatCycloneDX ||
-		g.Image != otherTrivyImage || g.Version != nextVersion || g.JavaDB != mirrorv1alpha1.JavaDBPerJob || g.Timeout.Duration != 3*time.Minute {
+	if spec.SBOM.Mode != mirrorv1.SBOMModePreferUpstream || spec.SBOM.Format != mirrorv1.SBOMFormatCycloneDX ||
+		g.Image != otherTrivyImage || g.Version != nextVersion || g.JavaDB != mirrorv1.JavaDBPerJob || g.Timeout.Duration != 3*time.Minute {
 		t.Errorf("spec sbom = %+v", spec.SBOM)
 	}
 	sc := pod.Spec.InitContainers[0]
@@ -209,18 +209,18 @@ func TestSBOMRenderGenerator(t *testing.T) {
 // TestSBOMRenderGated checks that a gated Job runs one sidecar for the
 // gate and SBOMs, with the gate scanner's image, version and Java DB.
 func TestSBOMRenderGated(t *testing.T) {
-	tg, m := gatedFixture(mirrorv1alpha1.VulnerabilityGate{Enabled: true, Action: mirrorv1alpha1.GateActionBlock,
-		Scanner: &mirrorv1alpha1.ScannerSpec{Image: otherTrivyImage, Version: nextVersion, JavaDB: mirrorv1alpha1.JavaDBPerJob,
+	tg, m := gatedFixture(mirrorv1.VulnerabilityGate{Enabled: true, Action: mirrorv1.GateActionBlock,
+		Scanner: &mirrorv1.ScannerSpec{Image: otherTrivyImage, Version: nextVersion, JavaDB: mirrorv1.JavaDBPerJob,
 			JavaDBRepository: testJavaDBRepo}})
 	gatedCJ, _ := renderGated(t, reconcilerWith(t), tg, m)
 	storage := resource.MustParse("40Gi")
-	withSBOM(mirrorv1alpha1.SBOMPolicy{Mode: mirrorv1alpha1.SBOMModeGenerate, Generator: &mirrorv1alpha1.SBOMGenerator{
-		JavaDB: mirrorv1alpha1.JavaDBDisabled, Timeout: &metav1.Duration{Duration: 2 * time.Minute}, Storage: &storage}})(tg)
+	withSBOM(mirrorv1.SBOMPolicy{Mode: mirrorv1.SBOMModeGenerate, Generator: &mirrorv1.SBOMGenerator{
+		JavaDB: mirrorv1.JavaDBDisabled, Timeout: &metav1.Duration{Duration: 2 * time.Minute}, Storage: &storage}})(tg)
 	cj, _, spec := renderSBOM(t, reconcilerWith(t), tg, m)
 	pod := cj.Spec.JobTemplate.Spec.Template
 
 	g := spec.SBOM.Generator
-	if g.Image != otherTrivyImage || g.Version != nextVersion || g.JavaDB != mirrorv1alpha1.JavaDBPerJob ||
+	if g.Image != otherTrivyImage || g.Version != nextVersion || g.JavaDB != mirrorv1.JavaDBPerJob ||
 		g.JavaDBRepository != spec.Gate.Scanner.JavaDBRepository || g.Timeout.Duration != 2*time.Minute {
 		t.Errorf("generator = %+v, gate scanner %+v", g, spec.Gate.Scanner)
 	}
@@ -258,7 +258,7 @@ func TestSBOMRenderNotConfigured(t *testing.T) {
 	for _, required := range []bool{true, false} {
 		m := validMirror("render")
 		tg := validTarget(m.Spec.TargetRef)
-		withSBOM(mirrorv1alpha1.SBOMPolicy{Mode: mirrorv1alpha1.SBOMModeGenerate, Required: required})(tg)
+		withSBOM(mirrorv1.SBOMPolicy{Mode: mirrorv1.SBOMModeGenerate, Required: required})(tg)
 		s := syncSpec(tg, m, nil)
 		sc, msg := sbomSidecar(tg, m, &s, nil, ScannerConfig{URL: inChartURL})
 		if sc != nil || s.SBOM != nil || !strings.Contains(msg, "no SBOM generator") {
@@ -283,7 +283,7 @@ func TestSBOMRenderNotConfigured(t *testing.T) {
 func TestSecurityDriftSBOMSidecar(t *testing.T) {
 	m := validMirror("render")
 	tg := validTarget(m.Spec.TargetRef)
-	withSBOM(mirrorv1alpha1.SBOMPolicy{Mode: mirrorv1alpha1.SBOMModeGenerate})(tg)
+	withSBOM(mirrorv1.SBOMPolicy{Mode: mirrorv1.SBOMModeGenerate})(tg)
 	cj, _, _ := renderSBOM(t, reconcilerWith(t), tg, m)
 	want := &cj.Spec.JobTemplate.Spec.Template
 	for name, edit := range map[string]func(*corev1.PodTemplateSpec){

@@ -22,12 +22,12 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 )
 
 var _ = Describe("source Secrets in a sync CronJob", func() {
 	const name = "tgt-src-mount"
-	var secretVolumes = func(m *mirrorv1alpha1.ArtifactMirror) map[string]string {
+	var secretVolumes = func(m *mirrorv1.ArtifactMirror) map[string]string {
 		Eventually(func() error { _, err := cronJob(m)(); return err }).Should(Succeed())
 		got, _ := cronJob(m)()
 		out := map[string]string{}
@@ -51,10 +51,10 @@ var _ = Describe("source Secrets in a sync CronJob", func() {
 		}
 		return out
 	}
-	mirrorOf := func(ns, mname, registry, repo string) *mirrorv1alpha1.ArtifactMirror {
+	mirrorOf := func(ns, mname, registry, repo string) *mirrorv1.ArtifactMirror {
 		m := newMirror(ns, mname)
 		m.Spec.TargetRef = name
-		m.Spec.Source = mirrorv1alpha1.Source{Registry: mirrorv1alpha1.RegistryHost(registry), Repository: repo}
+		m.Spec.Source = mirrorv1.Source{Registry: mirrorv1.RegistryHost(registry), Repository: repo}
 		m.Spec.Target.Repository = "src/" + mname
 		return m
 	}
@@ -62,16 +62,16 @@ var _ = Describe("source Secrets in a sync CronJob", func() {
 	BeforeEach(func() { createSourceSecrets(name) })
 
 	It("mounts only the Secrets of its own source", func() {
-		t := createReadyTarget(name, func(t *mirrorv1alpha1.ClusterMirrorTarget) {
+		t := createReadyTarget(name, func(t *mirrorv1.ClusterMirrorTarget) {
 			withSourceSecrets(t)
-			t.Spec.AllowedSources = []mirrorv1alpha1.RegistryHost{ghcrRegistry, k8sHost, dockerHubHost}
+			t.Spec.AllowedSources = []mirrorv1.RegistryHost{ghcrRegistry, k8sHost, dockerHubHost}
 		})
 		DeferCleanup(k8sClient.Delete, ctx, t)
 
 		ghcr := mirrorOf(teamA, "src-ghcr", "GHCR.io", "org/app")
 		hub := mirrorOf(teamA, "src-hub", "index.docker.io", "nginx")
 		other := mirrorOf(teamA, "src-other", k8sHost, "pause")
-		for _, m := range []*mirrorv1alpha1.ArtifactMirror{ghcr, hub, other} {
+		for _, m := range []*mirrorv1.ArtifactMirror{ghcr, hub, other} {
 			createMirror(m)
 			Eventually(mirrorReady(m)).Should(HaveField("Status", metav1.ConditionTrue))
 		}

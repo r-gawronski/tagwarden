@@ -34,7 +34,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/config"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 )
 
 // startAdmitter runs a fresh admitter in its own manager, as a new leader
@@ -266,7 +266,7 @@ var _ = Describe("SyncQueued", func() {
 		DeferCleanup(func() { _ = k8sClient.Delete(ctx, job, client.PropagationPolicy(metav1.DeletePropagationBackground)) })
 
 		queued := func() *metav1.Condition {
-			var got mirrorv1alpha1.ArtifactMirror
+			var got mirrorv1.ArtifactMirror
 			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(m), &got)).To(Succeed())
 			return meta.FindStatusCondition(got.Status.Conditions, ConditionSyncQueued)
 		}
@@ -274,11 +274,11 @@ var _ = Describe("SyncQueued", func() {
 			HaveField("Message", ContainSubstring("Job "+operatorNamespace+"/"+job.Name+" waits for a free slot (registry "+registry+" limit 1)"))))
 		Eventually(func() []string { return recorder.Events(teamA, m.Name) }).Should(ContainElement(ContainSubstring("Normal SyncQueued Job ")))
 
-		updateMirror(m, func(m *mirrorv1alpha1.ArtifactMirror) {
-			m.Annotations = map[string]string{mirrorv1alpha1.SyncNowAnnotation: "now"}
+		updateMirror(m, func(m *mirrorv1.ArtifactMirror) {
+			m.Annotations = map[string]string{mirrorv1.SyncNowAnnotation: "now"}
 		})
 		Eventually(func() string {
-			var got mirrorv1alpha1.ArtifactMirror
+			var got mirrorv1.ArtifactMirror
 			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(m), &got)).To(Succeed())
 			if r := got.Status.LastSyncRequest; r != nil {
 				return r.Message

@@ -25,7 +25,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/vuln"
 )
 
@@ -308,7 +308,7 @@ func TestParseReportV2(t *testing.T) {
 	}
 	r, err := ParseReport(strings.Replace(entry(`,"dbUpdatedAt":"2026-11-03T09:00:00Z"`), `"synced":[]`, `"synced":[],"judged":[{"tag":"v1","digest":"`+digest+`"}]`, 1))
 	if err != nil || r.Findings != 1 || r.Blocked != 1 || r.JavaScanned == nil || *r.JavaScanned || len(r.TagFindings) != 1 ||
-		r.TagFindings[0].Outcome != v1alpha1.OutcomeBlocked || r.TagFindings[0].Counts.Critical != 1 || len(r.Judged) != 1 {
+		r.TagFindings[0].Outcome != mirrorv1.OutcomeBlocked || r.TagFindings[0].Counts.Critical != 1 || len(r.Judged) != 1 {
 		t.Fatalf("report %+v, err %v", r, err)
 	}
 	if _, err := ParseReport(`{"v":2,"synced":[]}`); err != nil {
@@ -344,20 +344,20 @@ func TestParseReportV2(t *testing.T) {
 
 func TestNewGate(t *testing.T) {
 	expires := metav1.NewTime(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC))
-	excs := []v1alpha1.VulnerabilityException{{
+	excs := []mirrorv1.VulnerabilityException{{
 		ObjectMeta: metav1.ObjectMeta{Name: "accept"},
-		Spec: v1alpha1.VulnerabilityExceptionSpec{Namespaces: []string{"team-a"}, Repository: "docker.io/library/nginx",
+		Spec: mirrorv1.VulnerabilityExceptionSpec{Namespaces: []string{"team-a"}, Repository: "docker.io/library/nginx",
 			Vulnerabilities: []string{"CVE-2026-1"}, Expires: expires},
 	}}
 	d := ScannerDefaults{URL: "http://tagwarden-trivy.tagwarden-system.svc:4954", Version: scannerVersion, Image: "trivy@sha256:" + strings.Repeat("a", 64)}
-	g, err := NewGate(&v1alpha1.VulnerabilityGate{Enabled: true}, d, "cluster.local", excs, []JudgedTag{{Tag: "v1", Digest: "sha256:" + strings.Repeat("b", 64)}}, strings.Repeat("f", 64))
+	g, err := NewGate(&mirrorv1.VulnerabilityGate{Enabled: true}, d, "cluster.local", excs, []JudgedTag{{Tag: "v1", Digest: "sha256:" + strings.Repeat("b", 64)}}, strings.Repeat("f", 64))
 	if err != nil {
 		t.Fatal(err)
 	}
 	p := g.Policy()
 	if p.Action != vuln.Report || p.Severity != vuln.Critical || p.OnScanError != vuln.Report ||
 		g.MaxDBAge.Duration != DefaultMaxDBAge || g.Scanner.Timeout.Duration != DefaultScannerTimeout ||
-		g.Scanner.JavaDB != v1alpha1.JavaDBDisabled || g.Scanner.Version != d.Version || len(g.Judged) != 1 ||
+		g.Scanner.JavaDB != mirrorv1.JavaDBDisabled || g.Scanner.Version != d.Version || len(g.Judged) != 1 ||
 		g.Scanner.URL != "http://tagwarden-trivy.tagwarden-system.svc.cluster.local.:4954" || !g.Scanner.InCluster ||
 		g.RescanInterval.Duration != 0 || g.OnVulnerableTag != "" {
 		t.Fatalf("defaults %+v %+v", g, p)
@@ -367,20 +367,20 @@ func TestNewGate(t *testing.T) {
 		t.Fatalf("exceptions %+v", ve)
 	}
 
-	g, err = NewGate(&v1alpha1.VulnerabilityGate{
-		Action: v1alpha1.GateActionBlock, Severity: v1alpha1.SeverityThresholdHigh, OnScanError: v1alpha1.GateActionBlock,
+	g, err = NewGate(&mirrorv1.VulnerabilityGate{
+		Action: mirrorv1.GateActionBlock, Severity: mirrorv1.SeverityThresholdHigh, OnScanError: mirrorv1.GateActionBlock,
 		IgnoreUnfixed: true, IncludeUnknown: true, MaxDBAge: &metav1.Duration{Duration: time.Hour},
-		RescanInterval: &metav1.Duration{Duration: 24 * time.Hour}, OnVulnerableTag: v1alpha1.OnVulnerableTagUntag,
-		Scanner: &v1alpha1.ScannerSpec{URL: "https://trivy.example.internal", Image: "x@sha256:" + strings.Repeat("c", 64), Version: nextMinor,
-			Timeout: &metav1.Duration{Duration: time.Minute}, JavaDB: v1alpha1.JavaDBPerJob, JavaDBRepository: "registry.example.internal/platform/trivy-java-db:1"},
+		RescanInterval: &metav1.Duration{Duration: 24 * time.Hour}, OnVulnerableTag: mirrorv1.OnVulnerableTagUntag,
+		Scanner: &mirrorv1.ScannerSpec{URL: "https://trivy.example.internal", Image: "x@sha256:" + strings.Repeat("c", 64), Version: nextMinor,
+			Timeout: &metav1.Duration{Duration: time.Minute}, JavaDB: mirrorv1.JavaDBPerJob, JavaDBRepository: "registry.example.internal/platform/trivy-java-db:1"},
 	}, d, "cluster.local", nil, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	p = g.Policy()
 	if p.Action != vuln.Block || p.Severity != vuln.High || p.OnScanError != vuln.Block || !p.IgnoreUnfixed || !p.IncludeUnknown ||
-		g.Scanner.URL != "https://trivy.example.internal." || g.Scanner.InCluster || g.Scanner.Version != nextMinor || g.Scanner.JavaDB != v1alpha1.JavaDBPerJob ||
-		g.RescanInterval.Duration != 24*time.Hour || g.OnVulnerableTag != v1alpha1.OnVulnerableTagUntag {
+		g.Scanner.URL != "https://trivy.example.internal." || g.Scanner.InCluster || g.Scanner.Version != nextMinor || g.Scanner.JavaDB != mirrorv1.JavaDBPerJob ||
+		g.RescanInterval.Duration != 24*time.Hour || g.OnVulnerableTag != mirrorv1.OnVulnerableTagUntag {
 		t.Fatalf("overrides %+v %+v", g, p)
 	}
 }
@@ -392,7 +392,7 @@ func TestGateFingerprint(t *testing.T) {
 			Vulnerabilities: []string{"CVE-2", "CVE-1"}, Expires: metav1.NewTime(expires)}
 	}
 	base := func() *Gate {
-		return &Gate{Action: v1alpha1.GateActionReport, Severity: v1alpha1.SeverityThresholdCritical, OnScanError: v1alpha1.GateActionReport,
+		return &Gate{Action: mirrorv1.GateActionReport, Severity: mirrorv1.SeverityThresholdCritical, OnScanError: mirrorv1.GateActionReport,
 			Scanner:    GateScanner{Version: scannerVersion},
 			Exceptions: []GateException{exc("x", now.Add(time.Hour)), exc("y", now.Add(2*time.Hour))}}
 	}
@@ -407,7 +407,7 @@ func TestGateFingerprint(t *testing.T) {
 		"max DB age":      func(g *Gate) { g.MaxDBAge.Duration = time.Hour },
 		"judged":          func(g *Gate) { g.Judged = []JudgedTag{{Tag: "v1"}} },
 		"rescan interval": func(g *Gate) { g.RescanInterval.Duration = time.Hour },
-		"untag":           func(g *Gate) { g.OnVulnerableTag, g.Untaggable = v1alpha1.OnVulnerableTagUntag, []string{"v1"} },
+		"untag":           func(g *Gate) { g.OnVulnerableTag, g.Untaggable = mirrorv1.OnVulnerableTagUntag, []string{"v1"} },
 		"expired dropped": func(g *Gate) { g.Exceptions = append(g.Exceptions, exc("z", now)) },
 		"timezone of time": func(g *Gate) {
 			g.Exceptions[0].Expires = metav1.NewTime(now.Add(time.Hour).In(time.FixedZone("x", 3600)))
@@ -421,16 +421,16 @@ func TestGateFingerprint(t *testing.T) {
 		}
 	}
 	differ := map[string]func(g *Gate){
-		"stricter action":     func(g *Gate) { g.Action = v1alpha1.GateActionBlock },
-		"lower severity":      func(g *Gate) { g.Severity = v1alpha1.SeverityThresholdHigh },
+		"stricter action":     func(g *Gate) { g.Action = mirrorv1.GateActionBlock },
+		"lower severity":      func(g *Gate) { g.Severity = mirrorv1.SeverityThresholdHigh },
 		"ignore unfixed":      func(g *Gate) { g.IgnoreUnfixed = true },
 		"include unknown":     func(g *Gate) { g.IncludeUnknown = true },
-		"block on scan error": func(g *Gate) { g.OnScanError = v1alpha1.GateActionBlock },
+		"block on scan error": func(g *Gate) { g.OnScanError = mirrorv1.GateActionBlock },
 		"minor version":       func(g *Gate) { g.Scanner.Version = nextMinor },
 		"exception gone":      func(g *Gate) { g.Exceptions = g.Exceptions[:1] },
 		"exception IDs":       func(g *Gate) { g.Exceptions[0].Vulnerabilities = []string{"CVE-1"} },
 		"expiry moved":        func(g *Gate) { g.Exceptions[0].Expires = metav1.NewTime(now.Add(3 * time.Hour)) },
-		"java DB per job":     func(g *Gate) { g.Scanner.JavaDB = v1alpha1.JavaDBPerJob },
+		"java DB per job":     func(g *Gate) { g.Scanner.JavaDB = mirrorv1.JavaDBPerJob },
 	}
 	for name, mod := range differ {
 		g := base()

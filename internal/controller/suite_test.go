@@ -46,7 +46,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -139,7 +139,7 @@ var _ = BeforeSuite(func() {
 	SetDefaultEventuallyTimeout(10 * time.Second)
 
 	var err error
-	err = mirrorv1alpha1.AddToScheme(scheme.Scheme)
+	err = mirrorv1.AddToScheme(scheme.Scheme)
 	Expect(err).NotTo(HaveOccurred())
 
 	// +kubebuilder:scaffold:scheme
@@ -226,7 +226,7 @@ var _ = BeforeSuite(func() {
 	// The fixture target is Ready in the API; wait until the manager's cache
 	// sees it too, or the first mirror reconciles against a stale target.
 	Eventually(func() bool {
-		var t mirrorv1alpha1.ClusterMirrorTarget
+		var t mirrorv1.ClusterMirrorTarget
 		return mgr.GetClient().Get(ctx, client.ObjectKey{Name: mirrorTarget}, &t) == nil &&
 			meta.IsStatusConditionTrue(t.Status.Conditions, ConditionReady)
 	}).Should(BeTrue())

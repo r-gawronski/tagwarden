@@ -46,7 +46,7 @@ read and write of the CRs.
 
 ## Condition and reason naming
 
-The constants live in `api/v1alpha1/conditions.go`. Values never change:
+The constants live in `api/v1/conditions.go`. Values never change:
 alerts, dashboards and scripts match on them.
 
 - UpperCamelCase, no spaces, at most 64 characters.
