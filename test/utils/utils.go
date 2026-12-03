@@ -50,6 +50,26 @@ func Run(cmd *exec.Cmd) (string, error) {
 	return string(output), nil
 }
 
+// RunOut is Run for output that is parsed: it returns stdout only, so a
+// kubectl deprecation warning on stderr never reaches a JSON parser. The
+// error carries stderr.
+func RunOut(cmd *exec.Cmd) (string, error) {
+	dir, _ := GetProjectDir()
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GO111MODULE=on")
+	command := strings.Join(cmd.Args, " ")
+	_, _ = fmt.Fprintf(GinkgoWriter, "running: %q\n", command)
+	output, err := cmd.Output()
+	if err != nil {
+		var stderr []byte
+		if ee, ok := err.(*exec.ExitError); ok {
+			stderr = ee.Stderr
+		}
+		return string(output), fmt.Errorf("%q failed with error %q: %w", command, string(stderr), err)
+	}
+	return string(output), nil
+}
+
 // LoadImageToKindClusterWithName loads a local docker image to the kind cluster
 func LoadImageToKindClusterWithName(name string) error {
 	cluster := defaultKindCluster

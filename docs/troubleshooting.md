@@ -620,6 +620,30 @@ Not listed: the Events Kubernetes itself records on the CronJob and Job. One
 is worth knowing: `UnexpectedJob` on a CronJob while a sync-now Job runs is
 expected, because the CronJob controller does not track those Jobs.
 
+## Storage migration
+
+### storedVersions still lists v1alpha1
+
+`status.storedVersions` of a Tagwarden CRD lists `v1alpha1` after an upgrade
+to 1.x, and `tagwarden_storage_migration_done` is 0. The manager rewrites the
+stored objects shortly after the upgrade and retries every 10 minutes
+([upgrade](upgrade.md#storage-version)).
+
+```sh
+kubectl get crd artifactmirrors.mirror.tagwarden.dev clustermirrortargets.mirror.tagwarden.dev vulnerabilityexceptions.mirror.tagwarden.dev \
+  -o custom-columns=NAME:.metadata.name,STORED:.status.storedVersions
+kubectl -n tagwarden-system logs deploy/tagwarden-controller-manager | grep -i 'storage'
+```
+
+| Log line | Cause | Fix |
+|---|---|---|
+| `Waiting for the CRD to store v1` | The CRD still has `v1alpha1` as its storage version: the CRDs of this release are not applied yet, for example an Argo CD sync that skipped them. | Apply the CRDs of this release ([install](install.md)). |
+| `Storage migration failed` with `forbidden` | The ClusterRole lacks `get` on the three CRDs or `get` and `patch` on their `status`. | Use the chart's ClusterRole of this release. |
+| `Storage migration failed` with an object name | Updating that object failed, for example an admission webhook of yours rejects the status update. | Fix the cause. The error text is in the log line. |
+| No line at all | This replica is not the leader. | Read the log of the leader pod. |
+
+Do not remove `v1alpha1` from the CRDs while `storedVersions` lists it.
+
 ## Still stuck
 
 Collect these before opening an issue. They hold no Secret values.

@@ -36,6 +36,7 @@ import (
 	// to ensure that exec-entrypoint and run can make use of them.
 	_ "k8s.io/client-go/plugin/pkg/client/auth"
 
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -64,6 +65,7 @@ func init() {
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 
 	utilruntime.Must(mirrorv1.AddToScheme(scheme))
+	utilruntime.Must(apiextensionsv1.AddToScheme(scheme))
 	// +kubebuilder:scaffold:scheme
 }
 
@@ -374,6 +376,11 @@ func main() {
 		Recorder: controller.CapNotes(mgr.GetEventRecorder("tagwarden")),
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "vulnerabilityexception")
+		os.Exit(1)
+	}
+	// A plain Runnable runs on the leader only.
+	if err := mgr.Add(&controller.StorageMigrator{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader()}); err != nil {
+		setupLog.Error(err, "Failed to add the storage migrator")
 		os.Exit(1)
 	}
 	// +kubebuilder:scaffold:builder
