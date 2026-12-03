@@ -34,6 +34,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"os"
@@ -49,7 +50,6 @@ import (
 
 	. "github.com/onsi/gomega"
 	dto "github.com/prometheus/client_model/go"
-	"go.uber.org/zap/zapcore"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -460,8 +460,8 @@ func report(name string, d time.Duration, s snapshot, counts *apiCounts) {
 
 func TestScale(t *testing.T) {
 	RegisterTestingT(t)
-	// Errors only: a log line per reconcile would distort the timings.
-	logf.SetLogger(zap.New(zap.WriteTo(os.Stderr), zap.Level(zapcore.ErrorLevel)))
+	// A log line per reconcile would distort the timings.
+	logf.SetLogger(zap.New(zap.WriteTo(io.Discard)))
 	mirrors := scaleEnvInt(t, "SCALE_MIRRORS", 1000)
 	workers := scaleEnvInt(t, "SCALE_WORKERS", 1)
 	suspend := os.Getenv("SCALE_SUSPEND") == trueValue
