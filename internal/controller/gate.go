@@ -191,13 +191,13 @@ const (
 
 // Event reasons of the gate, on mirrors and pods.
 const (
-	reasonVulnerabilitiesFound  = "VulnerabilitiesFound"
-	reasonVulnerabilityScanFail = "VulnerabilityScanFailed"
-	reasonVulnerabilityBlocked  = "VulnerabilityBlocked"
-	reasonExceptionApplied      = "VulnerabilityExceptionApplied"
-	reasonVulnerableTagFound    = "VulnerableTagFound"
-	reasonTagUntagged           = "TagUntagged"
-	reasonImageVulnerable       = "MirroredImageVulnerable"
+	reasonVulnerabilitiesFound  = mirrorv1alpha1.EventReasonVulnerabilitiesFound
+	reasonVulnerabilityScanFail = mirrorv1alpha1.EventReasonVulnerabilityScanFailed
+	reasonVulnerabilityBlocked  = mirrorv1alpha1.EventReasonVulnerabilityBlocked
+	reasonExceptionApplied      = mirrorv1alpha1.EventReasonVulnerabilityExceptionApplied
+	reasonVulnerableTagFound    = mirrorv1alpha1.EventReasonVulnerableTagFound
+	reasonTagUntagged           = mirrorv1alpha1.EventReasonTagUntagged
+	reasonImageVulnerable       = mirrorv1alpha1.EventReasonMirroredImageVulnerable
 )
 
 // gateConditions keeps the gate status of m in line with its rendering:

@@ -520,6 +520,7 @@ var _ = Describe("SBOM policy", func() {
 		finishSyncJob(m, objectName(m)+"-3", at.Add(2*time.Minute), syncspec.ExitOK,
 			`{"v":2,"copied":1,"sbomGenerated":2,"synced":[{"tag":"3.10","digest":"`+digest+`"}]}`, false)
 		Eventually(mirrorCond(ConditionSBOM)).Should(And(HaveField("Status", metav1.ConditionTrue), HaveField("Reason", ReasonSBOMAttached)))
+		expectConditionsCurrent(m)
 
 		By("removing the condition when the policy is turned off")
 		update(tg.Name, func(t *mirrorv1alpha1.ClusterMirrorTarget) { t.Spec.SBOM = nil })

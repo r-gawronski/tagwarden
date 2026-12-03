@@ -380,6 +380,7 @@ var _ = Describe("vulnerability gate status and pod Events", Ordered, func() {
 			{Tag: "2.0", Digest: hexDigest("2"), JudgedAt: &judgedAt}, {Tag: tag10, Digest: hexDigest("1"), JudgedAt: &judgedAt}}}))
 		Expect(meta.IsStatusConditionTrue(st.Conditions, ConditionSynced)).To(BeTrue())
 		Expect(meta.IsStatusConditionTrue(st.Conditions, ConditionVulnerabilityGate)).To(BeTrue())
+		expectConditionsCurrent(gen)
 		Eventually(func() []string { return recorder.Events(ns, gen.Name) }).Should(ContainElement(ContainSubstring("Warning " + reasonVulnerabilitiesFound)))
 
 		Eventually(podEvents(vulnPod)).Should(ContainSubstring("Warning " + reasonVulnerabilitiesFound + " " + image +
@@ -642,4 +643,25 @@ func TestApplyGateAcceptedEvent(t *testing.T) {
 	if ev = run(m, true, acc("team-a", "CVE-2026-1")); len(ev) != 1 {
 		t.Errorf("returning exception: %+v", ev)
 	}
+}
+
+// expectConditionsCurrent fails when a condition or the status of m refers
+// to an older generation than the mirror.
+func expectConditionsCurrent(m *mirrorv1alpha1.ArtifactMirror) {
+	GinkgoHelper()
+	Eventually(func() []string {
+		var got mirrorv1alpha1.ArtifactMirror
+		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(m), &got)).To(Succeed())
+		Expect(got.Generation).NotTo(BeZero())
+		var stale []string
+		if got.Status.ObservedGeneration != got.Generation {
+			stale = append(stale, "status.observedGeneration")
+		}
+		for _, c := range got.Status.Conditions {
+			if c.ObservedGeneration != got.Generation {
+				stale = append(stale, c.Type)
+			}
+		}
+		return stale
+	}).Should(BeEmpty())
 }

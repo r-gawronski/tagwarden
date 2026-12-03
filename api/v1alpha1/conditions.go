@@ -114,3 +114,39 @@ const (
 	ReasonSBOMAttachFailed     = "AttachFailed"
 	ReasonSBOMMissing          = "Missing"
 )
+
+// Event reasons. They are stable like condition reasons but may differ
+// from them: the Event of the condition reason Expired is ExceptionExpired.
+// Events that repeat a condition type or reason use those constants.
+const (
+	EventReasonAlreadyMirrored               = "AlreadyMirrored"
+	EventReasonArgoCDTrackingMismatch        = "ArgoCDTrackingMismatch"
+	EventReasonAutoMirrorDisabled            = "AutoMirrorDisabled"
+	EventReasonCreated                       = "Created"
+	EventReasonDigestOnlyNotSupported        = "DigestOnlyNotSupported"
+	EventReasonExceptionExpired              = "ExceptionExpired"
+	EventReasonExceptionTooLong              = "ExceptionTooLong"
+	EventReasonImplicitLatestNotSupported    = "ImplicitLatestNotSupported"
+	EventReasonInvalidImage                  = "InvalidImage"
+	EventReasonMirrorRefused                 = "MirrorRefused"
+	EventReasonMirrorRequested               = "MirrorRequested"
+	EventReasonMirroredImageVulnerable       = "MirroredImageVulnerable"
+	EventReasonNameConflict                  = "NameConflict"
+	EventReasonQuotaExceeded                 = "QuotaExceeded"
+	EventReasonRescanStarted                 = "RescanStarted"
+	EventReasonSBOMFailed                    = "SBOMFailed"
+	EventReasonSBOMMissing                   = "SBOMMissing"
+	EventReasonSignatureUnverified           = "SignatureUnverified"
+	EventReasonSyncDeferred                  = "SyncDeferred"
+	EventReasonSyncFailed                    = "SyncFailed"
+	EventReasonSyncRefused                   = "SyncRefused"
+	EventReasonSyncRequested                 = "SyncRequested"
+	EventReasonTagPruned                     = "TagPruned"
+	EventReasonTagUntagged                   = "TagUntagged"
+	EventReasonTooManyTags                   = "TooManyTags"
+	EventReasonVulnerabilitiesFound          = "VulnerabilitiesFound"
+	EventReasonVulnerabilityBlocked          = "VulnerabilityBlocked"
+	EventReasonVulnerabilityExceptionApplied = "VulnerabilityExceptionApplied"
+	EventReasonVulnerabilityScanFailed       = "VulnerabilityScanFailed"
+	EventReasonVulnerableTagFound            = "VulnerableTagFound"
+)

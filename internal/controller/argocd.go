@@ -32,7 +32,7 @@ const (
 	annotationArgoCompare    = "argocd.argoproj.io/compare-options"
 	annotationArgoSync       = "argocd.argoproj.io/sync-options"
 
-	reasonTrackingMismatch = "ArgoCDTrackingMismatch"
+	reasonTrackingMismatch = mirrorv1alpha1.EventReasonArgoCDTrackingMismatch
 )
 
 // argoTracking returns the labels and annotations that show a mirror's

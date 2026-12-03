@@ -50,7 +50,7 @@ const (
 	// that failed under action Report and were copied.
 	ReasonReportedUnverified = mirrorv1alpha1.ReasonReportedUnverified
 
-	reasonSignatureUnverified = "SignatureUnverified"
+	reasonSignatureUnverified = mirrorv1alpha1.EventReasonSignatureUnverified
 	// maxSignatureEvents caps the Events of one run.
 	maxSignatureEvents = 5
 	// maxRootLifetime is the longest trusted root lifetime the controller

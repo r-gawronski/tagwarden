@@ -233,10 +233,10 @@ const (
 	ReasonSBOMAttachFailed     = mirrorv1alpha1.ReasonSBOMAttachFailed
 	ReasonSBOMMissing          = mirrorv1alpha1.ReasonSBOMMissing
 	// reasonSBOMFailed is the Event of a tag whose SBOM failed.
-	reasonSBOMFailed = "SBOMFailed"
+	reasonSBOMFailed = mirrorv1alpha1.EventReasonSBOMFailed
 	// reasonSBOMMissingRelay is the pod Event reason of a generated mirror
 	// that did not publish a tag for its SBOM.
-	reasonSBOMMissingRelay = "SBOMMissing"
+	reasonSBOMMissingRelay = mirrorv1alpha1.EventReasonSBOMMissing
 )
 
 // sbomNotPublished starts an SBOM condition message that lists tags the

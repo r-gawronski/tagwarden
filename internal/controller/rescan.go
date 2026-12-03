@@ -127,7 +127,7 @@ func (r *ArtifactMirrorReconciler) rescan(ctx context.Context, t *mirrorv1alpha1
 	}
 	now := metav1.Now()
 	m.Status.LastRescan = &now
-	ev.add(corev1.EventTypeNormal, "RescanStarted", "Rescan", fmt.Sprintf("Created Job %s/%s", job.Namespace, job.Name))
+	ev.add(corev1.EventTypeNormal, mirrorv1alpha1.EventReasonRescanStarted, "Rescan", fmt.Sprintf("Created Job %s/%s", job.Namespace, job.Name))
 	return ctrl.Result{RequeueAfter: time.Until(nextRescan(m, now.Time, interval))}, nil
 }
 
