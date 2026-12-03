@@ -68,6 +68,8 @@ type testRegistry struct {
 	headStatus atomic.Int32
 	// listFailing makes /tags/list answer 500 from now on.
 	listFailing atomic.Bool
+	// referrersFailing makes the referrers API answer 500 from now on.
+	referrersFailing atomic.Bool
 	// refuseReferrers answers 400 to manifest PUTs with a subject.
 	refuseReferrers atomic.Bool
 	mu              stdsync.Mutex
@@ -96,6 +98,17 @@ type regOpts struct {
 	noDelete bool
 }
 
+// failing counts tag listings and reports whether the registry answers
+// this path with 500: the tag list when listing fails, the referrers API
+// when referrersFailing is set.
+func (r *testRegistry) failing(path string, o regOpts) bool {
+	if strings.HasSuffix(path, "/tags/list") {
+		r.tagLists.Add(1)
+		return o.listFails || r.listFailing.Load()
+	}
+	return r.referrersFailing.Load() && strings.Contains(path, "/referrers/")
+}
+
 func newRegistry(t *testing.T, o regOpts) *testRegistry {
 	t.Helper()
 	r := &testRegistry{}
@@ -118,12 +131,9 @@ func newRegistry(t *testing.T, o regOpts) *testRegistry {
 		if req.Method == http.MethodGet && strings.Contains(req.URL.Path, "/manifests/") {
 			r.manifestGets.Add(1)
 		}
-		if strings.HasSuffix(req.URL.Path, "/tags/list") {
-			r.tagLists.Add(1)
-			if o.listFails || r.listFailing.Load() {
-				w.WriteHeader(http.StatusInternalServerError)
-				return
-			}
+		if r.failing(req.URL.Path, o) {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
 		}
 		if code := r.headStatus.Load(); code != 0 && req.Method == http.MethodHead && strings.Contains(req.URL.Path, "/manifests/") {
 			w.WriteHeader(int(code))

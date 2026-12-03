@@ -223,6 +223,14 @@ func (e *env) writeSpec(t *testing.T, source, extra string) {
 		"tags":{"keepLatest":2},"onTagMutation":"Fail",%s}`, source, e.target, extra))
 }
 
+// writeSpecWith writes a spec that has only the given fields besides the
+// mirror, source and target.
+func (e *env) writeSpecWith(t *testing.T, source name.Repository, fields string) {
+	t.Helper()
+	e.write(t, e.spec, fmt.Sprintf(`{"mirror":{"namespace":"team-a","name":"app","target":"shared"},"source":%q,"target":%q,
+		"onTagMutation":"Fail",%s}`, source.String(), e.target, fields))
+}
+
 func (e *env) write(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil { //nolint:gosec // test temp dir
