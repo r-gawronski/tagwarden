@@ -253,6 +253,10 @@ func (r *ArtifactMirrorReconciler) reconcile(ctx context.Context, m *mirrorv1alp
 	}
 
 	s := syncSpec(&t, m, r.DeniedCIDRs)
+	if s.Verification == nil {
+		// No policy applies now: a verdict from an earlier policy is stale.
+		meta.RemoveStatusCondition(&m.Status.Conditions, ConditionSignatureVerified)
+	}
 	pruneHeld := false
 	if s.Prunable, pruneHeld, err = r.prunable(ctx, &t, m); err != nil {
 		return ctrl.Result{}, err
@@ -330,7 +334,7 @@ func (r *ArtifactMirrorReconciler) reconcile(ctx context.Context, m *mirrorv1alp
 		ev.add(corev1.EventTypeNormal, "Created", "Reconcile", fmt.Sprintf("Created CronJob %s/%s", key.Namespace, key.Name))
 	}
 	r.setReady(m, metav1.ConditionTrue, ReasonReady, fmt.Sprintf("CronJob %s/%s mirrors to %s", key.Namespace, key.Name, targetRepo(&t, m)))
-	if err := r.syncStatus(ctx, m, gated, s.SBOM != nil, lim, ev, applied); err != nil {
+	if err := r.syncStatus(ctx, m, gated, s.SBOM != nil, verificationAction(s.Verification), lim, ev, applied); err != nil {
 		return ctrl.Result{}, err
 	}
 	if pruneHeld {
@@ -439,6 +443,9 @@ func (r *ArtifactMirrorReconciler) authorize(ctx context.Context, t *mirrorv1alp
 		return ReasonTagMutationPolicyNotAllowed, fmt.Sprintf(
 			"ArtifactMirror %s/%s sets spec.onTagMutation to %s, but ClusterMirrorTarget %s sets policy.onTagMutation to %s and policy.allowedOnTagMutation to %v; remove spec.onTagMutation from the mirror, or add %s to policy.allowedOnTagMutation of the target",
 			m.Namespace, m.Name, want, t.Name, targetMutation(t), t.Spec.Policy.AllowedOnTagMutation, want), nil
+	}
+	if msg := verificationUnsupported(t, m); msg != "" {
+		return ReasonVerificationUnsupported, msg, nil
 	}
 	if m.Spec.Type == mirrorv1alpha1.ArtifactTypeHelmRepo {
 		// A classic repository takes basic auth only.

@@ -165,7 +165,7 @@ func TestSyncMetricsCountOnceWhenJobIsReapplied(t *testing.T) {
 	for range 3 {
 		var ev pending
 		var applied []appliedJob
-		if err := r.syncStatus(context.Background(), m, false, false, jobLimits{}, &ev, &applied); err != nil {
+		if err := r.syncStatus(context.Background(), m, false, false, "", jobLimits{}, &ev, &applied); err != nil {
 			t.Fatal(err)
 		}
 		if len(applied) != 1 {

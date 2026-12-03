@@ -439,6 +439,14 @@ func (r *AutoMirrorReconciler) relay(pod *corev1.Pod, state string, cur *mirrorv
 			capMessage(fmt.Sprintf("%s: %s; see ArtifactMirror %s/%s", reasonSBOMMissingRelay, c.Message, cur.Namespace, cur.Name)))
 		return
 	}
+	// A tag that failed verification under Block was not published: the pod
+	// would wait for an image that never comes.
+	if c := meta.FindStatusCondition(cur.Status.Conditions, ConditionSignatureVerified); c != nil &&
+		c.Status == metav1.ConditionFalse && c.Reason == ReasonUnverified {
+		r.report(pod, state, "signature:"+c.Reason+c.Message, corev1.EventTypeWarning, reasonMirrorRefused,
+			capMessage(fmt.Sprintf("%s: %s; see ArtifactMirror %s/%s", ReasonUnverified, c.Message, cur.Namespace, cur.Name)))
+		return
+	}
 	if c := meta.FindStatusCondition(cur.Status.Conditions, ConditionSynced); c != nil && c.Status == metav1.ConditionFalse {
 		r.report(pod, state, "synced:"+c.Reason+c.Message, corev1.EventTypeWarning, reasonSyncFailed,
 			fmt.Sprintf("%s: %s", c.Reason, c.Message))

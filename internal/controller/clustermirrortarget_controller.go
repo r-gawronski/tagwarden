@@ -91,6 +91,7 @@ func (r *ClusterMirrorTargetReconciler) Reconcile(ctx context.Context, req ctrl.
 			gateUnscanned.DeleteLabelValues(req.Name)
 			sbomNotConfigured.DeleteLabelValues(req.Name)
 			syncDuration.DeleteLabelValues(req.Name)
+			trustedRootNotAfter.DeleteLabelValues(req.Name)
 		}
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
@@ -98,18 +99,9 @@ func (r *ClusterMirrorTargetReconciler) Reconcile(ctx context.Context, req ctrl.
 		Type: ConditionReady, Status: metav1.ConditionTrue, Reason: ReasonReady,
 		Message: "all referenced Secrets are valid", ObservedGeneration: t.Generation,
 	}
-	reason, msg := ambiguousSources(&t)
-	if reason == "" {
-		reason, msg = duplicateSourceRegistries(&t)
-	}
-	if reason == "" {
-		reason, msg = missingIdentity(&t)
-	}
-	if reason == "" {
-		var err error
-		if reason, msg, err = r.check(ctx, &t); err != nil {
-			return ctrl.Result{}, err
-		}
+	reason, msg, rootCond, err := r.problem(ctx, &t)
+	if err != nil {
+		return ctrl.Result{}, err
 	}
 	if reason != "" {
 		cond.Status, cond.Reason, cond.Message = metav1.ConditionFalse, reason, msg
@@ -144,6 +136,8 @@ func (r *ClusterMirrorTargetReconciler) Reconcile(ctx context.Context, req ctrl.
 		changed = meta.RemoveStatusCondition(&t.Status.Conditions, ConditionScannerReady) || changed
 		changed = meta.RemoveStatusCondition(&t.Status.Conditions, ConditionVulnerabilityDBReady) || changed
 	}
+	rootChange, rootChanged := setTrustedRoot(&t, rootCond, &res)
+	changed = rootChanged || changed
 	sbomChange, sbomChanged, err := r.setSBOMCondition(ctx, &t)
 	if err != nil {
 		return ctrl.Result{}, err
@@ -159,6 +153,13 @@ func (r *ClusterMirrorTargetReconciler) Reconcile(ctx context.Context, req ctrl.
 		r.Recorder.Eventf(&t, nil, corev1.EventTypeWarning, reason, "Reconcile", "%s", msg)
 	}
 	if c := sbomChange; c != nil {
+		if c.Status == metav1.ConditionTrue {
+			r.Recorder.Eventf(&t, nil, corev1.EventTypeNormal, c.Type, "Reconcile", "%s", c.Message)
+		} else {
+			r.Recorder.Eventf(&t, nil, corev1.EventTypeWarning, c.Reason, "Reconcile", "%s", c.Message)
+		}
+	}
+	if c := rootChange; c != nil {
 		if c.Status == metav1.ConditionTrue {
 			r.Recorder.Eventf(&t, nil, corev1.EventTypeNormal, c.Type, "Reconcile", "%s", c.Message)
 		} else {
@@ -499,6 +500,9 @@ func referencesSecret(t *mirrorv1alpha1.ClusterMirrorTarget, name string) bool {
 	if r := t.Spec.ClientCertSecretRef; r != nil {
 		names = append(names, r.Name)
 	}
+	if r := t.Spec.TrustedRoot; r != nil {
+		names = append(names, r.SecretRef.Name)
+	}
 	for _, c := range t.Spec.SourceCredentials {
 		if c.SecretRef != nil {
 			names = append(names, c.SecretRef.Name)
@@ -554,4 +558,66 @@ func (r *ClusterMirrorTargetReconciler) SetupWithManager(mgr ctrl.Manager) error
 			builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		Named("clustermirrortarget").
 		Complete(r)
+}
+
+// minPositive returns the smaller positive duration, or the other one.
+func minPositive(a, b time.Duration) time.Duration {
+	switch {
+	case a <= 0:
+		return b
+	case b <= 0:
+		return a
+	}
+	return min(a, b)
+}
+
+// setTrustedRoot sets or removes the TrustedRootReady condition of t, and
+// schedules a look at notAfter, since an expiring root is time passing and
+// no edit. It returns the condition when its status or reason changed, for
+// the Event, and whether t changed.
+func setTrustedRoot(t *mirrorv1alpha1.ClusterMirrorTarget, c *metav1.Condition, res *ctrl.Result) (*metav1.Condition, bool) {
+	if c == nil {
+		return nil, meta.RemoveStatusCondition(&t.Status.Conditions, ConditionTrustedRootReady)
+	}
+	var change *metav1.Condition
+	if prev := meta.FindStatusCondition(t.Status.Conditions, c.Type); prev == nil || prev.Status != c.Status || prev.Reason != c.Reason {
+		change = c
+	}
+	if ref := t.Spec.TrustedRoot; ref != nil && time.Now().Before(ref.NotAfter.Time) {
+		res.RequeueAfter = minPositive(res.RequeueAfter, time.Until(ref.NotAfter.Time)+time.Second)
+	}
+	return change, meta.SetStatusCondition(&t.Status.Conditions, *c)
+}
+
+// problem returns the reason and message that make a target not Ready, empty
+// when it is, and the TrustedRootReady condition of its keyless policies.
+func (r *ClusterMirrorTargetReconciler) problem(ctx context.Context, t *mirrorv1alpha1.ClusterMirrorTarget) (string, string, *metav1.Condition, error) {
+	reason, msg := ambiguousSources(t)
+	if reason == "" {
+		reason, msg = duplicateSourceRegistries(t)
+	}
+	if reason == "" {
+		reason, msg = missingIdentity(t)
+	}
+	if reason == "" {
+		if p := verificationPolicyProblem(t); p != "" {
+			reason, msg = ReasonInvalidVerificationPolicy, p
+		}
+	}
+	if reason == "" {
+		var err error
+		if reason, msg, err = r.check(ctx, t); err != nil {
+			return "", "", nil, err
+		}
+	}
+	rootCond, rootReason, err := r.trustedRootCondition(ctx, t, time.Now())
+	if err != nil {
+		return "", "", nil, err
+	}
+	// A root that is missing or unusable stops the mirrors that need it; an
+	// expired one only fails keyless checks, and key checks keep working.
+	if reason == "" && rootReason != "" {
+		reason, msg = rootReason, rootCond.Message
+	}
+	return reason, msg, rootCond, nil
 }

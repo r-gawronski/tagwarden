@@ -65,7 +65,9 @@ const AnnotationApplied = "tagwarden.dev/result-applied"
 // never used to decide what a mirror may do (threat model T12).
 // For a gated mirror it also records the gate fields of the report.
 // With sbom it also records the SBOM fields of Jobs that ran the generator.
-func (r *ArtifactMirrorReconciler) syncStatus(ctx context.Context, m *mirrorv1alpha1.ArtifactMirror, gated, sbom bool, lim jobLimits, ev *pending, applied *[]appliedJob) error {
+// A non-empty action is the one the mirror's cosign policy has now; it also records the
+// verification fields of sync reports.
+func (r *ArtifactMirrorReconciler) syncStatus(ctx context.Context, m *mirrorv1alpha1.ArtifactMirror, gated, sbom bool, action mirrorv1alpha1.VerificationAction, lim jobLimits, ev *pending, applied *[]appliedJob) error {
 	var jobs batchv1.JobList
 	if err := r.List(ctx, &jobs, client.InNamespace(r.Namespace),
 		client.MatchingLabels{LabelMirror: mirrorHash(m.Namespace, m.Name)}); err != nil {
@@ -109,6 +111,7 @@ func (r *ArtifactMirrorReconciler) syncStatus(ctx context.Context, m *mirrorv1al
 		if sbom {
 			r.recordSBOM(m, f.job, term, ev)
 		}
+		recordSignatureReport(m, f.job, term, action, ev)
 		hook := syncMetrics(m, f.job, f.done, term)
 		if rank(f.job) == 0 && last0 != nil && last0.Equal(&f.done.LastTransitionTime) {
 			hook = nil
