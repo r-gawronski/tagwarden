@@ -109,9 +109,11 @@ These are requirements of regulated environments, not threat mitigations.
 
 - Signer identities for cosign verification are configured per allowed source in `ClusterMirrorTarget` and changed only by the platform team (T19).
 - The target path is derived from the source by default. An explicit override needs `allowRepositoryOverride` on the project (T23) and cannot claim a path owned by another source (T17).
+- The offline trusted root comes from a Secret in the operator namespace only, set by `spec.trustedRoot`. Nothing is bundled in the image, so trust anchors change only when the platform team changes them (T19). Key-only policies need no root.
+- A trusted root has no expiry of its own. The platform team sets `spec.trustedRoot.notAfter` when it refreshes the Secret, and the controller and the Job refuse a root past it (T19).
+- Tenants may not add stricter signer identities. Only the policy of the `ClusterMirrorTarget` applies, because mirrors of one source share a target path (T17). A tenant who wants a narrower signer checks it at admission in its own cluster, since signatures are copied with the image.
 - Audit trail: status and Events in phase 1, a dedicated audit log in phase 5 (T20).
 
 ## Open questions
 
-- Distribution format of the offline trusted root: bundled in the image, a Secret, or both.
-- Whether tenants may add stricter signer identities on top of those in `ClusterMirrorTarget`.
+None.

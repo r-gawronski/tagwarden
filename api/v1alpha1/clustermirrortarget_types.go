@@ -274,7 +274,7 @@ type SourceCABundle struct {
 // SourceVerification is the signature policy for the artifacts of one
 // source: the whole registry, or the repositories under a path prefix.
 // Each field names one verification method; at least one is required.
-// +kubebuilder:validation:XValidation:rule="has(self.helmProvenance)",message="set helmProvenance"
+// +kubebuilder:validation:XValidation:rule="has(self.helmProvenance) || has(self.cosign)",message="set helmProvenance or cosign"
 type SourceVerification struct {
 	// registry is the source registry, or for a HelmRepo source the
 	// repository host, this policy covers. The Docker Hub names count as
@@ -293,11 +293,123 @@ type SourceVerification struct {
 	// +optional
 	RepositoryPrefix string `json:"repositoryPrefix"`
 
+	// action is what happens to a tag that fails the policy. Block copies
+	// nothing of it. Report copies it anyway and reports the failure. It
+	// applies to every method of the entry, helmProvenance included.
+	// +kubebuilder:default=Block
+	// +optional
+	Action VerificationAction `json:"action,omitempty"`
+
 	// helmProvenance verifies the .prov file of each chart of a HelmRepo
 	// source against a public keyring. A chart without a valid .prov is
 	// not mirrored.
 	// +optional
 	HelmProvenance *HelmProvenance `json:"helmProvenance,omitempty"`
+
+	// cosign verifies the cosign signature of each Image or HelmOCI
+	// artifact of the source, offline, before anything of the tag is
+	// copied. An entry that matches a mirror of another type and has no
+	// method for that type makes the mirror not Ready.
+	// +optional
+	Cosign *CosignPolicy `json:"cosign,omitempty"`
+}
+
+// VerificationAction is what a failed verification does.
+// +kubebuilder:validation:Enum=Block;Report
+type VerificationAction string
+
+const (
+	// VerificationActionBlock copies nothing of a tag that fails.
+	VerificationActionBlock VerificationAction = "Block"
+	// VerificationActionReport copies the tag and reports the failure.
+	VerificationActionReport VerificationAction = "Report"
+)
+
+// CosignPolicy lists who may have signed an artifact. A signature passes
+// when any listed identity or key verifies it.
+// +kubebuilder:validation:XValidation:rule="(has(self.keyless) ? size(self.keyless) : 0) + (has(self.keys) ? size(self.keys) : 0) > 0",message="set keyless or keys"
+type CosignPolicy struct {
+	// keyless lists the certificate identities (OIDC issuer and subject)
+	// a keyless signature may carry. It needs spec.trustedRoot.
+	// +kubebuilder:validation:MaxItems=10
+	// +listType=atomic
+	// +optional
+	Keyless []KeylessIdentity `json:"keyless,omitempty"`
+
+	// keys lists the public keys a key-based signature may be made with.
+	// They need no trusted root.
+	// +kubebuilder:validation:MaxItems=10
+	// +listType=atomic
+	// +optional
+	Keys []CosignPublicKey `json:"keys,omitempty"`
+}
+
+// KeylessIdentity is one accepted certificate identity.
+// +kubebuilder:validation:XValidation:rule="has(self.subject) != has(self.subjectRegExp)",message="set exactly one of subject or subjectRegExp"
+type KeylessIdentity struct {
+	// issuer is the OIDC issuer URL of the certificate, matched exactly.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=2048
+	// +kubebuilder:validation:XValidation:rule="isURL(self) && self.startsWith('https://')",message="must be an https URL"
+	// +required
+	Issuer string `json:"issuer"`
+
+	// subject is the certificate subject alternative name (an e-mail
+	// address or a URI), matched exactly.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=2048
+	// +optional
+	Subject string `json:"subject,omitempty"`
+
+	// subjectRegExp is an RE2 expression the whole subject alternative
+	// name must match. Anchor it with ^ and $; the operator does not.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=512
+	// +optional
+	SubjectRegExp string `json:"subjectRegExp,omitempty"`
+}
+
+// CosignPublicKey is one PEM public key.
+type CosignPublicKey struct {
+	// publicKey is a PEM encoded public key: ECDSA P-256 or P-384,
+	// Ed25519 or RSA of at least 2048 bits.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=4096
+	// +kubebuilder:validation:Pattern=`^-----BEGIN PUBLIC KEY-----\n[A-Za-z0-9+/=\n]+-----END PUBLIC KEY-----\n?$`
+	// +required
+	PublicKey string `json:"publicKey"`
+}
+
+// TrustedRootRef points to the Sigstore trusted root that keyless
+// verification uses, and says until when the platform team vouches for it.
+type TrustedRootRef struct {
+	// secretRef is a Secret in the operator namespace with a Sigstore
+	// trusted_root.json under the key.
+	// +required
+	SecretRef TrustedRootSecretKeyRef `json:"secretRef"`
+
+	// notAfter is when the trusted root stops being accepted. The platform
+	// team sets it each time it refreshes the Secret. After it, keyless
+	// verification fails and key-based verification keeps working.
+	// +required
+	NotAfter metav1.Time `json:"notAfter"`
+}
+
+// TrustedRootSecretKeyRef names the key of a Secret in the operator
+// namespace that holds a Sigstore trusted root.
+type TrustedRootSecretKeyRef struct {
+	// name of the Secret.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +required
+	Name string `json:"name"`
+
+	// key in the Secret that holds trusted_root.json.
+	// +kubebuilder:default="trusted_root.json"
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +optional
+	Key string `json:"key,omitempty"`
 }
 
 // HelmProvenance verifies Helm .prov files (OpenPGP clear-signed).
@@ -823,6 +935,7 @@ const RegistryFlavorHarbor RegistryFlavor = "Harbor"
 // +kubebuilder:validation:XValidation:rule=`!has(self.auth) || !has(self.auth.azureWorkloadIdentity) || self.registry.lowerAscii().matches(r'^[a-z0-9]+(-[a-z0-9]+)?\.azurecr\.(io|us|cn)(:443)?$')`,message="auth.azureWorkloadIdentity needs an Azure Container Registry host (*.azurecr.io, *.azurecr.us or *.azurecr.cn)"
 // +kubebuilder:validation:XValidation:rule=`!has(self.auth) || !has(self.auth.awsWorkloadIdentity) || self.registry.lowerAscii().matches(r'^[0-9]{12}\.dkr\.ecr(-fips)?\.[a-z0-9-]+\.amazonaws\.com(\.cn)?(:443)?$')`,message="auth.awsWorkloadIdentity needs an Amazon ECR private registry host (<account>.dkr.ecr.<region>.amazonaws.com)"
 // +kubebuilder:validation:XValidation:rule=`!has(self.auth) || !has(self.auth.gcpWorkloadIdentity) || self.registry.lowerAscii().matches(r'^([a-z0-9]+(-[a-z0-9]+)*-docker\.pkg\.dev|((us|eu|asia)\.)?gcr\.io)(:443)?$')`,message="auth.gcpWorkloadIdentity needs a Google Artifact Registry host (<location>-docker.pkg.dev, gcr.io, us.gcr.io, eu.gcr.io or asia.gcr.io)"
+// +kubebuilder:validation:XValidation:rule="!has(self.sourceVerification) || !self.sourceVerification.exists(v, has(v.cosign) && has(v.cosign.keyless) && size(v.cosign.keyless) > 0) || has(self.trustedRoot)",message="keyless verification needs trustedRoot"
 type ClusterMirrorTargetSpec struct {
 	// registry is the target registry as host[:port], without a scheme.
 	// +required
@@ -902,6 +1015,12 @@ type ClusterMirrorTargetSpec struct {
 	// +listMapKey=repositoryPrefix
 	// +optional
 	SourceVerification []SourceVerification `json:"sourceVerification,omitempty"`
+
+	// trustedRoot is the offline Sigstore trusted root (Fulcio CAs, Rekor
+	// and CT log keys, timestamp authorities). Keyless entries of
+	// sourceVerification need it; key-only policies do not.
+	// +optional
+	TrustedRoot *TrustedRootRef `json:"trustedRoot,omitempty"`
 
 	// allowedSources lists the upstream registry hosts that mirrors may pull from.
 	// +kubebuilder:validation:MinItems=1

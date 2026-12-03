@@ -1042,6 +1042,90 @@ spec:
                     source: the whole registry, or the repositories under a path prefix.
                     Each field names one verification method; at least one is required.
                   properties:
+                    action:
+                      default: Block
+                      description: |-
+                        action is what happens to a tag that fails the policy. Block copies
+                        nothing of it. Report copies it anyway and reports the failure. It
+                        applies to every method of the entry, helmProvenance included.
+                      enum:
+                      - Block
+                      - Report
+                      type: string
+                    cosign:
+                      description: |-
+                        cosign verifies the cosign signature of each Image or HelmOCI
+                        artifact of the source, offline, before anything of the tag is
+                        copied. An entry that matches a mirror of another type and has no
+                        method for that type makes the mirror not Ready.
+                      properties:
+                        keyless:
+                          description: |-
+                            keyless lists the certificate identities (OIDC issuer and subject)
+                            a keyless signature may carry. It needs spec.trustedRoot.
+                          items:
+                            description: KeylessIdentity is one accepted certificate
+                              identity.
+                            properties:
+                              issuer:
+                                description: issuer is the OIDC issuer URL of the
+                                  certificate, matched exactly.
+                                maxLength: 2048
+                                minLength: 1
+                                type: string
+                                x-kubernetes-validations:
+                                - message: must be an https URL
+                                  rule: isURL(self) && self.startsWith('https://')
+                              subject:
+                                description: |-
+                                  subject is the certificate subject alternative name (an e-mail
+                                  address or a URI), matched exactly.
+                                maxLength: 2048
+                                minLength: 1
+                                type: string
+                              subjectRegExp:
+                                description: |-
+                                  subjectRegExp is an RE2 expression the whole subject alternative
+                                  name must match. Anchor it with ^ and $; the operator does not.
+                                maxLength: 512
+                                minLength: 1
+                                type: string
+                            required:
+                            - issuer
+                            type: object
+                            x-kubernetes-validations:
+                            - message: set exactly one of subject or subjectRegExp
+                              rule: has(self.subject) != has(self.subjectRegExp)
+                          maxItems: 10
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        keys:
+                          description: |-
+                            keys lists the public keys a key-based signature may be made with.
+                            They need no trusted root.
+                          items:
+                            description: CosignPublicKey is one PEM public key.
+                            properties:
+                              publicKey:
+                                description: |-
+                                  publicKey is a PEM encoded public key: ECDSA P-256 or P-384,
+                                  Ed25519 or RSA of at least 2048 bits.
+                                maxLength: 4096
+                                minLength: 1
+                                pattern: ^-----BEGIN PUBLIC KEY-----\n[A-Za-z0-9+/=\n]+-----END
+                                  PUBLIC KEY-----\n?$
+                                type: string
+                            required:
+                            - publicKey
+                            type: object
+                          maxItems: 10
+                          type: array
+                          x-kubernetes-list-type: atomic
+                      type: object
+                      x-kubernetes-validations:
+                      - message: set keyless or keys
+                        rule: '(has(self.keyless) ? size(self.keyless) : 0) + (has(self.keys)
+                          ? size(self.keys) : 0) > 0'
                     helmProvenance:
                       description: |-
                         helmProvenance verifies the .prov file of each chart of a HelmRepo
@@ -1097,14 +1181,50 @@ spec:
                   - registry
                   type: object
                   x-kubernetes-validations:
-                  - message: set helmProvenance
-                    rule: has(self.helmProvenance)
+                  - message: set helmProvenance or cosign
+                    rule: has(self.helmProvenance) || has(self.cosign)
                 maxItems: 50
                 type: array
                 x-kubernetes-list-map-keys:
                 - registry
                 - repositoryPrefix
                 x-kubernetes-list-type: map
+              trustedRoot:
+                description: |-
+                  trustedRoot is the offline Sigstore trusted root (Fulcio CAs, Rekor
+                  and CT log keys, timestamp authorities). Keyless entries of
+                  sourceVerification need it; key-only policies do not.
+                properties:
+                  notAfter:
+                    description: |-
+                      notAfter is when the trusted root stops being accepted. The platform
+                      team sets it each time it refreshes the Secret. After it, keyless
+                      verification fails and key-based verification keeps working.
+                    format: date-time
+                    type: string
+                  secretRef:
+                    description: |-
+                      secretRef is a Secret in the operator namespace with a Sigstore
+                      trusted_root.json under the key.
+                    properties:
+                      key:
+                        default: trusted_root.json
+                        description: key in the Secret that holds trusted_root.json.
+                        maxLength: 253
+                        minLength: 1
+                        type: string
+                      name:
+                        description: name of the Secret.
+                        maxLength: 253
+                        minLength: 1
+                        type: string
+                    required:
+                    - name
+                    type: object
+                required:
+                - notAfter
+                - secretRef
+                type: object
               workloadIdentity:
                 description: |-
                   workloadIdentity is the cloud identity used by auth and by
@@ -1248,6 +1368,10 @@ spec:
             - message: auth.gcpWorkloadIdentity needs a Google Artifact Registry host
                 (<location>-docker.pkg.dev, gcr.io, us.gcr.io, eu.gcr.io or asia.gcr.io)
               rule: '!has(self.auth) || !has(self.auth.gcpWorkloadIdentity) || self.registry.lowerAscii().matches(r''^([a-z0-9]+(-[a-z0-9]+)*-docker\.pkg\.dev|((us|eu|asia)\.)?gcr\.io)(:443)?$'')'
+            - message: keyless verification needs trustedRoot
+              rule: '!has(self.sourceVerification) || !self.sourceVerification.exists(v,
+                has(v.cosign) && has(v.cosign.keyless) && size(v.cosign.keyless) >
+                0) || has(self.trustedRoot)'
           status:
             description: status defines the observed state of ClusterMirrorTarget
             properties:
