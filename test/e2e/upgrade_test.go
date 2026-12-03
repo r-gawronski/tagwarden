@@ -69,7 +69,7 @@ func releasedChartVersion() string {
 
 // getObj reads one object with kubectl into its API type.
 func getObj[T any](g Gomega, args ...string) *T {
-	out, err := utils.Run(exec.Command("kubectl", append([]string{"get", "-o", "json"}, args...)...))
+	out, err := utils.RunOut(exec.Command("kubectl", append([]string{"get", "-o", "json"}, args...)...))
 	g.Expect(err).NotTo(HaveOccurred())
 	var o T
 	g.Expect(json.Unmarshal([]byte(out), &o)).To(Succeed())
@@ -297,7 +297,7 @@ var _ = Describe("Upgrade from the last release", Ordered, Label(upgradeLabel), 
 			}
 			Expect(yaml.Unmarshal([]byte(rendered), &want)).To(Succeed())
 
-			out, err := utils.Run(exec.Command("kubectl", "get", "crd", full, "-o", "json"))
+			out, err := utils.RunOut(exec.Command("kubectl", "get", "crd", full, "-o", "json"))
 			Expect(err).NotTo(HaveOccurred())
 			var got struct {
 				Spec struct {
@@ -357,7 +357,7 @@ var _ = Describe("Upgrade from the last release", Ordered, Label(upgradeLabel), 
 		for _, crd := range []string{"clustermirrortargets", "artifactmirrors", "vulnerabilityexceptions"} {
 			full := crd + ".mirror.tagwarden.dev"
 			Eventually(func(g Gomega) {
-				out, err := utils.Run(exec.Command("kubectl", "get", "crd", full, "-o", "jsonpath={.status.storedVersions}"))
+				out, err := utils.RunOut(exec.Command("kubectl", "get", "crd", full, "-o", "jsonpath={.status.storedVersions}"))
 				g.Expect(err).NotTo(HaveOccurred())
 				g.Expect(out).To(Equal(`["v1"]`))
 			}, 5*time.Minute, 5*time.Second).Should(Succeed(), full)

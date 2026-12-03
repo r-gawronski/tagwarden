@@ -238,7 +238,7 @@ func cronJobName(namespace, mirror string) string {
 }
 
 func getMirror(g Gomega, namespace, mirror string) *mirrorv1.ArtifactMirror {
-	out, err := utils.Run(exec.Command("kubectl", "get", "artifactmirror", mirror, "-n", namespace, "-o", "json"))
+	out, err := utils.RunOut(exec.Command("kubectl", "get", "artifactmirror", mirror, "-n", namespace, "-o", "json"))
 	g.Expect(err).NotTo(HaveOccurred())
 	var m mirrorv1.ArtifactMirror
 	g.Expect(json.Unmarshal([]byte(out), &m)).To(Succeed())

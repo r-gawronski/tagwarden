@@ -278,7 +278,7 @@ func defaultGate() map[string]any {
 }
 
 func getTarget(g Gomega) *mirrorv1.ClusterMirrorTarget {
-	out, err := utils.Run(exec.Command("kubectl", "get", "clustermirrortarget", gateTarget, "-o", "json"))
+	out, err := utils.RunOut(exec.Command("kubectl", "get", "clustermirrortarget", gateTarget, "-o", "json"))
 	g.Expect(err).NotTo(HaveOccurred())
 	var t mirrorv1.ClusterMirrorTarget
 	g.Expect(json.Unmarshal([]byte(out), &t)).To(Succeed())
