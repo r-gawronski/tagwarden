@@ -192,6 +192,12 @@ If the upgrade failed halfway (`helm status` says `failed`), run
 `helm rollback` to the last good revision, then read the failed release's
 notes and try again after fixing the cause.
 
+### Jobs that wait during an upgrade
+
+With a Job cap, a scheduled Job that waits during an upgrade is replaced
+by the next tick. A sync-now or re-scan Job is kept and runs the old sync
+image, so it may fail once as `ConfigRejected`. Request it again.
+
 ### Downgrade with a Job cap
 
 A release without the Job cap has no admitter. Jobs that wait under a cap

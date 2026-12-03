@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"sigs.k8s.io/controller-runtime/pkg/metrics"
 
@@ -158,11 +159,18 @@ func setQueueGauges(queue []queuedJob, admitted []string) {
 			waiting[k]++
 		}
 	}
-	jobsRunning.Reset()
-	jobsWaiting.Reset()
+	// Set first, then drop the registries that left the queue, so a scrape
+	// in between never sees a gap.
 	for k, v := range running {
 		jobsRunning.WithLabelValues(k).Set(v)
 		jobsWaiting.WithLabelValues(k).Set(waiting[k])
+	}
+	for _, g := range []*prometheus.GaugeVec{jobsRunning, jobsWaiting} {
+		for _, k := range seenRegistries(g) {
+			if _, ok := running[k]; !ok {
+				g.DeleteLabelValues(k)
+			}
+		}
 	}
 }
 
@@ -215,4 +223,22 @@ func init() {
 	metrics.Registry.MustRegister(gateUnscanned, sbomNotConfigured, sbomFailures, scannerStartFailures, selectedTags,
 		syncRuns, syncDuration, lastDuration, syncTagsCopied, lastSuccess, scheduleMaxGap, lastResult,
 		jobsRunning, jobsWaiting, queueWait)
+}
+
+// seenRegistries lists the registry label values a gauge holds.
+func seenRegistries(g *prometheus.GaugeVec) []string {
+	ch := make(chan prometheus.Metric, 64)
+	go func() { g.Collect(ch); close(ch) }()
+	var out []string
+	for m := range ch {
+		var d dto.Metric
+		if m.Write(&d) == nil {
+			for _, l := range d.Label {
+				if l.GetName() == labelRegistry {
+					out = append(out, l.GetValue())
+				}
+			}
+		}
+	}
+	return out
 }
