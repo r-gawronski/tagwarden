@@ -55,18 +55,32 @@ so expect a spread of about 2x between runs.
 - The queue duration histogram stops at 10 s, so its 99th percentile in
   the test output is capped there. Use the cold start time instead.
 
-### Memory
+### Memory in a cluster
 
-| Mirrors | Live heap after cold start | Peak resident set in the test |
-| --- | --- | --- |
-| 1000 | 29 MiB | 105 to 136 MiB |
-| 2000 | 52 MiB | 153 to 190 MiB |
+Measured in a kind cluster (one node, Kubernetes v1.37.0, Docker Desktop with 10 CPUs, Apple
+silicon), the chart installed from source with default resources, mirrors
+created `suspend: true` so no Jobs run. Working set is what the kubelet
+reports for the manager container (`crictl stats`, sampled every second).
+Cold start means the manager starts with all mirrors already present.
 
-The live heap is about 6 MiB plus 24 KiB per mirror. The peak resident
-set is an upper bound: it includes the test process that creates the
-mirrors, and the Go garbage collector lets the heap grow to twice the live
-size before it collects. On a k3s cluster with 82 mirrors the manager
-showed a 13 MiB heap and a 42 MiB working set.
+| Mirrors | Workers | Cold start to all Ready | Peak, cold start | Steady state | Peak, target change |
+| --- | --- | --- | --- | --- | --- |
+| 1000 | 1 | 24 s | 59 MiB | 64 MiB | 64 MiB |
+| 1000 | 4 | 25 s | 72 MiB | 80 MiB | 81 MiB |
+| 2000 | 1 | 35 s | 100 MiB | 102 MiB | 104 MiB |
+| 2000 | 4 | 33 s | 100 MiB | 99 MiB | 119 MiB |
+
+- Steady state is the first minute after every mirror was Ready. The target
+  change was one `allowedSources` entry on a target that half the mirrors
+  use.
+- The working set is about 28 MiB plus 36 KiB per mirror. It is larger than
+  the live heap of the envtest run because it also holds heap the garbage
+  collector has not returned yet.
+- Four workers did not make the cold start faster here: the API server
+  and the manager share one machine, so the run is limited by the API
+  server's CPU. More workers used up to 16 MiB more memory at 1000 mirrors.
+- No container was OOM killed or restarted. At 2000 mirrors the highest
+  value, 119 MiB, was 93 percent of the 128Mi limit.
 
 A second replica (see `manager.replicas`) holds the same caches, so it
 needs the same memory. The Pod cache of Auto-mirror depends on the pods in
@@ -74,40 +88,30 @@ the cluster, not on the mirror count.
 
 ## Recommendations
 
-| Mirrors | `manager.maxConcurrentReconciles` | `manager.resources.limits.memory` |
+| Mirrors | `manager.resources.limits.memory` | `manager.maxConcurrentReconciles` |
 | --- | --- | --- |
-| up to 500 | `1` (default) | `128Mi` (default) |
-| 500 to 1000 | `4` | `192Mi` |
-| 1000 to 2000 | `4` | `320Mi` |
-| more than 2000 | `4` to `8`, measure first | five times the live heap |
+| up to 1000 | `128Mi` (default, peak 81 MiB measured) | `1` (default) |
+| 1000 to 2000 | `192Mi` | `1`, or `4` when the API server is slow |
+| more than 2000 | 1.5 times (28 MiB + 36 KiB per mirror) | measure first |
 
-- The memory limit is about five times the live heap, so the garbage
-  collector has room. Set the request to the live heap.
-- The default limit of 128Mi stays: it covers a few hundred mirrors with
-  room to spare, and most installs have tens.
-- To make the collector work before the container is killed, set
-  `GOMEMLIMIT` to about 80 percent of the limit:
+- The default memory limit of 128Mi stays. It holds up to 1000 mirrors
+  with at least 37 percent headroom. At 2000 mirrors the peak reached 93
+  percent, so raise the limit there. Most installs have tens of mirrors.
+- Set the memory request near the steady state value.
 
 ```yaml
 # Helm chart values.yaml
 manager:
   maxConcurrentReconciles: 4        # <- ArtifactMirrors reconciled at once
-  env:
-    - name: POD_NAMESPACE
-      valueFrom:
-        fieldRef:
-          fieldPath: metadata.namespace
-    - name: GOMEMLIMIT              # <- 80 percent of the memory limit
-      value: 150MiB
   resources:
     limits:
       memory: 192Mi
     requests:
-      memory: 64Mi
+      memory: 128Mi
 ```
 
-- More workers help until the API server is the limit. Eight workers were
-  not faster than four in the cold start. The manager sets no client-side
+- More workers help only while the API server has spare capacity. In the
+  envtest run, eight workers were not faster than four. The manager sets no client-side
   rate limit, so each worker can have one request in flight and the API
   server's priority and fairness settings are the only brake.
 - `manager.maxConcurrentReconciles` applies to the `ArtifactMirror`
