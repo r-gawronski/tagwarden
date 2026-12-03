@@ -992,13 +992,20 @@ manager:
     maxUnavailable: 1
   affinity:
     podAntiAffinity:
-      requiredDuringSchedulingIgnoredDuringExecution:
-        - topologyKey: kubernetes.io/hostname
-          labelSelector:
-            matchLabels:
-              app.kubernetes.io/name: tagwarden
-              control-plane: controller-manager
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: tagwarden
+                control-plane: controller-manager
 ```
+
+Use a preferred rule, not a required one. With a required rule and the
+budget, a cluster of one schedulable node leaves the second pod Pending, so
+no disruption is allowed and node drains block. On two nodes, a drain
+evicts one pod and its replacement has nowhere to go until the node returns.
 
 What to expect:
 

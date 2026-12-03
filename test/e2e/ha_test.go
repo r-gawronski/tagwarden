@@ -34,9 +34,8 @@ import (
 // leaseName is the manager's LeaderElectionID.
 const leaseName = "7cfdf066.tagwarden.dev"
 
-// Two manager replicas: when the leader pod is deleted, the follower takes
-// the Lease within the lease duration (LeaderElectionReleaseOnCancel) and
-// handles a sync-now request.
+// Two manager replicas: when the leader pod is deleted, another pod holds
+// the Lease within the lease duration (LeaderElectionReleaseOnCancel) and handles a sync-now request.
 var _ = Describe("High availability", Ordered, Label("ha"), func() {
 	SetDefaultEventuallyTimeout(3 * time.Minute)
 	SetDefaultEventuallyPollingInterval(time.Second)
@@ -75,7 +74,7 @@ var _ = Describe("High availability", Ordered, Label("ha"), func() {
 		}
 	})
 
-	It("hands the Lease to the follower and handles sync-now after the leader pod is deleted", func() {
+	It("has another pod hold the Lease and handles sync-now after the leader pod is deleted", func() {
 		By("allowing one disruption")
 		Eventually(func(g Gomega) {
 			out, err := utils.Run(exec.Command("kubectl", "get", "pdb", "-n", namespace,
