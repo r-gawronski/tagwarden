@@ -272,6 +272,13 @@ var _ = Describe("Upgrade from the last release", Ordered, Label(upgradeLabel), 
 		_, err = utils.Run(exec.Command("kubectl", "rollout", "status", "deploy", "-n", namespace,
 			"-l", "control-plane=controller-manager", "--timeout=3m"))
 		Expect(err).NotTo(HaveOccurred())
+		// kubectl cached the discovery of the old CRDs, which knew only
+		// v1alpha1. A fresh cache makes it pick v1 like a user's next call.
+		cache, err := os.MkdirTemp("", "kubecache")
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(os.RemoveAll, cache)
+		Expect(os.Setenv("KUBECACHEDIR", cache)).To(Succeed())
+		DeferCleanup(os.Unsetenv, "KUBECACHEDIR")
 	})
 
 	It("upgrades the CRDs", func() {

@@ -58,6 +58,10 @@ func TestVersionsHaveIdenticalSchemas(t *testing.T) {
 		if !v1.Storage || a.Storage || !a.Served || !v1.Served || !a.Deprecated || v1.Deprecated {
 			t.Errorf("%s: want v1 stored and served, v1alpha1 served and deprecated", crd.Name)
 		}
+		const want = "mirror.tagwarden.dev/v1alpha1 is deprecated, use mirror.tagwarden.dev/v1"
+		if got := ptrStr(a.DeprecationWarning); got != want {
+			t.Errorf("%s: deprecationWarning %q, want %q", crd.Name, got, want)
+		}
 		if !reflect.DeepEqual(a.Schema, v1.Schema) {
 			t.Errorf("%s: v1alpha1 and v1 schemas differ", crd.Name)
 		}
@@ -68,4 +72,11 @@ func TestVersionsHaveIdenticalSchemas(t *testing.T) {
 			t.Errorf("%s: printer columns differ", crd.Name)
 		}
 	}
+}
+
+func ptrStr(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }

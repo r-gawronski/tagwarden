@@ -725,7 +725,7 @@ spec:
       name: Age
       type: date
     deprecated: true
-    deprecationWarning: mirror.tagwarden.dev/v1 is deprecated, use mirror.tagwarden.dev/v1
+    deprecationWarning: mirror.tagwarden.dev/v1alpha1 is deprecated, use mirror.tagwarden.dev/v1
     name: v1alpha1
     schema:
       openAPIV3Schema:
