@@ -271,12 +271,27 @@ type Result struct {
 // verifies for d. now decides whether the trusted root is still accepted.
 // Candidates beyond MaxCandidates are not tried.
 func (p *Policy) Verify(d v1.Hash, cands []Candidate, now time.Time) Result {
+	return p.verify(d, cands, signPredicate, now)
+}
+
+// VerifyAttestation is Verify for an in-toto attestation: a sigstore bundle
+// whose DSSE statement is about d and has predicateType. Signatures
+// (predicate sign/v1) and legacy .sig layers never pass. Only the bundle
+// layout is read: an attestation is never a legacy layer.
+func (p *Policy) VerifyAttestation(d v1.Hash, cands []Candidate, predicateType string, now time.Time) Result {
+	if predicateType == "" || predicateType == signPredicate {
+		return Result{Reason: InvalidSignature}
+	}
+	return p.verify(d, cands, predicateType, now)
+}
+
+func (p *Policy) verify(d v1.Hash, cands []Candidate, pred string, now time.Time) Result {
 	if len(cands) == 0 {
 		return Result{Reason: NoSignature}
 	}
 	worst := Reason("")
 	for _, c := range cands[:min(len(cands), MaxCandidates)] {
-		signer, r := p.verifyCandidate(d, c, now)
+		signer, r := p.verifyCandidate(d, c, pred, now)
 		if r == "" {
 			return Result{Signer: signer}
 		}
@@ -303,7 +318,7 @@ func rank(r Reason) int {
 	return 0
 }
 
-func (p *Policy) verifyCandidate(d v1.Hash, c Candidate, now time.Time) (string, Reason) {
+func (p *Policy) verifyCandidate(d v1.Hash, c Candidate, pred string, now time.Time) (string, Reason) {
 	if len(c.Bundle) > 0 {
 		var b bundle.Bundle
 		if err := b.UnmarshalJSON(c.Bundle); err != nil {
@@ -313,7 +328,10 @@ func (p *Policy) verifyCandidate(d v1.Hash, c Candidate, now time.Time) (string,
 		if err != nil || d.Algorithm != "sha256" {
 			return "", InvalidSignature
 		}
-		return p.check(&b, func() sgverify.ArtifactPolicyOption { return sgverify.WithArtifactDigest("sha256", hb) }, true, now)
+		return p.check(&b, func() sgverify.ArtifactPolicyOption { return sgverify.WithArtifactDigest("sha256", hb) }, pred, now)
+	}
+	if pred != signPredicate {
+		return "", InvalidSignature
 	}
 	return p.verifyLegacy(d, c, now)
 }
@@ -340,7 +358,7 @@ func (p *Policy) verifyLegacy(d v1.Hash, c Candidate, now time.Time) (string, Re
 	if err != nil {
 		return "", InvalidSignature
 	}
-	signer, r := p.check(b, func() sgverify.ArtifactPolicyOption { return sgverify.WithArtifact(bytes.NewReader(c.Payload)) }, false, now)
+	signer, r := p.check(b, func() sgverify.ArtifactPolicyOption { return sgverify.WithArtifact(bytes.NewReader(c.Payload)) }, "", now)
 	if r != "" {
 		return "", r
 	}
@@ -434,18 +452,18 @@ type artifact func() sgverify.ArtifactPolicyOption
 // check runs the key pass for an entity without a certificate and the
 // identity pass for one with, each only against its own list. A
 // certificate entity never matches a key and the reverse.
-func (p *Policy) check(e sgverify.SignedEntity, art artifact, statement bool, now time.Time) (string, Reason) {
+func (p *Policy) check(e sgverify.SignedEntity, art artifact, pred string, now time.Time) (string, Reason) {
 	vc, err := e.VerificationContent()
 	if err != nil {
 		return "", InvalidSignature
 	}
 	if vc.Certificate() == nil {
-		return p.keyPass(e, art, statement)
+		return p.keyPass(e, art, pred)
 	}
-	return p.identityPass(e, art, statement, now)
+	return p.identityPass(e, art, pred, now)
 }
 
-func (p *Policy) keyPass(e sgverify.SignedEntity, art artifact, statement bool) (string, Reason) {
+func (p *Policy) keyPass(e sgverify.SignedEntity, art artifact, pred string) (string, Reason) {
 	if len(p.keys) == 0 {
 		return "", IdentityMismatch
 	}
@@ -458,14 +476,14 @@ func (p *Policy) keyPass(e sgverify.SignedEntity, art artifact, statement bool) 
 			return "", InvalidSignature
 		}
 		res, err := vr.Verify(e, sgverify.NewPolicy(art(), sgverify.WithKey()))
-		if err == nil && signStatement(res, statement) {
+		if err == nil && signStatement(res, pred) {
 			return "key " + k.fingerprint, ""
 		}
 	}
 	return "", InvalidSignature
 }
 
-func (p *Policy) identityPass(e sgverify.SignedEntity, art artifact, statement bool, now time.Time) (string, Reason) {
+func (p *Policy) identityPass(e sgverify.SignedEntity, art artifact, pred string, now time.Time) (string, Reason) {
 	if len(p.identities) == 0 {
 		return "", IdentityMismatch
 	}
@@ -490,7 +508,7 @@ func (p *Policy) identityPass(e sgverify.SignedEntity, art artifact, statement b
 	if err != nil {
 		return "", classify(err)
 	}
-	if !signStatement(res, statement) {
+	if !signStatement(res, pred) {
 		return "", InvalidSignature
 	}
 	signer := "unknown"
@@ -506,15 +524,15 @@ func (p *Policy) identityPass(e sgverify.SignedEntity, art artifact, statement b
 // signature.
 const signPredicate = "https://sigstore.dev/cosign/sign/v1"
 
-// signStatement reports whether a verified bundle is a cosign signature
-// rather than an attestation. Only a DSSE bundle with the sign predicate
-// counts; a bare message signature over the digest bytes does not.
-// Legacy .sig layers carry no statement and are not checked here.
-func signStatement(res *sgverify.VerificationResult, bundleEntity bool) bool {
-	if !bundleEntity {
+// signStatement reports whether a verified bundle carries a statement with
+// predicate type pred. Only a DSSE bundle counts; a bare message signature
+// over the digest bytes does not. An empty pred (legacy .sig layers, which
+// carry no statement) is not checked.
+func signStatement(res *sgverify.VerificationResult, pred string) bool {
+	if pred == "" {
 		return true
 	}
-	return res != nil && res.Statement != nil && res.Statement.PredicateType == signPredicate
+	return res != nil && res.Statement != nil && res.Statement.PredicateType == pred
 }
 
 // classify maps a sigstore-go error to a reason by the step that failed.

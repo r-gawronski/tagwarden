@@ -212,6 +212,15 @@ type Referrer struct {
 	Created     time.Time
 }
 
+// validSubject checks the descriptor of the manifest a referrer is for.
+func validSubject(s v1.Descriptor) error {
+	if s.Digest.Algorithm != "sha256" || !hexDigest.MatchString(s.Digest.Hex) || s.Size <= 0 ||
+		!s.MediaType.IsImage() && !s.MediaType.IsIndex() {
+		return errors.New("subject must be a sha256 image manifest or index descriptor")
+	}
+	return nil
+}
+
 func (r Referrer) validate() error {
 	if !r.Format.Valid() {
 		return fmt.Errorf("unknown format %q", r.Format)
@@ -219,10 +228,8 @@ func (r Referrer) validate() error {
 	if len(r.Document) == 0 || int64(len(r.Document)) > MaxSize {
 		return errors.New("document empty or too large")
 	}
-	s := r.Subject
-	if s.Digest.Algorithm != "sha256" || !hexDigest.MatchString(s.Digest.Hex) || s.Size <= 0 ||
-		!s.MediaType.IsImage() && !s.MediaType.IsIndex() {
-		return errors.New("subject must be a sha256 image manifest or index descriptor")
+	if err := validSubject(r.Subject); err != nil {
+		return err
 	}
 	if !generator.MatchString(r.Generator) {
 		return fmt.Errorf("generator %q must be name/x.y.z", r.Generator)
@@ -245,16 +252,6 @@ func (r Referrer) Image() (v1.Image, error) {
 	if err := r.validate(); err != nil {
 		return nil, fmt.Errorf("sbom: referrer: %w", err)
 	}
-	mt := r.Format.MediaType()
-	layer := static.NewLayer(r.Document, mt)
-	ld, err := partial.Descriptor(layer)
-	if err != nil {
-		return nil, err
-	}
-	cfg, _, err := v1.SHA256(bytes.NewReader(emptyConfig))
-	if err != nil {
-		return nil, err
-	}
 	ann := map[string]string{
 		annotationCreated:   r.Created.UTC().Format(time.RFC3339),
 		AnnotationGenerator: r.Generator,
@@ -266,7 +263,22 @@ func (r Referrer) Image() (v1.Image, error) {
 	if !r.JavaScanned {
 		ann[AnnotationJavaScanned] = "false"
 	}
-	subject := v1.Descriptor{MediaType: r.Subject.MediaType, Digest: r.Subject.Digest, Size: r.Subject.Size}
+	return referrerImage(r.Format.MediaType(), r.Document, r.Subject, ann)
+}
+
+// referrerImage builds the OCI 1.1 referrer manifest of subject: the empty
+// config and data as the only layer, both of media type mt.
+func referrerImage(mt types.MediaType, data []byte, subject v1.Descriptor, ann map[string]string) (v1.Image, error) {
+	layer := static.NewLayer(data, mt)
+	ld, err := partial.Descriptor(layer)
+	if err != nil {
+		return nil, err
+	}
+	cfg, _, err := v1.SHA256(bytes.NewReader(emptyConfig))
+	if err != nil {
+		return nil, err
+	}
+	subject = v1.Descriptor{MediaType: subject.MediaType, Digest: subject.Digest, Size: subject.Size}
 	raw, err := json.Marshal(v1.Manifest{
 		SchemaVersion: 2,
 		MediaType:     types.OCIManifestSchema1,
@@ -279,20 +291,20 @@ func (r Referrer) Image() (v1.Image, error) {
 	if err != nil {
 		return nil, err
 	}
-	return partial.CompressedToImage(&referrerImage{raw: raw, layer: layer, digest: ld.Digest})
+	return partial.CompressedToImage(&refImage{raw: raw, layer: layer, digest: ld.Digest})
 }
 
-type referrerImage struct {
+type refImage struct {
 	raw    []byte
 	layer  v1.Layer
 	digest v1.Hash
 }
 
-func (i *referrerImage) RawConfigFile() ([]byte, error)      { return emptyConfig, nil }
-func (i *referrerImage) MediaType() (types.MediaType, error) { return types.OCIManifestSchema1, nil }
-func (i *referrerImage) RawManifest() ([]byte, error)        { return i.raw, nil }
+func (i *refImage) RawConfigFile() ([]byte, error)      { return emptyConfig, nil }
+func (i *refImage) MediaType() (types.MediaType, error) { return types.OCIManifestSchema1, nil }
+func (i *refImage) RawManifest() ([]byte, error)        { return i.raw, nil }
 
-func (i *referrerImage) LayerByDigest(h v1.Hash) (partial.CompressedLayer, error) {
+func (i *refImage) LayerByDigest(h v1.Hash) (partial.CompressedLayer, error) {
 	if h != i.digest {
 		return nil, fmt.Errorf("sbom: referrer has no layer %s", h)
 	}

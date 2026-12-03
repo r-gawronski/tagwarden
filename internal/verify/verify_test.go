@@ -372,7 +372,7 @@ func TestVirtualSigstoreKeyless(t *testing.T) {
 		t.Fatal(err)
 	}
 	artifact := func() sgverify.ArtifactPolicyOption { return sgverify.WithArtifact(strings.NewReader(string(art))) }
-	if signer, r := v.p.check(good, artifact, false, time.Now()); r != "" || signer != issuer+" "+subject {
+	if signer, r := v.p.check(good, artifact, "", time.Now()); r != "" || signer != issuer+" "+subject {
 		t.Fatalf("good: %q %q", signer, r)
 	}
 	for name, tc := range map[string]struct {
@@ -386,17 +386,17 @@ func TestVirtualSigstoreKeyless(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, r := v.p.check(e, artifact, false, time.Now()); r != tc.want {
+		if _, r := v.p.check(e, artifact, "", time.Now()); r != tc.want {
 			t.Errorf("%s: %q", name, r)
 		}
 	}
 	// A signature over other bytes does not verify.
-	if _, r := v.p.check(good, func() sgverify.ArtifactPolicyOption { return sgverify.WithArtifact(strings.NewReader("tampered")) }, false, time.Now()); r != InvalidSignature {
+	if _, r := v.p.check(good, func() sgverify.ArtifactPolicyOption { return sgverify.WithArtifact(strings.NewReader("tampered")) }, "", time.Now()); r != InvalidSignature {
 		t.Errorf("tampered: %q", r)
 	}
 	// A root that belongs to another Sigstore does not trust this entity.
 	foreign := newVirtual(t, Identity{Issuer: issuer, Subject: subject})
-	if _, r := foreign.p.check(good, artifact, false, time.Now()); r == "" {
+	if _, r := foreign.p.check(good, artifact, "", time.Now()); r == "" {
 		t.Error("an entity of another Sigstore must not verify")
 	}
 }
@@ -416,7 +416,7 @@ func TestVirtualSigstoreWithoutObserverTimestamp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, r := v.p.check(stripped{e}, func() sgverify.ArtifactPolicyOption { return sgverify.WithArtifact(strings.NewReader(string(art))) }, false, time.Now()); r != NoTimestamp {
+	if _, r := v.p.check(stripped{e}, func() sgverify.ArtifactPolicyOption { return sgverify.WithArtifact(strings.NewReader(string(art))) }, "", time.Now()); r != NoTimestamp {
 		t.Fatalf("reason %q", r)
 	}
 }
@@ -573,7 +573,7 @@ func TestKeylessNeedsASignedCertificateTimestamp(t *testing.T) {
 		t.Fatal(err)
 	}
 	art := func() sgverify.ArtifactPolicyOption { return sgverify.WithArtifact(strings.NewReader("payload")) }
-	if signer, r := p.check(e, art, false, time.Now()); r == "" {
+	if signer, r := p.check(e, art, "", time.Now()); r == "" {
 		t.Fatalf("a certificate without a verifiable SCT passed as %q", signer)
 	}
 }
@@ -603,5 +603,36 @@ func TestValidateRefusesAProgramOverTheCap(t *testing.T) {
 	}
 	if err := Validate([]Identity{id}, nil); err == nil || !strings.Contains(err.Error(), "instructions") {
 		t.Fatalf("err %v", err)
+	}
+}
+
+func TestVerifyAttestationAcceptsOnlyTheNamedPredicate(t *testing.T) {
+	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	other, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	d := "sha256:" + strings.Repeat("f", 64)
+	const cdx = "https://cyclonedx.org/bom"
+	p := mustNew(t, Config{Keys: []string{pubPEM(t, k)}})
+	for name, tc := range map[string]struct {
+		cand Candidate
+		want Reason
+	}{
+		"named predicate":     {Candidate{Bundle: dsseBundle(t, k, d, cdx)}, ""},
+		"other predicate":     {Candidate{Bundle: dsseBundle(t, k, d, "https://spdx.dev/Document")}, InvalidSignature},
+		"cosign sign":         {Candidate{Bundle: dsseBundle(t, k, d, signPredicate)}, InvalidSignature},
+		"other key":           {Candidate{Bundle: dsseBundle(t, other, d, cdx)}, InvalidSignature},
+		"other digest":        {Candidate{Bundle: dsseBundle(t, k, "sha256:"+strings.Repeat("a", 64), cdx)}, InvalidSignature},
+		"message signature":   {Candidate{Bundle: messageBundle(t, k, d)}, InvalidSignature},
+		"legacy .sig payload": {legacyKey(t), InvalidSignature},
+	} {
+		if r := p.VerifyAttestation(hash(t, d), []Candidate{tc.cand}, cdx, someTime); r.Reason != tc.want {
+			t.Errorf("%s: reason %q, want %q", name, r.Reason, tc.want)
+		}
+	}
+	// The signature path still refuses an attestation.
+	if r := p.Verify(hash(t, d), []Candidate{{Bundle: dsseBundle(t, k, d, cdx)}}, someTime); r.Reason != InvalidSignature {
+		t.Fatalf("Verify accepted an attestation: %+v", r)
+	}
+	if r := p.VerifyAttestation(hash(t, d), nil, cdx, someTime); r.Reason != NoSignature {
+		t.Fatalf("no candidates: %+v", r)
 	}
 }
