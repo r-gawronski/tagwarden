@@ -30,7 +30,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 )
 
@@ -76,15 +76,15 @@ var _ = Describe("minGap", func() {
 })
 
 var _ = Describe("ClusterMirrorTarget limits", func() {
-	limited := func(name string, l mirrorv1alpha1.TargetLimits) *mirrorv1alpha1.ClusterMirrorTarget {
-		return createReadyTarget(name, func(t *mirrorv1alpha1.ClusterMirrorTarget) { t.Spec.Limits = &l })
+	limited := func(name string, l mirrorv1.TargetLimits) *mirrorv1.ClusterMirrorTarget {
+		return createReadyTarget(name, func(t *mirrorv1.ClusterMirrorTarget) { t.Spec.Limits = &l })
 	}
-	mirrorOf := func(t *mirrorv1alpha1.ClusterMirrorTarget, namespace, name string) *mirrorv1alpha1.ArtifactMirror {
+	mirrorOf := func(t *mirrorv1.ClusterMirrorTarget, namespace, name string) *mirrorv1.ArtifactMirror {
 		m := newMirror(namespace, name)
 		m.Spec.TargetRef = t.Name
 		return m
 	}
-	expectRefused := func(m *mirrorv1alpha1.ArtifactMirror, reason, message string) {
+	expectRefused := func(m *mirrorv1.ArtifactMirror, reason, message string) {
 		EventuallyWithOffset(1, mirrorReady(m)).Should(And(
 			HaveField("Status", metav1.ConditionFalse), HaveField("Reason", reason),
 			HaveField("Message", ContainSubstring(message))))
@@ -92,40 +92,40 @@ var _ = Describe("ClusterMirrorTarget limits", func() {
 		ExpectWithOffset(1, notFound(err)).To(BeTrue())
 		ExpectWithOffset(1, recorder.Events(m.Namespace, m.Name)).To(ContainElement(ContainSubstring("Warning " + reason)))
 	}
-	expectReady := func(m *mirrorv1alpha1.ArtifactMirror) {
+	expectReady := func(m *mirrorv1.ArtifactMirror) {
 		EventuallyWithOffset(1, mirrorReady(m)).Should(HaveField("Status", metav1.ConditionTrue))
 		EventuallyWithOffset(1, func() error { _, err := cronJob(m)(); return err }).Should(Succeed())
 	}
 
 	DescribeTable("refuses a mirror over the default limits",
-		func(mutate func(*mirrorv1alpha1.ArtifactMirror), reason, message string) {
+		func(mutate func(*mirrorv1.ArtifactMirror), reason, message string) {
 			m := newMirror(teamA, "over-default")
 			mutate(m)
 			createMirror(m)
 			expectRefused(m, reason, message)
 		},
-		Entry("schedule more often than hourly", func(m *mirrorv1alpha1.ArtifactMirror) {
+		Entry("schedule more often than hourly", func(m *mirrorv1.ArtifactMirror) {
 			m.Spec.Schedule = "*/30 * * * *"
 		}, ReasonScheduleTooFrequent, "runs 30m0s apart at least once, below minSyncInterval 1h0m0s"),
-		Entry("schedule that runs twice within a minute of a day", func(m *mirrorv1alpha1.ArtifactMirror) {
+		Entry("schedule that runs twice within a minute of a day", func(m *mirrorv1.ArtifactMirror) {
 			m.Spec.Schedule = "0,1 3 * * *"
 		}, ReasonScheduleTooFrequent, "runs 1m0s apart"),
-		Entry("keepLatest above 20", func(m *mirrorv1alpha1.ArtifactMirror) {
+		Entry("keepLatest above 20", func(m *mirrorv1.ArtifactMirror) {
 			m.Spec.Tags.KeepLatest = new(int32(21))
 		}, ReasonLimitExceeded, "tags.keepLatest 21 exceeds maxKeepLatest 20"),
-		Entry("more than 50 explicit tags", func(m *mirrorv1alpha1.ArtifactMirror) {
+		Entry("more than 50 explicit tags", func(m *mirrorv1.ArtifactMirror) {
 			m.Spec.Tags.Tags = nil
 			for i := range 51 {
 				m.Spec.Tags.Tags = append(m.Spec.Tags.Tags, fmt.Sprintf("1.%d", i))
 			}
 		}, ReasonLimitExceeded, "tags.tags has 51 entries, more than maxExplicitTags 50"),
-		Entry("schedule that the CronJob controller cannot parse", func(m *mirrorv1alpha1.ArtifactMirror) {
+		Entry("schedule that the CronJob controller cannot parse", func(m *mirrorv1.ArtifactMirror) {
 			m.Spec.Schedule = "61 * * * *"
 		}, ReasonInvalidSpec, "schedule"),
 	)
 
 	It("applies the limits set on the target", func() {
-		t := limited("limits-explicit", mirrorv1alpha1.TargetLimits{
+		t := limited("limits-explicit", mirrorv1.TargetLimits{
 			MinSyncInterval: &metav1.Duration{Duration: 5 * time.Minute},
 		})
 		m := mirrorOf(t, teamA, "explicit-ok")
@@ -133,12 +133,12 @@ var _ = Describe("ClusterMirrorTarget limits", func() {
 		createMirror(m)
 		expectReady(m)
 
-		updateMirror(m, func(m *mirrorv1alpha1.ArtifactMirror) { m.Spec.Schedule = "*/4 * * * *" })
+		updateMirror(m, func(m *mirrorv1.ArtifactMirror) { m.Spec.Schedule = "*/4 * * * *" })
 		expectRefused(m, ReasonScheduleTooFrequent, "below minSyncInterval 5m0s")
 	})
 
 	It("applies the tag limits set on the target", func() {
-		t := limited("limits-tags", mirrorv1alpha1.TargetLimits{
+		t := limited("limits-tags", mirrorv1.TargetLimits{
 			MaxKeepLatest:   new(int32(50)),
 			MaxExplicitTags: new(int32(1)),
 		})
@@ -147,26 +147,26 @@ var _ = Describe("ClusterMirrorTarget limits", func() {
 		createMirror(m)
 		expectReady(m)
 
-		updateMirror(m, func(m *mirrorv1alpha1.ArtifactMirror) { m.Spec.Tags.Tags = []string{"1.0", v310} })
+		updateMirror(m, func(m *mirrorv1.ArtifactMirror) { m.Spec.Tags.Tags = []string{"1.0", v310} })
 		expectRefused(m, ReasonLimitExceeded, "tags.tags has 2 entries, more than maxExplicitTags 1")
 	})
 
 	It("removes the CronJob when the target tightens a limit", func() {
-		t := limited("limits-tighten", mirrorv1alpha1.TargetLimits{})
+		t := limited("limits-tighten", mirrorv1.TargetLimits{})
 		m := mirrorOf(t, teamA, "tighten")
 		createMirror(m)
 		expectReady(m)
 
 		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(t), t)).To(Succeed())
-		t.Spec.Limits = &mirrorv1alpha1.TargetLimits{MinSyncInterval: &metav1.Duration{Duration: 48 * time.Hour}}
+		t.Spec.Limits = &mirrorv1.TargetLimits{MinSyncInterval: &metav1.Duration{Duration: 48 * time.Hour}}
 		Expect(k8sClient.Update(ctx, t)).To(Succeed())
 		expectRefused(m, ReasonScheduleTooFrequent, "below minSyncInterval 48h0m0s")
 	})
 
 	It("lets the oldest mirrors of a namespace in and the rest wait", func() {
-		t := limited("limits-count", mirrorv1alpha1.TargetLimits{MaxMirrorsPerNamespace: new(int32(2))})
+		t := limited("limits-count", mirrorv1.TargetLimits{MaxMirrorsPerNamespace: new(int32(2))})
 		a, b, c := mirrorOf(t, teamA, "count-a"), mirrorOf(t, teamA, "count-b"), mirrorOf(t, teamA, "count-c")
-		for _, m := range []*mirrorv1alpha1.ArtifactMirror{a, b, c} {
+		for _, m := range []*mirrorv1.ArtifactMirror{a, b, c} {
 			// Separate paths, so only the namespace count links them.
 			m.Spec.Target.Repository = "count/" + m.Name
 			createMirror(m)
@@ -189,12 +189,12 @@ var _ = Describe("ClusterMirrorTarget limits", func() {
 		d.Spec.Target.Repository = "count/count-d"
 		createMirror(d)
 		expectRefused(d, ReasonLimitExceeded, "maxMirrorsPerNamespace")
-		updateMirror(b, func(m *mirrorv1alpha1.ArtifactMirror) { m.Spec.TargetRef = mirrorTarget })
+		updateMirror(b, func(m *mirrorv1.ArtifactMirror) { m.Spec.TargetRef = mirrorTarget })
 		expectReady(d)
 	})
 
 	It("does not let a mirror over the count limit claim a path", func() {
-		t := limited("limits-claim", mirrorv1alpha1.TargetLimits{MaxMirrorsPerNamespace: new(int32(1))})
+		t := limited("limits-claim", mirrorv1.TargetLimits{MaxMirrorsPerNamespace: new(int32(1))})
 		first := mirrorOf(t, teamA, "claim-1")
 		createMirror(first)
 		expectReady(first)
@@ -212,7 +212,7 @@ var _ = Describe("ClusterMirrorTarget limits", func() {
 
 	It("passes maxArtifactSize to the sync Job", func() {
 		size := resource.MustParse("1Gi")
-		t := limited("limits-size", mirrorv1alpha1.TargetLimits{MaxArtifactSize: &size})
+		t := limited("limits-size", mirrorv1.TargetLimits{MaxArtifactSize: &size})
 		m := mirrorOf(t, teamA, "size")
 		createMirror(m)
 		expectReady(m)

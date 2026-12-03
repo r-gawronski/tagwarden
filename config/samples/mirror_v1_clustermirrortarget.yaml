@@ -1,4 +1,4 @@
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ClusterMirrorTarget
 metadata:
   labels:

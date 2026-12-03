@@ -28,7 +28,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 )
 
 // conflictRequeue is the retry delay after a status update loses an
@@ -49,78 +49,78 @@ func statusUpdateFailed(ctx context.Context, err error) (ctrl.Result, error) {
 // Condition types.
 const (
 	// ConditionReady reports whether the resource is usable.
-	ConditionReady = mirrorv1alpha1.ConditionReady
+	ConditionReady = mirrorv1.ConditionReady
 	// ConditionSynced reports the result of the last finished sync.
-	ConditionSynced = mirrorv1alpha1.ConditionSynced
+	ConditionSynced = mirrorv1.ConditionSynced
 	// ConditionRescanned reports the result of the last finished re-scan.
-	ConditionRescanned = mirrorv1alpha1.ConditionRescanned
+	ConditionRescanned = mirrorv1.ConditionRescanned
 	// ConditionVulnerabilitiesFound is True on a generated mirror when a
 	// selected tag has findings.
-	ConditionVulnerabilitiesFound = mirrorv1alpha1.ConditionVulnerabilitiesFound
+	ConditionVulnerabilitiesFound = mirrorv1.ConditionVulnerabilitiesFound
 	// ConditionVulnerabilityGate is False on a generated mirror when tags
 	// could not be judged.
-	ConditionVulnerabilityGate = mirrorv1alpha1.ConditionVulnerabilityGate
+	ConditionVulnerabilityGate = mirrorv1.ConditionVulnerabilityGate
 	// ConditionScannerReady reports on a gated target whether the Trivy
 	// server is reachable and runs the client's major.minor version.
-	ConditionScannerReady = mirrorv1alpha1.ConditionScannerReady
+	ConditionScannerReady = mirrorv1.ConditionScannerReady
 	// ConditionVulnerabilityDBReady reports on a gated target whether the
 	// server DB is younger than maxDBAge.
-	ConditionVulnerabilityDBReady = mirrorv1alpha1.ConditionVulnerabilityDBReady
+	ConditionVulnerabilityDBReady = mirrorv1.ConditionVulnerabilityDBReady
 	// ConditionSyncQueued is True on a mirror while one of its sync Jobs
 	// waits for a free slot under a concurrency cap.
-	ConditionSyncQueued = mirrorv1alpha1.ConditionSyncQueued
+	ConditionSyncQueued = mirrorv1.ConditionSyncQueued
 	// ConditionActive reports whether a VulnerabilityException applies.
-	ConditionActive = mirrorv1alpha1.ConditionActive
+	ConditionActive = mirrorv1.ConditionActive
 )
 
 // Condition reasons.
 const (
-	ReasonReady                        = mirrorv1alpha1.ReasonReady
-	ReasonSecretNotFound               = mirrorv1alpha1.ReasonSecretNotFound
-	ReasonInvalidSecret                = mirrorv1alpha1.ReasonInvalidSecret
-	ReasonTargetNotReady               = mirrorv1alpha1.ReasonTargetNotReady
-	ReasonProjectNotAllowed            = mirrorv1alpha1.ReasonProjectNotAllowed
-	ReasonSourceNotAllowed             = mirrorv1alpha1.ReasonSourceNotAllowed
-	ReasonInvalidSpec                  = mirrorv1alpha1.ReasonInvalidSpec
-	ReasonTargetConflict               = mirrorv1alpha1.ReasonTargetConflict
-	ReasonSynced                       = mirrorv1alpha1.ReasonSynced
-	ReasonRescanned                    = mirrorv1alpha1.ReasonRescanned
-	ReasonRescanFailed                 = mirrorv1alpha1.ReasonRescanFailed
-	ReasonTruncated                    = mirrorv1alpha1.ReasonTruncated
-	ReasonNoTagsSelected               = mirrorv1alpha1.ReasonNoTagsSelected
-	ReasonTagNotFound                  = mirrorv1alpha1.ReasonTagNotFound
-	ReasonSyncFailed                   = mirrorv1alpha1.ReasonSyncFailed
-	ReasonConfigRejected               = mirrorv1alpha1.ReasonConfigRejected
-	ReasonCrashed                      = mirrorv1alpha1.ReasonCrashed
-	ReasonOwnershipConflict            = mirrorv1alpha1.ReasonOwnershipConflict
-	ReasonRepositoryOverrideNotAllowed = mirrorv1alpha1.ReasonRepositoryOverrideNotAllowed
-	ReasonAmbiguousAllowedSources      = mirrorv1alpha1.ReasonAmbiguousAllowedSources
-	ReasonScheduleTooFrequent          = mirrorv1alpha1.ReasonScheduleTooFrequent
-	ReasonLimitExceeded                = mirrorv1alpha1.ReasonLimitExceeded
-	ReasonProjectReservedForAutoMirror = mirrorv1alpha1.ReasonProjectReservedForAutoMirror
-	ReasonTagMutationPolicyNotAllowed  = mirrorv1alpha1.ReasonTagMutationPolicyNotAllowed
+	ReasonReady                        = mirrorv1.ReasonReady
+	ReasonSecretNotFound               = mirrorv1.ReasonSecretNotFound
+	ReasonInvalidSecret                = mirrorv1.ReasonInvalidSecret
+	ReasonTargetNotReady               = mirrorv1.ReasonTargetNotReady
+	ReasonProjectNotAllowed            = mirrorv1.ReasonProjectNotAllowed
+	ReasonSourceNotAllowed             = mirrorv1.ReasonSourceNotAllowed
+	ReasonInvalidSpec                  = mirrorv1.ReasonInvalidSpec
+	ReasonTargetConflict               = mirrorv1.ReasonTargetConflict
+	ReasonSynced                       = mirrorv1.ReasonSynced
+	ReasonRescanned                    = mirrorv1.ReasonRescanned
+	ReasonRescanFailed                 = mirrorv1.ReasonRescanFailed
+	ReasonTruncated                    = mirrorv1.ReasonTruncated
+	ReasonNoTagsSelected               = mirrorv1.ReasonNoTagsSelected
+	ReasonTagNotFound                  = mirrorv1.ReasonTagNotFound
+	ReasonSyncFailed                   = mirrorv1.ReasonSyncFailed
+	ReasonConfigRejected               = mirrorv1.ReasonConfigRejected
+	ReasonCrashed                      = mirrorv1.ReasonCrashed
+	ReasonOwnershipConflict            = mirrorv1.ReasonOwnershipConflict
+	ReasonRepositoryOverrideNotAllowed = mirrorv1.ReasonRepositoryOverrideNotAllowed
+	ReasonAmbiguousAllowedSources      = mirrorv1.ReasonAmbiguousAllowedSources
+	ReasonScheduleTooFrequent          = mirrorv1.ReasonScheduleTooFrequent
+	ReasonLimitExceeded                = mirrorv1.ReasonLimitExceeded
+	ReasonProjectReservedForAutoMirror = mirrorv1.ReasonProjectReservedForAutoMirror
+	ReasonTagMutationPolicyNotAllowed  = mirrorv1.ReasonTagMutationPolicyNotAllowed
 	// ReasonConcurrencyLimit is the reason of the SyncQueued condition;
 	// ReasonSyncQueued is the Event reason.
-	ReasonConcurrencyLimit = mirrorv1alpha1.ReasonConcurrencyLimit
-	ReasonSyncQueued       = mirrorv1alpha1.ReasonSyncQueued
+	ReasonConcurrencyLimit = mirrorv1.ReasonConcurrencyLimit
+	ReasonSyncQueued       = mirrorv1.ReasonSyncQueued
 
 	// Vulnerability gate.
-	ReasonReported           = mirrorv1alpha1.ReasonReported
-	ReasonBlocked            = mirrorv1alpha1.ReasonBlocked
-	ReasonClear              = mirrorv1alpha1.ReasonClear
-	ReasonDBStale            = mirrorv1alpha1.ReasonDBStale
-	ReasonScannerUnavailable = mirrorv1alpha1.ReasonScannerUnavailable
+	ReasonReported           = mirrorv1.ReasonReported
+	ReasonBlocked            = mirrorv1.ReasonBlocked
+	ReasonClear              = mirrorv1.ReasonClear
+	ReasonDBStale            = mirrorv1.ReasonDBStale
+	ReasonScannerUnavailable = mirrorv1.ReasonScannerUnavailable
 	// ReasonNotConfigured: the gate is enabled but has no scanner URL, or
 	// no client image and version.
-	ReasonNotConfigured   = mirrorv1alpha1.ReasonNotConfigured
-	ReasonVersionMismatch = mirrorv1alpha1.ReasonVersionMismatch
-	ReasonScanFailed      = mirrorv1alpha1.ReasonScanFailed
+	ReasonNotConfigured   = mirrorv1.ReasonNotConfigured
+	ReasonVersionMismatch = mirrorv1.ReasonVersionMismatch
+	ReasonScanFailed      = mirrorv1.ReasonScanFailed
 
 	// VulnerabilityException.
-	ReasonActive         = mirrorv1alpha1.ReasonActive
-	ReasonExpired        = mirrorv1alpha1.ReasonExpired
-	ReasonTooLong        = mirrorv1alpha1.ReasonTooLong
-	ReasonTargetNotFound = mirrorv1alpha1.ReasonTargetNotFound
+	ReasonActive         = mirrorv1.ReasonActive
+	ReasonExpired        = mirrorv1.ReasonExpired
+	ReasonTooLong        = mirrorv1.ReasonTooLong
+	ReasonTargetNotFound = mirrorv1.ReasonTargetNotFound
 )
 
 // CacheOptions limits the cache for the operator namespace types to that

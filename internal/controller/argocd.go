@@ -19,7 +19,7 @@ package controller
 import (
 	"strings"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 )
 
 const (
@@ -32,14 +32,14 @@ const (
 	annotationArgoCompare    = "argocd.argoproj.io/compare-options"
 	annotationArgoSync       = "argocd.argoproj.io/sync-options"
 
-	reasonTrackingMismatch = mirrorv1alpha1.EventReasonArgoCDTrackingMismatch
+	reasonTrackingMismatch = mirrorv1.EventReasonArgoCDTrackingMismatch
 )
 
 // argoTracking returns the labels and annotations that show a mirror's
 // CronJob in the Argo CD app of the mirror, with sync, prune and delete
 // switched off. A tracking id that names another object yields nothing and
 // is returned as mismatch.
-func argoTracking(mode, instanceLabel string, m *mirrorv1alpha1.ArtifactMirror, namespace, cronJob string) (labels, annotations map[string]string, mismatch string) {
+func argoTracking(mode, instanceLabel string, m *mirrorv1.ArtifactMirror, namespace, cronJob string) (labels, annotations map[string]string, mismatch string) {
 	if mode != ArgoCDTrackingInherit {
 		return nil, nil, ""
 	}

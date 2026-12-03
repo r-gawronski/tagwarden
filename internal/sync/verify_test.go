@@ -40,7 +40,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/static"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 
-	"github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/tags"
 	"github.com/r-gawronski/tagwarden/internal/verify"
 )
@@ -140,7 +140,7 @@ func (s signer) signBundle(t *testing.T, repo name.Repository, d v1.Hash, subjec
 
 const signPredicate = "https://sigstore.dev/cosign/sign/v1"
 
-func verifyReq(src, dst *testRegistry, p *verify.Policy, action v1alpha1.VerificationAction) Request {
+func verifyReq(src, dst *testRegistry, p *verify.Policy, action mirrorv1.VerificationAction) Request {
 	return Request{
 		Source: src.repo, Target: dst.repo,
 		Policy: tags.Policy{Tags: []string{v100}},
@@ -154,7 +154,7 @@ func TestVerifySignedTagIsCopied(t *testing.T) {
 	d := push(t, src.repo, v100, image(t))
 	s.signLegacy(t, src.repo, d, d)
 
-	res, err := Run(context.Background(), verifyReq(src, dst, s.policy(t), v1alpha1.VerificationActionBlock))
+	res, err := Run(context.Background(), verifyReq(src, dst, s.policy(t), mirrorv1.VerificationActionBlock))
 	if err != nil {
 		t.Fatalf("Run: %v (%+v)", err, res)
 	}
@@ -183,7 +183,7 @@ func TestVerifyBlockCopiesNothingOfFailingTags(t *testing.T) {
 			src, dst := newRegistry(t, regOpts{referrers: true}), newRegistry(t, regOpts{referrers: true})
 			d := push(t, src.repo, v100, image(t))
 			sign(t, src.repo, d)
-			res, err := Run(context.Background(), verifyReq(src, dst, good.policy(t), v1alpha1.VerificationActionBlock))
+			res, err := Run(context.Background(), verifyReq(src, dst, good.policy(t), mirrorv1.VerificationActionBlock))
 			if ue := (*UnverifiedError)(nil); !errors.As(err, &ue) || len(ue.Tags) != 1 {
 				t.Fatalf("Run: %v, want an UnverifiedError for one tag", err)
 			}
@@ -206,7 +206,7 @@ func TestVerifyBlockCopiesNothingOfFailingTags(t *testing.T) {
 func TestVerifyReasons(t *testing.T) {
 	src, dst := newRegistry(t, regOpts{referrers: true}), newRegistry(t, regOpts{referrers: true})
 	push(t, src.repo, v100, image(t))
-	res, _ := Run(context.Background(), verifyReq(src, dst, newSigner(t).policy(t), v1alpha1.VerificationActionBlock))
+	res, _ := Run(context.Background(), verifyReq(src, dst, newSigner(t).policy(t), mirrorv1.VerificationActionBlock))
 	if got := res.Unverified[0].Signature.Reason; got != verify.NoSignature {
 		t.Fatalf("unsigned: %q", got)
 	}
@@ -215,7 +215,7 @@ func TestVerifyReasons(t *testing.T) {
 func TestVerifyReportCopiesAndReports(t *testing.T) {
 	src, dst := newRegistry(t, regOpts{referrers: true}), newRegistry(t, regOpts{referrers: true})
 	d := push(t, src.repo, v100, image(t))
-	res, err := Run(context.Background(), verifyReq(src, dst, newSigner(t).policy(t), v1alpha1.VerificationActionReport))
+	res, err := Run(context.Background(), verifyReq(src, dst, newSigner(t).policy(t), mirrorv1.VerificationActionReport))
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -233,7 +233,7 @@ func TestVerifyReportCopiesAndReports(t *testing.T) {
 func TestVerifyPresentTagIsCheckedAndNeverUntagged(t *testing.T) {
 	src, dst := newRegistry(t, regOpts{referrers: true}), newRegistry(t, regOpts{referrers: true})
 	d := push(t, src.repo, v100, image(t))
-	req := verifyReq(src, dst, newSigner(t).policy(t), v1alpha1.VerificationActionBlock)
+	req := verifyReq(src, dst, newSigner(t).policy(t), mirrorv1.VerificationActionBlock)
 	plain := req
 	plain.Verify = nil
 	if _, err := Run(context.Background(), plain); err != nil {
@@ -256,8 +256,8 @@ func TestVerifyMutatedTagIsVerifiedBeforeItMoves(t *testing.T) {
 	s := newSigner(t)
 	old := push(t, src.repo, v100, image(t))
 	s.signLegacy(t, src.repo, old, old)
-	req := verifyReq(src, dst, s.policy(t), v1alpha1.VerificationActionBlock)
-	req.OnTagMutation = v1alpha1.OnTagMutationOverwrite
+	req := verifyReq(src, dst, s.policy(t), mirrorv1.VerificationActionBlock)
+	req.OnTagMutation = mirrorv1.OnTagMutationOverwrite
 	if _, err := Run(context.Background(), req); err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +291,7 @@ func verifyIndexAndBundle(t *testing.T, api bool) {
 	d := push(t, src.repo, v100, idx)
 	desc := must(partial.Descriptor(idx))
 	s.signBundle(t, src.repo, d, *desc, signPredicate)
-	res, err := Run(context.Background(), verifyReq(src, dst, s.policy(t), v1alpha1.VerificationActionBlock))
+	res, err := Run(context.Background(), verifyReq(src, dst, s.policy(t), mirrorv1.VerificationActionBlock))
 	if err != nil || len(res.Copied) != 1 || !res.Copied[0].Signature.Verified() {
 		t.Fatalf("%v %+v", err, res)
 	}
@@ -310,7 +310,7 @@ func TestVerifyIgnoresBundleOfAnotherSubject(t *testing.T) {
 	// claims this one: the signed digest decides.
 	desc := must(partial.Descriptor(must(remote.Image(src.repo.Tag(v100)))))
 	s.signBundle(t, src.repo, od, *desc, signPredicate)
-	res, err := Run(context.Background(), verifyReq(src, dst, s.policy(t), v1alpha1.VerificationActionBlock))
+	res, err := Run(context.Background(), verifyReq(src, dst, s.policy(t), mirrorv1.VerificationActionBlock))
 	if !errors.As(err, new(*UnverifiedError)) || len(res.Unverified) != 1 {
 		t.Fatalf("%v %+v (digest %s)", err, res, d)
 	}
@@ -324,7 +324,7 @@ func TestVerifyAttestationIsNotASignature(t *testing.T) {
 	img := image(t)
 	d := push(t, src.repo, v100, img)
 	s.signBundle(t, src.repo, d, *must(partial.Descriptor(img)), "https://slsa.dev/provenance/v1")
-	res, err := Run(context.Background(), verifyReq(src, dst, s.policy(t), v1alpha1.VerificationActionBlock))
+	res, err := Run(context.Background(), verifyReq(src, dst, s.policy(t), mirrorv1.VerificationActionBlock))
 	if !errors.As(err, new(*UnverifiedError)) || len(res.Unverified) != 1 || len(res.Copied) != 0 {
 		t.Fatalf("%v %+v", err, res)
 	}
@@ -333,7 +333,7 @@ func TestVerifyAttestationIsNotASignature(t *testing.T) {
 // A run that held a tag back for its signature must not prune.
 func TestVerifyBlockedTagStopsPrune(t *testing.T) {
 	_, dst, req, owned := pruneFixture(t, regOpts{})
-	req.Verify = &Verification{Policy: newSigner(t).policy(t), Action: v1alpha1.VerificationActionBlock}
+	req.Verify = &Verification{Policy: newSigner(t).policy(t), Action: mirrorv1.VerificationActionBlock}
 	req.DeleteTag = func(context.Context, string, string) error {
 		t.Error("a tag was deleted by a run with unverified tags")
 		return nil

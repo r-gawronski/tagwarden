@@ -33,7 +33,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 	"github.com/r-gawronski/tagwarden/internal/tags"
 	"github.com/r-gawronski/tagwarden/internal/vuln"
@@ -110,12 +110,12 @@ var (
 // <namespace>-<mirror>-<hash8>, with the readable part sanitised to
 // DNS-1123 and cut so the whole name fits maxObjectName. The hash of
 // "namespace/name" keeps names unique when the readable parts collide.
-func objectName(m *mirrorv1alpha1.ArtifactMirror) string {
+func objectName(m *mirrorv1.ArtifactMirror) string {
 	return boundedName(m, maxObjectName)
 }
 
 // boundedName is objectName cut to at most limit characters.
-func boundedName(m *mirrorv1alpha1.ArtifactMirror, limit int) string {
+func boundedName(m *mirrorv1.ArtifactMirror, limit int) string {
 	sum := sha256.Sum256([]byte(m.Namespace + "/" + m.Name))
 	hash := hex.EncodeToString(sum[:])[:8]
 	readable := strings.ToLower(m.Namespace + "-" + m.Name)
@@ -133,7 +133,7 @@ func boundedName(m *mirrorv1alpha1.ArtifactMirror, limit int) string {
 // canonicalSource is the source as registry/repository with the Docker Hub
 // names folded to docker.io and the implicit library/ prefix added, so two
 // spellings of one source compare equal.
-func canonicalSource(s mirrorv1alpha1.Source) string {
+func canonicalSource(s mirrorv1.Source) string {
 	reg := syncspec.CanonicalRegistry(string(s.Registry))
 	repo := s.Repository
 	if reg == "docker.io" && !strings.Contains(repo, "/") {
@@ -148,18 +148,18 @@ var pathSafe = strings.NewReplacer("[", "", "]", "", ":", "-")
 
 // registrySegment is the path segment of a source registry in the default
 // target path.
-func registrySegment(host mirrorv1alpha1.RegistryHost) string {
+func registrySegment(host mirrorv1.RegistryHost) string {
 	return pathSafe.Replace(syncspec.CanonicalRegistry(string(host)))
 }
 
 // defaultTargetPath is the canonical source made path-safe.
-func defaultTargetPath(m *mirrorv1alpha1.ArtifactMirror) string {
+func defaultTargetPath(m *mirrorv1.ArtifactMirror) string {
 	return pathSafe.Replace(canonicalSource(m.Spec.Source))
 }
 
 // targetPath is the repository inside the project: the override, or the
 // default path.
-func targetPath(m *mirrorv1alpha1.ArtifactMirror) string {
+func targetPath(m *mirrorv1.ArtifactMirror) string {
 	if m.Spec.Target.Repository != "" {
 		return m.Spec.Target.Repository
 	}
@@ -168,17 +168,17 @@ func targetPath(m *mirrorv1alpha1.ArtifactMirror) string {
 
 // targetKey identifies the target repository of a mirror within the
 // ClusterMirrorTarget it names, for the collision index.
-func targetKey(m *mirrorv1alpha1.ArtifactMirror) string {
+func targetKey(m *mirrorv1.ArtifactMirror) string {
 	return m.Spec.TargetRef + "/" + string(m.Spec.Target.Project) + "/" + targetPath(m)
 }
 
 // targetRepo is the full target repository reference.
-func targetRepo(t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror) string {
+func targetRepo(t *mirrorv1.ClusterMirrorTarget, m *mirrorv1.ArtifactMirror) string {
 	return string(t.Spec.Registry) + "/" + string(m.Spec.Target.Project) + "/" + targetPath(m)
 }
 
 // targetAuth names the cloud provider of the target push, or "".
-func targetAuth(t *mirrorv1alpha1.ClusterMirrorTarget) string {
+func targetAuth(t *mirrorv1.ClusterMirrorTarget) string {
 	switch a := t.Spec.Auth; {
 	case a == nil:
 		return ""
@@ -193,7 +193,7 @@ func targetAuth(t *mirrorv1alpha1.ClusterMirrorTarget) string {
 }
 
 // sourceAuth names the cloud provider of a source entry, or "".
-func sourceAuth(c *mirrorv1alpha1.SourceCredential) string {
+func sourceAuth(c *mirrorv1.SourceCredential) string {
 	switch {
 	case c == nil:
 		return ""
@@ -209,25 +209,25 @@ func sourceAuth(c *mirrorv1alpha1.SourceCredential) string {
 
 // cloudAuth names the cloud providers of the target push and of the
 // mirror's source pull, "" for none.
-func cloudAuth(t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror) (target, source string) {
+func cloudAuth(t *mirrorv1.ClusterMirrorTarget, m *mirrorv1.ArtifactMirror) (target, source string) {
 	cred, _ := sourceRefs(t, string(m.Spec.Source.Registry))
 	return targetAuth(t), sourceAuth(cred)
 }
 
 // syncSpec renders the spec the sync Job reads. It holds no secret values.
 // targetMutation is the tag mutation policy of the target, Fail when unset.
-func targetMutation(t *mirrorv1alpha1.ClusterMirrorTarget) mirrorv1alpha1.OnTagMutation {
-	return cmp.Or(t.Spec.Policy.OnTagMutation, mirrorv1alpha1.OnTagMutationFail)
+func targetMutation(t *mirrorv1.ClusterMirrorTarget) mirrorv1.OnTagMutation {
+	return cmp.Or(t.Spec.Policy.OnTagMutation, mirrorv1.OnTagMutationFail)
 }
 
 // effectiveMutation is the tag mutation policy a mirror runs with: its own
 // value, else the target's. authorize has refused a value the target does
 // not allow before this is rendered.
-func effectiveMutation(t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror) mirrorv1alpha1.OnTagMutation {
+func effectiveMutation(t *mirrorv1.ClusterMirrorTarget, m *mirrorv1.ArtifactMirror) mirrorv1.OnTagMutation {
 	return cmp.Or(m.Spec.OnTagMutation, targetMutation(t))
 }
 
-func syncSpec(t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror, denied []string) syncspec.Spec {
+func syncSpec(t *mirrorv1.ClusterMirrorTarget, m *mirrorv1.ArtifactMirror, denied []string) syncspec.Spec {
 	allowed := make([]string, 0, len(t.Spec.AllowedSources))
 	for _, a := range t.Spec.AllowedSources {
 		allowed = append(allowed, string(a))
@@ -248,7 +248,7 @@ func syncSpec(t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactM
 		AllowedSources:    allowed,
 		DeniedCIDRs:       denied,
 	}
-	if m.Spec.Type == mirrorv1alpha1.ArtifactTypeHelmRepo {
+	if m.Spec.Type == mirrorv1.ArtifactTypeHelmRepo {
 		s.Type = syncspec.TypeHelmRepo
 		s.Provenance = helmProvenanceFor(t, m) != nil
 	}
@@ -274,7 +274,7 @@ func syncSpec(t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactM
 	return s
 }
 
-func tagPolicy(sel mirrorv1alpha1.TagSelector) tags.Policy {
+func tagPolicy(sel mirrorv1.TagSelector) tags.Policy {
 	p := tags.Policy{
 		Include: sel.Include, Exclude: sel.Exclude, SemverRange: sel.SemverRange,
 		AllowPrerelease: sel.AllowPrerelease, Tags: sel.Tags,
@@ -285,7 +285,7 @@ func tagPolicy(sel mirrorv1alpha1.TagSelector) tags.Policy {
 	return p
 }
 
-func mirrorMeta(m *mirrorv1alpha1.ArtifactMirror) (labels, annotations map[string]string) {
+func mirrorMeta(m *mirrorv1.ArtifactMirror) (labels, annotations map[string]string) {
 	return map[string]string{
 			LabelMirror:                    mirrorHash(m.Namespace, m.Name),
 			"app.kubernetes.io/managed-by": "tagwarden",
@@ -296,7 +296,7 @@ func mirrorMeta(m *mirrorv1alpha1.ArtifactMirror) (labels, annotations map[strin
 }
 
 // renderConfigMap sets the spec ConfigMap content.
-func renderConfigMap(cm *corev1.ConfigMap, m *mirrorv1alpha1.ArtifactMirror, spec []byte) {
+func renderConfigMap(cm *corev1.ConfigMap, m *mirrorv1.ArtifactMirror, spec []byte) {
 	cm.Labels, cm.Annotations = mirrorMeta(m)
 	cm.Data = map[string]string{specKey: string(spec)}
 }
@@ -332,14 +332,14 @@ type sidecar struct {
 	// generates no SBOMs.
 	sbom *syncspec.SBOMGenerator
 	// generator is the target's generator spec, nil for the defaults.
-	generator *mirrorv1alpha1.SBOMGenerator
+	generator *mirrorv1.SBOMGenerator
 	// scanner is the target's scanner spec, nil for the defaults.
-	scanner *mirrorv1alpha1.ScannerSpec
+	scanner *mirrorv1.ScannerSpec
 	// token is the Secret with the server token, nil for none.
-	token *mirrorv1alpha1.TokenSecretKeyRef
+	token *mirrorv1.TokenSecretKeyRef
 	// signing is the SBOM signing key of the spec. It is mounted into the
 	// sync container only, never into the sidecar.
-	signing *mirrorv1alpha1.SBOMSigning
+	signing *mirrorv1.SBOMSigning
 }
 
 // Scan volume sizes: TMPDIR and reports need little, the Java DB of
@@ -351,7 +351,7 @@ var (
 )
 
 // sidecarResources are the scanner resources unless the target sets them.
-func sidecarResources(s *mirrorv1alpha1.ScannerSpec) corev1.ResourceRequirements {
+func sidecarResources(s *mirrorv1.ScannerSpec) corev1.ResourceRequirements {
 	if s != nil && s.Resources != nil {
 		return *s.Resources
 	}
@@ -366,7 +366,7 @@ func sidecarResources(s *mirrorv1alpha1.ScannerSpec) corev1.ResourceRequirements
 // through the spec file. sc adds the scanner sidecar of a gated Job; nil
 // renders the Job without it. waits makes its Jobs start suspended, for a
 // registry with a concurrency cap (see admission.go).
-func renderCronJob(cj *batchv1.CronJob, t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror, image string, spec []byte, sc *sidecar, trackLabels, trackAnnotations map[string]string, ret JobRetention, waits bool) {
+func renderCronJob(cj *batchv1.CronJob, t *mirrorv1.ClusterMirrorTarget, m *mirrorv1.ArtifactMirror, image string, spec []byte, sc *sidecar, trackLabels, trackAnnotations map[string]string, ret JobRetention, waits bool) {
 	labels, annotations := mirrorMeta(m)
 	labels[LabelTarget] = targetLabel(t.Name)
 	if sc != nil && sc.gate != nil {
@@ -413,7 +413,7 @@ func renderCronJob(cj *batchv1.CronJob, t *mirrorv1alpha1.ClusterMirrorTarget, m
 	}
 	volumes = append(volumes, corev1.Volume{Name: "tmp", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}})
 	mounts = append(mounts, corev1.VolumeMount{Name: "tmp", MountPath: "/tmp"})
-	addCA := func(name string, ref *mirrorv1alpha1.SecretKeyRef, file string) {
+	addCA := func(name string, ref *mirrorv1.SecretKeyRef, file string) {
 		if ref == nil {
 			return
 		}
@@ -600,14 +600,14 @@ func renderCronJob(cj *batchv1.CronJob, t *mirrorv1alpha1.ClusterMirrorTarget, m
 // the layout read-only. The security context is set by the caller.
 func scannerSidecar(sc *sidecar, volumes []corev1.Volume, mounts []corev1.VolumeMount) ([]corev1.Volume, []corev1.VolumeMount, corev1.Container) {
 	var name, image string
-	var javaDB mirrorv1alpha1.JavaDBMode
+	var javaDB mirrorv1.JavaDBMode
 	if g := sc.gate; g != nil {
 		name, image, javaDB = scannerContainer, g.Scanner.Image, g.Scanner.JavaDB
 	} else {
 		name, image, javaDB = sbomContainer, sc.sbom.Image, sc.sbom.JavaDB
 	}
 	work, scan := defaultWorkSize, scanVolumeSize
-	if javaDB == mirrorv1alpha1.JavaDBPerJob {
+	if javaDB == mirrorv1.JavaDBPerJob {
 		scan = scanVolumeSizePerJob
 	}
 	if s := sc.scanner; s != nil && s.Storage != nil {

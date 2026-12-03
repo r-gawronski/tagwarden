@@ -27,7 +27,7 @@ import (
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 
-	"github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/registry"
 	"github.com/r-gawronski/tagwarden/internal/tags"
 	"github.com/r-gawronski/tagwarden/internal/vuln"
@@ -42,16 +42,16 @@ func TestRescan(t *testing.T) {
 		noDelete   bool
 		// deleter, when set, becomes Request.DeleteTag.
 		deleter func(dst *testRegistry) func(ctx context.Context, tag, digest string) error
-		want    v1alpha1.VulnerableTagAction
+		want    mirrorv1.VulnerableTagAction
 		gone    bool
 		// wantErr is the one entry res.Errors must hold; UntagFailed
 		// implies "untag failed".
 		wantErr string
 	}{
-		{name: "report keeps the tag", want: v1alpha1.VulnerableKept},
-		{name: "untag deletes an untaggable tag", untag: true, untaggable: []string{v100}, want: v1alpha1.VulnerableUntagged, gone: true},
-		{name: "untag refuses a tag the rules keep", untag: true, untaggable: []string{cleanTag}, want: v1alpha1.VulnerableUntagRefused},
-		{name: "untag falls back without tag delete", untag: true, untaggable: []string{v100}, noDelete: true, want: v1alpha1.VulnerableUntagFailed},
+		{name: "report keeps the tag", want: mirrorv1.VulnerableKept},
+		{name: "untag deletes an untaggable tag", untag: true, untaggable: []string{v100}, want: mirrorv1.VulnerableUntagged, gone: true},
+		{name: "untag refuses a tag the rules keep", untag: true, untaggable: []string{cleanTag}, want: mirrorv1.VulnerableUntagRefused},
+		{name: "untag falls back without tag delete", untag: true, untaggable: []string{v100}, noDelete: true, want: mirrorv1.VulnerableUntagFailed},
 		{name: "untag uses the target deleter", untag: true, untaggable: []string{v100}, noDelete: true,
 			deleter: func(dst *testRegistry) func(context.Context, string, string) error {
 				return func(_ context.Context, tag, _ string) error {
@@ -63,15 +63,15 @@ func TestRescan(t *testing.T) {
 					}
 					return nil
 				}
-			}, want: v1alpha1.VulnerableUntagged, gone: true},
+			}, want: mirrorv1.VulnerableUntagged, gone: true},
 		{name: "untag refuses a tag the deleter does not find", untag: true, untaggable: []string{v100}, noDelete: true,
 			deleter: func(*testRegistry) func(context.Context, string, string) error {
 				return func(context.Context, string, string) error { return registry.ErrTagNotFound }
-			}, want: v1alpha1.VulnerableUntagRefused, wantErr: "untag refused"},
+			}, want: mirrorv1.VulnerableUntagRefused, wantErr: "untag refused"},
 		{name: "untag reports a deleter failure", untag: true, untaggable: []string{v100}, noDelete: true,
 			deleter: func(*testRegistry) func(context.Context, string, string) error {
 				return func(context.Context, string, string) error { return errors.New("HTTP 500") }
-			}, want: v1alpha1.VulnerableUntagFailed},
+			}, want: mirrorv1.VulnerableUntagFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// The source is empty: a re-scan reads only the target.
@@ -137,7 +137,7 @@ func TestRescan(t *testing.T) {
 				t.Fatalf("skipped %v", got)
 			}
 			wantErr := tc.wantErr
-			if tc.want == v1alpha1.VulnerableUntagFailed {
+			if tc.want == mirrorv1.VulnerableUntagFailed {
 				wantErr = "untag failed"
 			}
 			if wantErr == "" && len(res.Errors) != 0 || wantErr != "" && (len(res.Errors) != 1 || !strings.Contains(res.Errors[0], wantErr)) {
@@ -180,7 +180,7 @@ func TestRescanRefusesMovedTag(t *testing.T) {
 	if got, ok := headDigest(t, dst.repo.Tag(v100)); !ok || got != moved.String() || got == d.String() {
 		t.Fatalf("tag %q on target %v, want the moved digest %s", got, ok, moved)
 	}
-	if len(res.Untagged) != 0 || len(res.Skipped) != 1 || res.Skipped[0].Untag != v1alpha1.VulnerableUntagRefused {
+	if len(res.Untagged) != 0 || len(res.Skipped) != 1 || res.Skipped[0].Untag != mirrorv1.VulnerableUntagRefused {
 		t.Fatalf("result %+v", res)
 	}
 }

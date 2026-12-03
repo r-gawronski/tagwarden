@@ -37,7 +37,7 @@ import (
 	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 )
 
@@ -61,21 +61,21 @@ func deleteAndWait(obj client.Object) {
 	}).Should(BeTrue())
 }
 
-func newMirror(namespace, name string) *mirrorv1alpha1.ArtifactMirror {
+func newMirror(namespace, name string) *mirrorv1.ArtifactMirror {
 	m := validMirror(name)
 	m.Namespace = namespace
 	m.Spec.TargetRef = mirrorTarget
 	return m
 }
 
-func createMirror(m *mirrorv1alpha1.ArtifactMirror) {
+func createMirror(m *mirrorv1.ArtifactMirror) {
 	ExpectWithOffset(1, k8sClient.Create(ctx, m)).To(Succeed())
 	DeferCleanup(deleteAndWait, m)
 }
 
 // updateMirror reads m, applies mutate and writes it back, retrying on
 // conflicts with the controller's status updates.
-func updateMirror(m *mirrorv1alpha1.ArtifactMirror, mutate func(*mirrorv1alpha1.ArtifactMirror)) {
+func updateMirror(m *mirrorv1.ArtifactMirror, mutate func(*mirrorv1.ArtifactMirror)) {
 	ExpectWithOffset(1, retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(m), m); err != nil {
 			return err
@@ -85,9 +85,9 @@ func updateMirror(m *mirrorv1alpha1.ArtifactMirror, mutate func(*mirrorv1alpha1.
 	})).To(Succeed())
 }
 
-func mirrorReady(m *mirrorv1alpha1.ArtifactMirror) func() *metav1.Condition {
+func mirrorReady(m *mirrorv1.ArtifactMirror) func() *metav1.Condition {
 	return func() *metav1.Condition {
-		var got mirrorv1alpha1.ArtifactMirror
+		var got mirrorv1.ArtifactMirror
 		if k8sClient.Get(ctx, client.ObjectKeyFromObject(m), &got) != nil {
 			return nil
 		}
@@ -95,11 +95,11 @@ func mirrorReady(m *mirrorv1alpha1.ArtifactMirror) func() *metav1.Condition {
 	}
 }
 
-func objectKey(m *mirrorv1alpha1.ArtifactMirror) types.NamespacedName {
+func objectKey(m *mirrorv1.ArtifactMirror) types.NamespacedName {
 	return types.NamespacedName{Namespace: operatorNamespace, Name: objectName(m)}
 }
 
-func cronJob(m *mirrorv1alpha1.ArtifactMirror) func() (*batchv1.CronJob, error) {
+func cronJob(m *mirrorv1.ArtifactMirror) func() (*batchv1.CronJob, error) {
 	return func() (*batchv1.CronJob, error) {
 		var cj batchv1.CronJob
 		err := k8sClient.Get(ctx, objectKey(m), &cj)
@@ -115,9 +115,9 @@ func createMirrorFixtures() {
 	for ns, labels := range map[string]map[string]string{teamA: {teamLabel: "a"}, teamB: nil} {
 		Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns, Labels: labels}})).To(Succeed())
 	}
-	createReadyTarget(mirrorTarget, func(t *mirrorv1alpha1.ClusterMirrorTarget) {
+	createReadyTarget(mirrorTarget, func(t *mirrorv1.ClusterMirrorTarget) {
 		t.Spec.AllowedSources = append(t.Spec.AllowedSources, dockerHubHost, "169.254.169.254", "10.96.0.10")
-		t.Spec.Projects = append(t.Spec.Projects, mirrorv1alpha1.TargetProject{
+		t.Spec.Projects = append(t.Spec.Projects, mirrorv1.TargetProject{
 			Name: sharedProject, NamespaceSelector: &metav1.LabelSelector{}})
 	})
 }
@@ -143,7 +143,7 @@ var _ = Describe("ArtifactMirror Controller", func() {
 		Expect(spec.AllowedSources).To(ContainElements(k8sHost, "ghcr.io"))
 		Expect(spec.DeniedCIDRs).To(Equal([]string{deniedCIDR}))
 		Expect(spec.MaxTags).To(Equal(10000))
-		Expect(spec.OnTagMutation).To(Equal(mirrorv1alpha1.OnTagMutationFail))
+		Expect(spec.OnTagMutation).To(Equal(mirrorv1.OnTagMutationFail))
 		Expect(spec.Tags.KeepLatest).To(Equal(3))
 		Expect(spec.RequiredPlatforms).To(Equal(m.Spec.RequiredPlatforms))
 
@@ -241,7 +241,7 @@ var _ = Describe("ArtifactMirror Controller", func() {
 		sum := cj.Spec.JobTemplate.Spec.Template.Annotations[annotationSpecChecksum]
 		Expect(sum).NotTo(BeEmpty())
 
-		updateMirror(m, func(m *mirrorv1alpha1.ArtifactMirror) {
+		updateMirror(m, func(m *mirrorv1.ArtifactMirror) {
 			m.Spec.Schedule = "@hourly"
 			m.Spec.Suspend = true
 		})
@@ -250,7 +250,7 @@ var _ = Describe("ArtifactMirror Controller", func() {
 		cj, _ = cronJob(m)()
 		Expect(cj.Spec.JobTemplate.Spec.Template.Annotations[annotationSpecChecksum]).To(Equal(sum))
 
-		updateMirror(m, func(m *mirrorv1alpha1.ArtifactMirror) { m.Spec.Tags.Tags = []string{"3.9"} })
+		updateMirror(m, func(m *mirrorv1.ArtifactMirror) { m.Spec.Tags.Tags = []string{"3.9"} })
 		Eventually(func() string {
 			cj, _ := cronJob(m)()
 			return cj.Spec.JobTemplate.Spec.Template.Annotations[annotationSpecChecksum]
@@ -267,7 +267,7 @@ var _ = Describe("ArtifactMirror Controller", func() {
 		updates := writes.Load()
 
 		// A metadata change reconciles the mirror without changing its spec.
-		updateMirror(m, func(m *mirrorv1alpha1.ArtifactMirror) {
+		updateMirror(m, func(m *mirrorv1.ArtifactMirror) {
 			m.Labels = map[string]string{"example.com/touch": "1"}
 		})
 		Consistently(func() []string {
@@ -305,7 +305,7 @@ var _ = Describe("ArtifactMirror Controller", func() {
 	})
 
 	It("labels sync pods with the target and its egress mode", func() {
-		expectLabels := func(m *mirrorv1alpha1.ArtifactMirror, target, egress string) {
+		expectLabels := func(m *mirrorv1.ArtifactMirror, target, egress string) {
 			EventuallyWithOffset(1, func(g Gomega) {
 				cj, err := cronJob(m)()
 				g.Expect(err).NotTo(HaveOccurred())
@@ -340,7 +340,7 @@ var _ = Describe("ArtifactMirror Controller", func() {
 			expectLabels(proxied, mirrorTarget, EgressProxy)
 		}
 
-		t := createReadyTarget("direct-target", func(t *mirrorv1alpha1.ClusterMirrorTarget) { t.Spec.Proxy = nil })
+		t := createReadyTarget("direct-target", func(t *mirrorv1.ClusterMirrorTarget) { t.Spec.Proxy = nil })
 		direct := newMirror(teamA, "egress-direct")
 		direct.Spec.TargetRef = t.Name
 		createMirror(direct)
@@ -368,7 +368,7 @@ var _ = Describe("ArtifactMirror Controller", func() {
 
 	// legacy creates a CronJob and ConfigMap under the old tagwarden-<20 hex>
 	// name, annotated for the mirror ns/name.
-	legacy := func(m *mirrorv1alpha1.ArtifactMirror, ownerNS, ownerName string) (*batchv1.CronJob, *corev1.ConfigMap) {
+	legacy := func(m *mirrorv1.ArtifactMirror, ownerNS, ownerName string) (*batchv1.CronJob, *corev1.ConfigMap) {
 		om := metav1.ObjectMeta{Name: "tagwarden-" + mirrorHash(m.Namespace, m.Name), Namespace: operatorNamespace,
 			Labels:      map[string]string{LabelMirror: mirrorHash(m.Namespace, m.Name)},
 			Annotations: map[string]string{AnnotationMirrorNamespace: ownerNS, AnnotationMirrorName: ownerName}}
@@ -452,7 +452,7 @@ var _ = Describe("ArtifactMirror Controller", func() {
 		ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "team-a-2", Labels: map[string]string{teamLabel: "a"}}}
 		Expect(k8sClient.Create(ctx, ns)).To(Succeed())
 		m := newMirror(ns.Name, "labelled")
-		m.Spec.Target = mirrorv1alpha1.Target{Project: teamA}
+		m.Spec.Target = mirrorv1.Target{Project: teamA}
 		createMirror(m)
 		Eventually(func() error { _, err := cronJob(m)(); return err }).Should(Succeed())
 
@@ -464,7 +464,7 @@ var _ = Describe("ArtifactMirror Controller", func() {
 	})
 
 	DescribeTable("refuses a mirror and renders no CronJob",
-		func(namespace string, mutate func(*mirrorv1alpha1.ArtifactMirror), reason, message string) {
+		func(namespace string, mutate func(*mirrorv1.ArtifactMirror), reason, message string) {
 			m := newMirror(namespace, "refused")
 			mutate(m)
 			createMirror(m)
@@ -476,25 +476,25 @@ var _ = Describe("ArtifactMirror Controller", func() {
 			Expect(notFound(err)).To(BeTrue())
 			Eventually(func() []string { return recorder.Events(namespace, m.Name) }).Should(ContainElement(ContainSubstring("Warning " + reason)))
 		},
-		Entry("project not allowed for the namespace", teamB, func(m *mirrorv1alpha1.ArtifactMirror) {
+		Entry("project not allowed for the namespace", teamB, func(m *mirrorv1.ArtifactMirror) {
 			m.Spec.Target.Project = teamA
 		}, ReasonProjectNotAllowed, "does not allow namespace team-b"),
-		Entry("project not listed", teamA, func(m *mirrorv1alpha1.ArtifactMirror) {
+		Entry("project not listed", teamA, func(m *mirrorv1.ArtifactMirror) {
 			m.Spec.Target.Project = "other"
 		}, ReasonProjectNotAllowed, "not listed"),
-		Entry("source not allowed", teamA, func(m *mirrorv1alpha1.ArtifactMirror) {
+		Entry("source not allowed", teamA, func(m *mirrorv1.ArtifactMirror) {
 			m.Spec.Source.Registry = "quay.io"
 		}, ReasonSourceNotAllowed, "quay.io is not in allowedSources"),
-		Entry("metadata address as source", teamA, func(m *mirrorv1alpha1.ArtifactMirror) {
+		Entry("metadata address as source", teamA, func(m *mirrorv1.ArtifactMirror) {
 			m.Spec.Source.Registry = "169.254.169.254"
 		}, ReasonSourceNotAllowed, "internal address"),
-		Entry("service CIDR address as source", teamA, func(m *mirrorv1alpha1.ArtifactMirror) {
+		Entry("service CIDR address as source", teamA, func(m *mirrorv1.ArtifactMirror) {
 			m.Spec.Source.Registry = "10.96.0.10"
 		}, ReasonSourceNotAllowed, "denied CIDR"),
-		Entry("unknown target", teamA, func(m *mirrorv1alpha1.ArtifactMirror) {
+		Entry("unknown target", teamA, func(m *mirrorv1.ArtifactMirror) {
 			m.Spec.TargetRef = "missing"
 		}, ReasonTargetNotReady, "missing not found"),
-		Entry("tag pattern that does not compile", teamA, func(m *mirrorv1alpha1.ArtifactMirror) {
+		Entry("tag pattern that does not compile", teamA, func(m *mirrorv1.ArtifactMirror) {
 			m.Spec.Tags.Include = []string{"("}
 		}, ReasonInvalidSpec, "include"),
 	)
@@ -528,7 +528,7 @@ var _ = Describe("ArtifactMirror Controller", func() {
 		createMirror(first)
 		Eventually(mirrorReady(first)).Should(HaveField("Status", metav1.ConditionTrue))
 		oci := newMirror(teamA, "type-b")
-		oci.Spec.Type = mirrorv1alpha1.ArtifactTypeHelmOCI
+		oci.Spec.Type = mirrorv1.ArtifactTypeHelmOCI
 		oci.Spec.Target.Repository = sharedRepo + "-type"
 		createMirror(oci)
 		Eventually(mirrorReady(oci)).Should(HaveField("Status", metav1.ConditionTrue))
@@ -545,7 +545,7 @@ var _ = Describe("ArtifactMirror Controller", func() {
 		createMirror(newer)
 		Eventually(mirrorReady(newer)).Should(HaveField("Status", metav1.ConditionTrue))
 
-		updateMirror(older, func(m *mirrorv1alpha1.ArtifactMirror) { m.Spec.Target.Repository = "moved/app" })
+		updateMirror(older, func(m *mirrorv1.ArtifactMirror) { m.Spec.Target.Repository = "moved/app" })
 		Eventually(mirrorReady(newer)).Should(HaveField("Reason", ReasonTargetConflict))
 		_, err := cronJob(newer)()
 		Expect(notFound(err)).To(BeTrue())
@@ -570,7 +570,7 @@ var _ = Describe("ArtifactMirror Controller", func() {
 
 	Describe("target.repository override", func() {
 		// validMirror sets target.repository: k8s/pause.
-		shared := func(namespace, name string) *mirrorv1alpha1.ArtifactMirror {
+		shared := func(namespace, name string) *mirrorv1.ArtifactMirror {
 			m := newMirror(namespace, name)
 			m.Spec.Target.Project = sharedProject
 			return m
@@ -603,13 +603,13 @@ var _ = Describe("ArtifactMirror Controller", func() {
 
 		It("keeps a default path for its source when an older mirror squats it", func() {
 			squatter := shared(teamA, "squat-a")
-			squatter.Spec.Source = mirrorv1alpha1.Source{Registry: ghcrRegistry, Repository: "someone/nginx"}
+			squatter.Spec.Source = mirrorv1.Source{Registry: ghcrRegistry, Repository: "someone/nginx"}
 			squatter.Spec.Target.Repository = "docker.io/library/nginx"
 			createMirror(squatter)
 			Eventually(mirrorReady(squatter)).Should(HaveField("Reason", ReasonRepositoryOverrideNotAllowed))
 
 			nginx := shared(teamB, "squat-b")
-			nginx.Spec.Source = mirrorv1alpha1.Source{Registry: dockerHubHost, Repository: "nginx"}
+			nginx.Spec.Source = mirrorv1.Source{Registry: dockerHubHost, Repository: "nginx"}
 			nginx.Spec.Target.Repository = ""
 			createMirror(nginx)
 			Eventually(mirrorReady(nginx)).Should(HaveField("Status", metav1.ConditionTrue))
@@ -668,12 +668,12 @@ var _ = Describe("ArtifactMirror Controller", func() {
 // finishSyncJob creates a finished Job of m and its pod with the given sync
 // container result, the way the Job controller and kubelet would. A
 // foreign pod has no owner reference.
-func finishSyncJob(m *mirrorv1alpha1.ArtifactMirror, name string, at time.Time, exitCode int32, message string, foreignPod bool) {
+func finishSyncJob(m *mirrorv1.ArtifactMirror, name string, at time.Time, exitCode int32, message string, foreignPod bool) {
 	finishJob(m, name, at, exitCode, message, foreignPod, "")
 }
 
 // finishJob is finishSyncJob for a Job with an AnnotationTrigger value.
-func finishJob(m *mirrorv1alpha1.ArtifactMirror, name string, at time.Time, exitCode int32, message string, foreignPod bool, trigger string) {
+func finishJob(m *mirrorv1.ArtifactMirror, name string, at time.Time, exitCode int32, message string, foreignPod bool, trigger string) {
 	labels, annotations := mirrorMeta(m)
 	if trigger != "" {
 		annotations[AnnotationTrigger] = trigger
@@ -731,7 +731,7 @@ func finishJob(m *mirrorv1alpha1.ArtifactMirror, name string, at time.Time, exit
 }
 
 var _ = Describe("ArtifactMirror sync status", Ordered, func() {
-	var m *mirrorv1alpha1.ArtifactMirror
+	var m *mirrorv1.ArtifactMirror
 	var jobs int
 	start := time.Now().Add(-time.Hour).Truncate(time.Second)
 	digest := "sha256:" + strings.Repeat("a", 64)
@@ -749,8 +749,8 @@ var _ = Describe("ArtifactMirror sync status", Ordered, func() {
 		return at
 	}
 
-	status := func() mirrorv1alpha1.ArtifactMirrorStatus {
-		var got mirrorv1alpha1.ArtifactMirror
+	status := func() mirrorv1.ArtifactMirrorStatus {
+		var got mirrorv1.ArtifactMirror
 		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(m), &got)).To(Succeed())
 		return got.Status
 	}
@@ -763,7 +763,7 @@ var _ = Describe("ArtifactMirror sync status", Ordered, func() {
 		st := status()
 		Expect(st.LastSyncTime.Time).To(BeTemporally("==", at))
 		Expect(st.LastSuccessfulSyncTime.Time).To(BeTemporally("==", at))
-		Expect(st.Synced).To(Equal([]mirrorv1alpha1.SyncedTag{{Tag: v310, Digest: digest}, {Tag: "3.9", Digest: digest}}))
+		Expect(st.Synced).To(Equal([]mirrorv1.SyncedTag{{Tag: v310, Digest: digest}, {Tag: "3.9", Digest: digest}}))
 		Expect(meta.IsStatusConditionTrue(st.Conditions, ConditionReady)).To(BeTrue())
 		Eventually(func() []string { return recorder.Events(teamA, m.Name) }).Should(ContainElement(HaveSuffix("Normal Synced copied 1, skipped 1, mutated 0, failed 0")))
 	})
@@ -812,8 +812,8 @@ var _ = Describe("ArtifactMirror sync status", Ordered, func() {
 var _ = Describe("naming", func() {
 	DescribeTable("default target path",
 		func(registry, repository, want string) {
-			m := &mirrorv1alpha1.ArtifactMirror{Spec: mirrorv1alpha1.ArtifactMirrorSpec{
-				Source: mirrorv1alpha1.Source{Registry: mirrorv1alpha1.RegistryHost(registry), Repository: repository},
+			m := &mirrorv1.ArtifactMirror{Spec: mirrorv1.ArtifactMirrorSpec{
+				Source: mirrorv1.Source{Registry: mirrorv1.RegistryHost(registry), Repository: repository},
 			}}
 			Expect(targetPath(m)).To(Equal(want))
 		},
@@ -847,12 +847,12 @@ var _ = Describe("naming", func() {
 
 	It("sanitises and bounds generated names", func() {
 		long := strings.Repeat("a", 80)
-		mk := func(ns, n string) *mirrorv1alpha1.ArtifactMirror {
+		mk := func(ns, n string) *mirrorv1.ArtifactMirror {
 			m := validMirror(n)
 			m.Namespace = ns
 			return m
 		}
-		for _, m := range []*mirrorv1alpha1.ArtifactMirror{
+		for _, m := range []*mirrorv1.ArtifactMirror{
 			mk(long, long), mk("team", long), mk(strings.Repeat("a-", 40), "b"),
 			mk("Team.A", "My_Mirror.v1"), mk("x", "--y--"),
 		} {
@@ -868,20 +868,20 @@ var _ = Describe("naming", func() {
 
 	Describe("onTagMutation", Ordered, func() {
 		// mutationMirror runs against a target that sets Fail and allows Overwrite.
-		var target *mirrorv1alpha1.ClusterMirrorTarget
+		var target *mirrorv1.ClusterMirrorTarget
 		BeforeAll(func() {
-			target = createReadyTarget("mutation-target", func(t *mirrorv1alpha1.ClusterMirrorTarget) {
-				t.Spec.Policy.AllowedOnTagMutation = []mirrorv1alpha1.OnTagMutation{mirrorv1alpha1.OnTagMutationOverwrite}
+			target = createReadyTarget("mutation-target", func(t *mirrorv1.ClusterMirrorTarget) {
+				t.Spec.Policy.AllowedOnTagMutation = []mirrorv1.OnTagMutation{mirrorv1.OnTagMutationOverwrite}
 			})
 		})
-		mutationMirror := func(name string, want mirrorv1alpha1.OnTagMutation) *mirrorv1alpha1.ArtifactMirror {
+		mutationMirror := func(name string, want mirrorv1.OnTagMutation) *mirrorv1.ArtifactMirror {
 			m := newMirror(teamA, name)
 			m.Spec.TargetRef = target.Name
 			m.Spec.OnTagMutation = want
 			createMirror(m)
 			return m
 		}
-		rendered := func(m *mirrorv1alpha1.ArtifactMirror) mirrorv1alpha1.OnTagMutation {
+		rendered := func(m *mirrorv1.ArtifactMirror) mirrorv1.OnTagMutation {
 			var cm corev1.ConfigMap
 			Eventually(func() error { return k8sClient.Get(ctx, objectKey(m), &cm) }).Should(Succeed())
 			spec, err := syncspec.Decode(bytes.NewReader([]byte(cm.Data["spec.json"])))
@@ -892,23 +892,23 @@ var _ = Describe("naming", func() {
 		It("uses the target policy when the mirror sets none", func() {
 			m := mutationMirror("mutation-unset", "")
 			Eventually(mirrorReady(m)).Should(HaveField("Status", metav1.ConditionTrue))
-			Expect(rendered(m)).To(Equal(mirrorv1alpha1.OnTagMutationFail))
+			Expect(rendered(m)).To(Equal(mirrorv1.OnTagMutationFail))
 		})
 
 		It("uses a value the target allows", func() {
-			m := mutationMirror("mutation-allowed", mirrorv1alpha1.OnTagMutationOverwrite)
+			m := mutationMirror("mutation-allowed", mirrorv1.OnTagMutationOverwrite)
 			Eventually(mirrorReady(m)).Should(HaveField("Status", metav1.ConditionTrue))
-			Expect(rendered(m)).To(Equal(mirrorv1alpha1.OnTagMutationOverwrite))
+			Expect(rendered(m)).To(Equal(mirrorv1.OnTagMutationOverwrite))
 		})
 
 		It("always allows the value the target already sets", func() {
-			m := mutationMirror("mutation-equal", mirrorv1alpha1.OnTagMutationFail)
+			m := mutationMirror("mutation-equal", mirrorv1.OnTagMutationFail)
 			Eventually(mirrorReady(m)).Should(HaveField("Status", metav1.ConditionTrue))
-			Expect(rendered(m)).To(Equal(mirrorv1alpha1.OnTagMutationFail))
+			Expect(rendered(m)).To(Equal(mirrorv1.OnTagMutationFail))
 		})
 
 		It("refuses a value the target does not allow and renders no CronJob", func() {
-			m := mutationMirror("mutation-refused", mirrorv1alpha1.OnTagMutationIgnore)
+			m := mutationMirror("mutation-refused", mirrorv1.OnTagMutationIgnore)
 			Eventually(mirrorReady(m)).Should(And(
 				HaveField("Status", metav1.ConditionFalse),
 				HaveField("Reason", ReasonTagMutationPolicyNotAllowed),

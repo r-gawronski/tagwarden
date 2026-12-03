@@ -21,7 +21,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/verify"
 )
 
@@ -41,7 +41,7 @@ const (
 // signature.
 type Verification struct {
 	// Action is Block or Report.
-	Action  v1alpha1.VerificationAction `json:"action"`
+	Action  mirrorv1.VerificationAction `json:"action"`
 	Keyless []VerifyIdentity            `json:"keyless,omitempty"`
 	// Keys are PEM public keys. They are public, so they travel in the spec.
 	Keys []string `json:"keys,omitempty"`
@@ -65,7 +65,7 @@ type TrustedRoot struct {
 
 func (v *Verification) validate() error {
 	switch v.Action {
-	case v1alpha1.VerificationActionBlock, v1alpha1.VerificationActionReport:
+	case mirrorv1.VerificationActionBlock, mirrorv1.VerificationActionReport:
 	default:
 		return fmt.Errorf("action: unknown value %q", v.Action)
 	}
@@ -97,7 +97,7 @@ const MaxUnverifiedTags = 10
 // MaxUnverifiedTags unverified ones, newest first, and is cut before the
 // synced tags when the report does not fit.
 type VerifyReport struct {
-	Action     v1alpha1.VerificationAction `json:"action"`
+	Action     mirrorv1.VerificationAction `json:"action"`
 	Verified   int                         `json:"verified"`
 	Unverified int                         `json:"unverified"`
 	Tags       []UnverifiedTag             `json:"tags,omitempty"`
@@ -121,7 +121,7 @@ func validateVerification(r Report) error {
 	switch {
 	case r.V != ReportVersionGate:
 		return errors.New("report: verification fields in version 1")
-	case v.Action != v1alpha1.VerificationActionBlock && v.Action != v1alpha1.VerificationActionReport:
+	case v.Action != mirrorv1.VerificationActionBlock && v.Action != mirrorv1.VerificationActionReport:
 		return errors.New("report: invalid verification action")
 	case min(v.Verified, v.Unverified) < 0, len(v.Tags) > MaxUnverifiedTags, len(v.Tags) > v.Unverified:
 		return errors.New("report: invalid verification counts")

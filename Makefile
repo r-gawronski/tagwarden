@@ -371,7 +371,7 @@ helm: manifests kustomize kubebuilder ## Regenerate the Helm chart in dist/chart
 # Kubernetes schemas kubeconform validates against. Tagwarden kinds are
 # checked by test/chart, CRDs come from controller-gen.
 KUBECONFORM_K8S_VERSION ?= 1.35.0
-CHART_API_VERSIONS = --api-versions mirror.tagwarden.dev/v1alpha1
+CHART_API_VERSIONS = --api-versions mirror.tagwarden.dev/v1
 
 # promtool runs the PrometheusRule unit tests. The release tarball is checked
 # against test/chart/promtool.sha256 (from the release's sha256sums.txt).

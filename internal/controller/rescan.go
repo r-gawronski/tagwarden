@@ -31,7 +31,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 )
 
 const (
@@ -55,7 +55,7 @@ const rescanSuffix = len("-rescan-") + 10
 // a mirror are interval apart, at an offset taken from its namespace and
 // name, so the re-scans of a target's mirrors spread over the interval
 // instead of starting together.
-func nextRescan(m *mirrorv1alpha1.ArtifactMirror, base time.Time, interval time.Duration) time.Time {
+func nextRescan(m *mirrorv1.ArtifactMirror, base time.Time, interval time.Duration) time.Time {
 	sum := sha256.Sum256([]byte(m.Namespace + "/" + m.Name))
 	phase := int64(binary.BigEndian.Uint64(sum[:8]) % uint64(interval)) //nolint:gosec // interval is positive
 	k := (base.UnixNano()-phase)/int64(interval) + 1
@@ -68,7 +68,7 @@ func nextRescan(m *mirrorv1alpha1.ArtifactMirror, base time.Time, interval time.
 // waits while a Job of the mirror runs; in addition at most
 // maxRescansPerTarget re-scans of the target run at once. The Job comes
 // from the CronJob template with the fixed argument --rescan.
-func (r *ArtifactMirrorReconciler) rescan(ctx context.Context, t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror,
+func (r *ArtifactMirrorReconciler) rescan(ctx context.Context, t *mirrorv1.ClusterMirrorTarget, m *mirrorv1.ArtifactMirror,
 	cj *batchv1.CronJob, ev *pending) (ctrl.Result, error) {
 	g := gateOf(t)
 	if g == nil || g.RescanInterval == nil || g.RescanInterval.Duration <= 0 || m.Spec.Suspend {
@@ -127,7 +127,7 @@ func (r *ArtifactMirrorReconciler) rescan(ctx context.Context, t *mirrorv1alpha1
 	}
 	now := metav1.Now()
 	m.Status.LastRescan = &now
-	ev.add(corev1.EventTypeNormal, mirrorv1alpha1.EventReasonRescanStarted, "Rescan", fmt.Sprintf("Created Job %s/%s", job.Namespace, job.Name))
+	ev.add(corev1.EventTypeNormal, mirrorv1.EventReasonRescanStarted, "Rescan", fmt.Sprintf("Created Job %s/%s", job.Namespace, job.Name))
 	return ctrl.Result{RequeueAfter: time.Until(nextRescan(m, now.Time, interval))}, nil
 }
 

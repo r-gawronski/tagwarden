@@ -27,7 +27,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	dto "github.com/prometheus/client_model/go"
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 )
 
@@ -44,12 +44,12 @@ func sbomFailure(tag, reason string, published bool) syncspec.SBOMFailure {
 	return syncspec.SBOMFailure{Tag: tag, Digest: hexDigest("1"), Reason: reason, Published: published}
 }
 
-func sbomCond(m *mirrorv1alpha1.ArtifactMirror) *metav1.Condition {
+func sbomCond(m *mirrorv1.ArtifactMirror) *metav1.Condition {
 	return meta.FindStatusCondition(m.Status.Conditions, ConditionSBOM)
 }
 
 func TestApplySBOM(t *testing.T) {
-	m := &mirrorv1alpha1.ArtifactMirror{}
+	m := &mirrorv1.ArtifactMirror{}
 	m.Spec.TargetRef = sbomStatusTarget
 	var ev pending
 
@@ -123,7 +123,7 @@ func TestApplySBOMReasonsAndCap(t *testing.T) {
 		{"unpublished first", []syncspec.SBOMFailure{sbomFailure("1", syncspec.SBOMMissing, true),
 			sbomFailure("2", syncspec.SBOMAttachFailed, false)}, ReasonSBOMAttachFailed},
 	} {
-		m := &mirrorv1alpha1.ArtifactMirror{}
+		m := &mirrorv1.ArtifactMirror{}
 		applySBOM(m, sbomReport(0, tc.failures...), false, nil, &pending{})
 		if c := sbomCond(m); c.Reason != tc.want {
 			t.Errorf("%s: reason %s, want %s", tc.name, c.Reason, tc.want)
@@ -136,7 +136,7 @@ func TestApplySBOMReasonsAndCap(t *testing.T) {
 	}
 	rep := sbomReport(0, failures...)
 	rep.SBOMFailed = 15
-	m := &mirrorv1alpha1.ArtifactMirror{}
+	m := &mirrorv1.ArtifactMirror{}
 	applySBOM(m, rep, false, nil, &pending{})
 	if c := sbomCond(m); len(c.Message) > maxGateMessage || !strings.HasPrefix(c.Message, sbomNotPublished) || !strings.HasSuffix(c.Message, "...") {
 		t.Errorf("message of %d bytes: %q", len(c.Message), c.Message)
@@ -180,7 +180,7 @@ func TestRecordSBOM(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			job := finishedJobAt("j", tc.trigger, t0)
 			job.Spec.Template.Labels = map[string]string{LabelSBOM: tc.label}
-			m := &mirrorv1alpha1.ArtifactMirror{}
+			m := &mirrorv1.ArtifactMirror{}
 			m.Namespace, m.Name = "ns", "m"
 			var ev pending
 			r := &ArtifactMirrorReconciler{}
@@ -198,7 +198,7 @@ func TestSBOMFailureFailsSync(t *testing.T) {
 	t0 := time.Date(2026, 11, 4, 10, 0, 0, 0, time.UTC)
 	rep := sbomReport(0, sbomFailure(sbomTag, syncspec.SBOMGenerationFailed, false))
 	rep.Failed = 1
-	m := &mirrorv1alpha1.ArtifactMirror{}
+	m := &mirrorv1.ArtifactMirror{}
 	job := finishedJobAt("j", "", t0)
 	job.Status.Conditions[0].Type = batchv1.JobFailed
 	recordJob(m, job, finished(job), termination(t, syncspec.ExitSyncFailed, &rep), false, &pending{})
@@ -213,7 +213,7 @@ func TestRelaySBOMMissing(t *testing.T) {
 	r := &AutoMirrorReconciler{Recorder: rec}
 	pod := &corev1.Pod{}
 	pod.Namespace, pod.Name = "ns", "p"
-	cur := &mirrorv1alpha1.ArtifactMirror{}
+	cur := &mirrorv1.ArtifactMirror{}
 	cur.Namespace, cur.Name = "ns", "gen"
 	set := func(c metav1.Condition) { meta.SetStatusCondition(&cur.Status.Conditions, c) }
 	set(metav1.Condition{Type: ConditionSynced, Status: metav1.ConditionFalse, Reason: ReasonSyncFailed, Message: "failed 1"})

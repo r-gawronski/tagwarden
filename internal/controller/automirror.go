@@ -47,7 +47,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/controller-runtime/pkg/source"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 )
 
 const (
@@ -62,16 +62,16 @@ const (
 
 // Event reasons on pods.
 const (
-	reasonMirrorRequested    = mirrorv1alpha1.EventReasonMirrorRequested
-	reasonMirrorRefused      = mirrorv1alpha1.EventReasonMirrorRefused
-	reasonAutoMirrorDisabled = mirrorv1alpha1.EventReasonAutoMirrorDisabled
-	reasonAlreadyMirrored    = mirrorv1alpha1.EventReasonAlreadyMirrored
-	reasonTooManyTags        = mirrorv1alpha1.EventReasonTooManyTags
-	reasonQuotaExceeded      = mirrorv1alpha1.EventReasonQuotaExceeded
-	reasonNameConflict       = mirrorv1alpha1.EventReasonNameConflict
-	reasonSyncFailed         = mirrorv1alpha1.EventReasonSyncFailed
+	reasonMirrorRequested    = mirrorv1.EventReasonMirrorRequested
+	reasonMirrorRefused      = mirrorv1.EventReasonMirrorRefused
+	reasonAutoMirrorDisabled = mirrorv1.EventReasonAutoMirrorDisabled
+	reasonAlreadyMirrored    = mirrorv1.EventReasonAlreadyMirrored
+	reasonTooManyTags        = mirrorv1.EventReasonTooManyTags
+	reasonQuotaExceeded      = mirrorv1.EventReasonQuotaExceeded
+	reasonNameConflict       = mirrorv1.EventReasonNameConflict
+	reasonSyncFailed         = mirrorv1.EventReasonSyncFailed
 	reasonProjectNotAllowed  = ReasonProjectNotAllowed
-	reasonImplicitLatest     = mirrorv1alpha1.EventReasonImplicitLatestNotSupported
+	reasonImplicitLatest     = mirrorv1.EventReasonImplicitLatestNotSupported
 )
 
 // AutoMirrorReconciler turns the tagwarden.dev/auto-mirror annotation of a
@@ -109,11 +109,11 @@ func trimPod(obj any) (any, error) {
 	t := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
 		Name: p.Name, Namespace: p.Namespace, UID: p.UID, ResourceVersion: p.ResourceVersion, DeletionTimestamp: p.DeletionTimestamp,
 	}}
-	v := p.Annotations[mirrorv1alpha1.AutoMirrorAnnotation]
+	v := p.Annotations[mirrorv1.AutoMirrorAnnotation]
 	if v == "" {
 		return t, nil
 	}
-	t.Annotations = map[string]string{mirrorv1alpha1.AutoMirrorAnnotation: v}
+	t.Annotations = map[string]string{mirrorv1.AutoMirrorAnnotation: v}
 	for _, c := range p.Spec.InitContainers {
 		t.Spec.InitContainers = append(t.Spec.InitContainers, corev1.Container{Name: c.Name, Image: c.Image})
 	}
@@ -178,13 +178,13 @@ func (r *AutoMirrorReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		r.forget(req.NamespacedName)
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
-	targetName := pod.Annotations[mirrorv1alpha1.AutoMirrorAnnotation]
+	targetName := pod.Annotations[mirrorv1.AutoMirrorAnnotation]
 	if targetName == "" || !pod.DeletionTimestamp.IsZero() {
 		r.forget(req.NamespacedName)
 		return ctrl.Result{}, nil
 	}
 
-	var t mirrorv1alpha1.ClusterMirrorTarget
+	var t mirrorv1.ClusterMirrorTarget
 	err := r.Get(ctx, types.NamespacedName{Name: targetName}, &t)
 	switch {
 	case apierrors.IsNotFound(err):
@@ -260,12 +260,12 @@ func generatedNameOf(src string) string {
 // name, the project and the default path that auto-mirror sets. A mirror
 // missing any of them, such as a generated name without the label, is a
 // user mirror.
-func isGenerated(t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror) bool {
+func isGenerated(t *mirrorv1.ClusterMirrorTarget, m *mirrorv1.ArtifactMirror) bool {
 	return t.Spec.AutoMirror != nil &&
-		m.Labels[mirrorv1alpha1.LabelGenerated] == trueValue &&
-		m.Labels[mirrorv1alpha1.LabelAutoTarget] == targetLabel(t.Name) &&
+		m.Labels[mirrorv1.LabelGenerated] == trueValue &&
+		m.Labels[mirrorv1.LabelAutoTarget] == targetLabel(t.Name) &&
 		m.Spec.TargetRef == t.Name &&
-		m.Spec.Type == mirrorv1alpha1.ArtifactTypeImage &&
+		m.Spec.Type == mirrorv1.ArtifactTypeImage &&
 		m.Spec.Target.Project == t.Spec.AutoMirror.Project &&
 		m.Spec.Target.Repository == "" &&
 		m.Name == generatedNameOf(canonicalSource(m.Spec.Source))
@@ -274,24 +274,24 @@ func isGenerated(t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.Artifa
 // projectReserved reports whether autoMirror.project of t is reserved for
 // generated mirrors: the vulnerability gate is on and can block, so a user
 // mirror there would let an image skip the block (threat model T36).
-func projectReserved(t *mirrorv1alpha1.ClusterMirrorTarget) bool {
+func projectReserved(t *mirrorv1.ClusterMirrorTarget) bool {
 	if t.Spec.AutoMirror == nil || t.Spec.AutoMirror.VulnerabilityGate == nil {
 		return false
 	}
 	g := t.Spec.AutoMirror.VulnerabilityGate
-	return g.Enabled && (g.Action == mirrorv1alpha1.GateActionBlock || g.OnScanError == mirrorv1alpha1.GateActionBlock)
+	return g.Enabled && (g.Action == mirrorv1.GateActionBlock || g.OnScanError == mirrorv1.GateActionBlock)
 }
 
 // ensure creates or extends the generated mirror of one source repository
 // and reports its state on the pod.
-func (r *AutoMirrorReconciler) ensure(ctx context.Context, pod *corev1.Pod, t *mirrorv1alpha1.ClusterMirrorTarget, s imageSource, want []string) error {
+func (r *AutoMirrorReconciler) ensure(ctx context.Context, pod *corev1.Pod, t *mirrorv1.ClusterMirrorTarget, s imageSource, want []string) error {
 	am := t.Spec.AutoMirror
-	desired := &mirrorv1alpha1.ArtifactMirror{
+	desired := &mirrorv1.ArtifactMirror{
 		ObjectMeta: metav1.ObjectMeta{Name: generatedName(s), Namespace: pod.Namespace},
-		Spec: mirrorv1alpha1.ArtifactMirrorSpec{
-			TargetRef: t.Name, Schedule: am.Schedule, Type: mirrorv1alpha1.ArtifactTypeImage,
-			Source: mirrorv1alpha1.Source{Registry: mirrorv1alpha1.RegistryHost(s.Registry), Repository: s.Repository},
-			Target: mirrorv1alpha1.Target{Project: am.Project},
+		Spec: mirrorv1.ArtifactMirrorSpec{
+			TargetRef: t.Name, Schedule: am.Schedule, Type: mirrorv1.ArtifactTypeImage,
+			Source: mirrorv1.Source{Registry: mirrorv1.RegistryHost(s.Registry), Repository: s.Repository},
+			Target: mirrorv1.Target{Project: am.Project},
 		},
 	}
 	if desired.Spec.Schedule == "" {
@@ -312,7 +312,7 @@ func (r *AutoMirrorReconciler) ensure(ctx context.Context, pod *corev1.Pod, t *m
 	}
 
 	maxTags := min(maxAutoTags, int(limitOr(limitsOf(t).MaxExplicitTags, defaultMaxExplicitTags)))
-	var cur mirrorv1alpha1.ArtifactMirror
+	var cur mirrorv1.ArtifactMirror
 	err := r.Get(ctx, client.ObjectKeyFromObject(desired), &cur)
 	switch {
 	case apierrors.IsNotFound(err):
@@ -322,9 +322,9 @@ func (r *AutoMirrorReconciler) ensure(ctx context.Context, pod *corev1.Pod, t *m
 			}
 			return err
 		}
-		var all mirrorv1alpha1.ArtifactMirrorList
+		var all mirrorv1.ArtifactMirrorList
 		if err := r.APIReader.List(ctx, &all, client.InNamespace(pod.Namespace), client.MatchingLabels{
-			mirrorv1alpha1.LabelGenerated: trueValue, mirrorv1alpha1.LabelAutoTarget: targetLabel(t.Name)}); err != nil {
+			mirrorv1.LabelGenerated: trueValue, mirrorv1.LabelAutoTarget: targetLabel(t.Name)}); err != nil {
 			return err
 		}
 		if limit := int(limitOr(am.MaxMirrorsPerNamespace, defaultAutoMaxMirrors)); len(all.Items) >= limit {
@@ -339,8 +339,8 @@ func (r *AutoMirrorReconciler) ensure(ctx context.Context, pod *corev1.Pod, t *m
 				fmt.Sprintf("%s has more than %d tags, the rest are not mirrored", state, maxTags))
 			tags = tags[:maxTags]
 		}
-		desired.Labels = map[string]string{mirrorv1alpha1.LabelGenerated: trueValue, mirrorv1alpha1.LabelAutoTarget: targetLabel(t.Name)}
-		desired.Annotations = map[string]string{mirrorv1alpha1.SyncNowAnnotation: syncNowValue()}
+		desired.Labels = map[string]string{mirrorv1.LabelGenerated: trueValue, mirrorv1.LabelAutoTarget: targetLabel(t.Name)}
+		desired.Annotations = map[string]string{mirrorv1.SyncNowAnnotation: syncNowValue()}
 		desired.Spec.Tags.Tags = tags
 		if err := r.Create(ctx, desired); apierrors.IsInvalid(err) {
 			r.report(pod, state, "invalid", corev1.EventTypeWarning, reasonInvalidImage,
@@ -354,7 +354,7 @@ func (r *AutoMirrorReconciler) ensure(ctx context.Context, pod *corev1.Pod, t *m
 		return nil
 	case err != nil:
 		return err
-	case cur.Labels[mirrorv1alpha1.LabelGenerated] != trueValue:
+	case cur.Labels[mirrorv1.LabelGenerated] != trueValue:
 		r.report(pod, state, reasonNameConflict, corev1.EventTypeWarning, reasonMirrorRefused,
 			fmt.Sprintf("%s: ArtifactMirror %s/%s exists and is not generated", reasonNameConflict, cur.Namespace, cur.Name))
 		return nil
@@ -389,7 +389,7 @@ func (r *AutoMirrorReconciler) ensure(ctx context.Context, pod *corev1.Pod, t *m
 		if next.Annotations == nil {
 			next.Annotations = map[string]string{}
 		}
-		next.Annotations[mirrorv1alpha1.SyncNowAnnotation] = syncNowValue()
+		next.Annotations[mirrorv1.SyncNowAnnotation] = syncNowValue()
 	}
 	if !equality.Semantic.DeepEqual(cur.Spec, next.Spec) || len(missing) > 0 {
 		if err := r.Patch(ctx, next, client.MergeFromWithOptions(&cur, client.MergeFromWithOptimisticLock{})); apierrors.IsInvalid(err) {
@@ -409,14 +409,14 @@ func (r *AutoMirrorReconciler) ensure(ctx context.Context, pod *corev1.Pod, t *m
 
 // userMirror returns a user-defined mirror with the source and target path
 // of desired, or nil.
-func (r *AutoMirrorReconciler) userMirror(ctx context.Context, desired *mirrorv1alpha1.ArtifactMirror) (*mirrorv1alpha1.ArtifactMirror, error) {
-	var list mirrorv1alpha1.ArtifactMirrorList
+func (r *AutoMirrorReconciler) userMirror(ctx context.Context, desired *mirrorv1.ArtifactMirror) (*mirrorv1.ArtifactMirror, error) {
+	var list mirrorv1.ArtifactMirrorList
 	if err := r.List(ctx, &list, client.InNamespace(desired.Namespace), client.MatchingFields{indexTargetKey: targetKey(desired)}); err != nil {
 		return nil, err
 	}
 	for i := range list.Items {
 		o := &list.Items[i]
-		if o.Labels[mirrorv1alpha1.LabelGenerated] != trueValue && o.DeletionTimestamp.IsZero() && conflictSource(o) == conflictSource(desired) {
+		if o.Labels[mirrorv1.LabelGenerated] != trueValue && o.DeletionTimestamp.IsZero() && conflictSource(o) == conflictSource(desired) {
 			return o, nil
 		}
 	}
@@ -426,7 +426,7 @@ func (r *AutoMirrorReconciler) userMirror(ctx context.Context, desired *mirrorv1
 // relay reports the state of a generated mirror on the pod, whatever the
 // reason: the sync path and any future gate (such as a vulnerability gate)
 // set the conditions, this controller only passes them on.
-func (r *AutoMirrorReconciler) relay(pod *corev1.Pod, state string, cur *mirrorv1alpha1.ArtifactMirror, want []string) {
+func (r *AutoMirrorReconciler) relay(pod *corev1.Pod, state string, cur *mirrorv1.ArtifactMirror, want []string) {
 	if c := meta.FindStatusCondition(cur.Status.Conditions, ConditionReady); c != nil && c.Status == metav1.ConditionFalse {
 		r.report(pod, state, "ready:"+c.Reason+c.Message, corev1.EventTypeWarning, reasonMirrorRefused,
 			fmt.Sprintf("%s: %s", c.Reason, c.Message))
@@ -468,7 +468,7 @@ func (r *AutoMirrorReconciler) relay(pod *corev1.Pod, state string, cur *mirrorv
 // so relay does not see them. Pods using other tags get nothing;
 // accepted findings are not in status.findings. Each key records an Event
 // only when its state changes, and is cleared when the outcome goes away.
-func (r *AutoMirrorReconciler) relayGate(pod *corev1.Pod, t *mirrorv1alpha1.ClusterMirrorTarget, state string, cur *mirrorv1alpha1.ArtifactMirror, want []string) {
+func (r *AutoMirrorReconciler) relayGate(pod *corev1.Pod, t *mirrorv1.ClusterMirrorTarget, state string, cur *mirrorv1.ArtifactMirror, want []string) {
 	g := gateOf(t)
 	if g == nil || meta.IsStatusConditionFalse(cur.Status.Conditions, ConditionReady) {
 		return
@@ -477,7 +477,7 @@ func (r *AutoMirrorReconciler) relayGate(pod *corev1.Pod, t *mirrorv1alpha1.Clus
 	scannerKey := state + "#scanner"
 	if c := meta.FindStatusCondition(t.Status.Conditions, ConditionScannerReady); c != nil && c.Status == metav1.ConditionFalse {
 		reason, what := reasonVulnerabilityScanFail, "images are mirrored without scan"
-		if g.OnScanError == mirrorv1alpha1.GateActionBlock {
+		if g.OnScanError == mirrorv1.GateActionBlock {
 			reason, what = reasonMirrorRefused, "images are not mirrored"
 		}
 		r.report(pod, scannerKey, c.Reason+c.Message, corev1.EventTypeWarning, reason,
@@ -489,7 +489,7 @@ func (r *AutoMirrorReconciler) relayGate(pod *corev1.Pod, t *mirrorv1alpha1.Clus
 	if c := meta.FindStatusCondition(cur.Status.Conditions, ConditionVulnerabilityGate); c != nil && c.Status == metav1.ConditionFalse &&
 		c.Reason == ReasonScannerUnavailable && strings.HasPrefix(c.Message, scannerStartPrefix) {
 		reason := reasonVulnerabilityScanFail
-		if g.OnScanError == mirrorv1alpha1.GateActionBlock {
+		if g.OnScanError == mirrorv1.GateActionBlock {
 			reason = reasonMirrorRefused
 		}
 		r.report(pod, startKey, c.Message, corev1.EventTypeWarning, reason,
@@ -499,7 +499,7 @@ func (r *AutoMirrorReconciler) relayGate(pod *corev1.Pod, t *mirrorv1alpha1.Clus
 	}
 	for _, tag := range want {
 		key := state + "#gate:" + tag
-		i := slices.IndexFunc(cur.Status.Findings, func(f mirrorv1alpha1.VulnerabilityFinding) bool { return f.Tag == tag })
+		i := slices.IndexFunc(cur.Status.Findings, func(f mirrorv1.VulnerabilityFinding) bool { return f.Tag == tag })
 		if i < 0 {
 			r.clear(pod, key)
 			continue
@@ -507,10 +507,10 @@ func (r *AutoMirrorReconciler) relayGate(pod *corev1.Pod, t *mirrorv1alpha1.Clus
 		f := cur.Status.Findings[i]
 		image := state + ":" + tag
 		var reason, msg string
-		switch blocked := f.Outcome == mirrorv1alpha1.OutcomeBlocked; {
-		case f.Verdict == mirrorv1alpha1.VerdictScanError && blocked:
+		switch blocked := f.Outcome == mirrorv1.OutcomeBlocked; {
+		case f.Verdict == mirrorv1.VerdictScanError && blocked:
 			reason, msg = reasonMirrorRefused, fmt.Sprintf("%s: %s could not be scanned and is not mirrored; %s", f.ScanError, image, see)
-		case f.Verdict == mirrorv1alpha1.VerdictScanError:
+		case f.Verdict == mirrorv1.VerdictScanError:
 			reason, msg = reasonVulnerabilityScanFail, fmt.Sprintf("%s: %s mirrored without scan; %s", f.ScanError, image, see)
 		case blocked:
 			reason, msg = reasonMirrorRefused, fmt.Sprintf("%s: %s has %s; %s", reasonVulnerabilityBlocked, image, findingSummary(f), see)
@@ -521,7 +521,7 @@ func (r *AutoMirrorReconciler) relayGate(pod *corev1.Pod, t *mirrorv1alpha1.Clus
 	}
 	for _, tag := range want {
 		key := state + "#rescan:" + tag
-		i := slices.IndexFunc(cur.Status.Vulnerable, func(v mirrorv1alpha1.VulnerableTag) bool { return v.Tag == tag })
+		i := slices.IndexFunc(cur.Status.Vulnerable, func(v mirrorv1.VulnerableTag) bool { return v.Tag == tag })
 		if i < 0 {
 			r.clear(pod, key)
 			continue
@@ -534,9 +534,9 @@ func (r *AutoMirrorReconciler) relayGate(pod *corev1.Pod, t *mirrorv1alpha1.Clus
 
 // projectRefusal returns a message when the project of autoMirror does not
 // allow the namespace of the pod, so no object is created for it.
-func (r *AutoMirrorReconciler) projectRefusal(ctx context.Context, pod *corev1.Pod, t *mirrorv1alpha1.ClusterMirrorTarget) (string, error) {
+func (r *AutoMirrorReconciler) projectRefusal(ctx context.Context, pod *corev1.Pod, t *mirrorv1.ClusterMirrorTarget) (string, error) {
 	project := t.Spec.AutoMirror.Project
-	i := slices.IndexFunc(t.Spec.Projects, func(p mirrorv1alpha1.TargetProject) bool { return p.Name == project })
+	i := slices.IndexFunc(t.Spec.Projects, func(p mirrorv1.TargetProject) bool { return p.Name == project })
 	if i < 0 {
 		return fmt.Sprintf("%s: project %s is not listed in ClusterMirrorTarget %s", reasonProjectNotAllowed, project, t.Name), nil
 	}
@@ -551,9 +551,9 @@ func (r *AutoMirrorReconciler) projectRefusal(ctx context.Context, pod *corev1.P
 	return "", nil
 }
 
-func limitsOf(t *mirrorv1alpha1.ClusterMirrorTarget) mirrorv1alpha1.TargetLimits {
+func limitsOf(t *mirrorv1.ClusterMirrorTarget) mirrorv1.TargetLimits {
 	if t.Spec.Limits == nil {
-		return mirrorv1alpha1.TargetLimits{}
+		return mirrorv1.TargetLimits{}
 	}
 	return *t.Spec.Limits
 }
@@ -581,7 +581,7 @@ func (r *AutoMirrorReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	}
 	r.Pods = podCache
 
-	has := func(o client.Object) bool { return o.GetAnnotations()[mirrorv1alpha1.AutoMirrorAnnotation] != "" }
+	has := func(o client.Object) bool { return o.GetAnnotations()[mirrorv1.AutoMirrorAnnotation] != "" }
 	// Pods matter on create, delete and when the annotation, the images or
 	// the deletion state change. An update that removes the annotation still
 	// has to clear the state.
@@ -589,7 +589,7 @@ func (r *AutoMirrorReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		CreateFunc: func(e ctrlevent.TypedCreateEvent[*corev1.Pod]) bool { return has(e.Object) },
 		UpdateFunc: func(e ctrlevent.TypedUpdateEvent[*corev1.Pod]) bool {
 			o, n := e.ObjectOld, e.ObjectNew
-			return (has(o) || has(n)) && (o.Annotations[mirrorv1alpha1.AutoMirrorAnnotation] != n.Annotations[mirrorv1alpha1.AutoMirrorAnnotation] ||
+			return (has(o) || has(n)) && (o.Annotations[mirrorv1.AutoMirrorAnnotation] != n.Annotations[mirrorv1.AutoMirrorAnnotation] ||
 				!slices.Equal(podImages(o), podImages(n)) || o.DeletionTimestamp.IsZero() != n.DeletionTimestamp.IsZero())
 		},
 		DeleteFunc:  func(e ctrlevent.TypedDeleteEvent[*corev1.Pod]) bool { return has(e.Object) },
@@ -602,14 +602,14 @@ func (r *AutoMirrorReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		}
 		var reqs []reconcile.Request
 		for i := range pods.Items {
-			if v := pods.Items[i].Annotations[mirrorv1alpha1.AutoMirrorAnnotation]; v != "" && (target == "" || v == target) {
+			if v := pods.Items[i].Annotations[mirrorv1.AutoMirrorAnnotation]; v != "" && (target == "" || v == target) {
 				reqs = append(reqs, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&pods.Items[i])})
 			}
 		}
 		return reqs
 	}
 	// The conditions that become pod Events, as one comparable string.
-	relayed := func(m *mirrorv1alpha1.ArtifactMirror) string {
+	relayed := func(m *mirrorv1.ArtifactMirror) string {
 		var out strings.Builder
 		for _, t := range []string{ConditionReady, ConditionSynced, ConditionRescanned, ConditionVulnerabilityGate} {
 			if c := meta.FindStatusCondition(m.Status.Conditions, t); c != nil {
@@ -624,11 +624,11 @@ func (r *AutoMirrorReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		}
 		return out.String()
 	}
-	isGenerated := func(o client.Object) bool { return o.GetLabels()[mirrorv1alpha1.LabelGenerated] == trueValue }
+	isGenerated := func(o client.Object) bool { return o.GetLabels()[mirrorv1.LabelGenerated] == trueValue }
 	mirrorPred := predicate.Funcs{
 		CreateFunc: func(e ctrlevent.CreateEvent) bool { return isGenerated(e.Object) },
 		UpdateFunc: func(e ctrlevent.UpdateEvent) bool {
-			o, n := e.ObjectOld.(*mirrorv1alpha1.ArtifactMirror), e.ObjectNew.(*mirrorv1alpha1.ArtifactMirror)
+			o, n := e.ObjectOld.(*mirrorv1.ArtifactMirror), e.ObjectNew.(*mirrorv1.ArtifactMirror)
 			return isGenerated(n) && (o.Generation != n.Generation || relayed(o) != relayed(n))
 		},
 		DeleteFunc:  func(e ctrlevent.DeleteEvent) bool { return isGenerated(e.Object) },
@@ -636,7 +636,7 @@ func (r *AutoMirrorReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	}
 	// Targets matter when the spec, their readiness or their scanner
 	// state changes.
-	scannerState := func(t *mirrorv1alpha1.ClusterMirrorTarget) string {
+	scannerState := func(t *mirrorv1.ClusterMirrorTarget) string {
 		if c := meta.FindStatusCondition(t.Status.Conditions, ConditionScannerReady); c != nil {
 			return string(c.Status) + c.Reason + c.Message
 		}
@@ -644,7 +644,7 @@ func (r *AutoMirrorReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	}
 	targetPred := predicate.Funcs{
 		UpdateFunc: func(e ctrlevent.UpdateEvent) bool {
-			o, n := e.ObjectOld.(*mirrorv1alpha1.ClusterMirrorTarget), e.ObjectNew.(*mirrorv1alpha1.ClusterMirrorTarget)
+			o, n := e.ObjectOld.(*mirrorv1.ClusterMirrorTarget), e.ObjectNew.(*mirrorv1.ClusterMirrorTarget)
 			return o.Generation != n.Generation ||
 				meta.IsStatusConditionTrue(o.Status.Conditions, ConditionReady) != meta.IsStatusConditionTrue(n.Status.Conditions, ConditionReady) ||
 				scannerState(o) != scannerState(n)
@@ -654,11 +654,11 @@ func (r *AutoMirrorReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("automirror").
 		WatchesRawSource(source.Kind(podCache, &corev1.Pod{}, &handler.TypedEnqueueRequestForObject[*corev1.Pod]{}, podPred)).
-		Watches(&mirrorv1alpha1.ArtifactMirror{}, handler.EnqueueRequestsFromMapFunc(
+		Watches(&mirrorv1.ArtifactMirror{}, handler.EnqueueRequestsFromMapFunc(
 			func(ctx context.Context, o client.Object) []reconcile.Request {
-				return podsOf(ctx, o.(*mirrorv1alpha1.ArtifactMirror).Spec.TargetRef, client.InNamespace(o.GetNamespace()))
+				return podsOf(ctx, o.(*mirrorv1.ArtifactMirror).Spec.TargetRef, client.InNamespace(o.GetNamespace()))
 			}), builder.WithPredicates(mirrorPred)).
-		Watches(&mirrorv1alpha1.ClusterMirrorTarget{}, handler.EnqueueRequestsFromMapFunc(
+		Watches(&mirrorv1.ClusterMirrorTarget{}, handler.EnqueueRequestsFromMapFunc(
 			func(ctx context.Context, o client.Object) []reconcile.Request {
 				return podsOf(ctx, o.GetName())
 			}), builder.WithPredicates(targetPred)).

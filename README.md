@@ -18,7 +18,7 @@ It's made for clusters that can't pull from the internet directly. Maybe
 all you have is an HTTPS proxy, and someone wants to know exactly which
 images got in. Tagwarden handles both.
 
-> **Status: alpha.** The API is `v1alpha1`, and APIs may change before v1
+> **Status: alpha.** The API is `v1` (`v1alpha1` is deprecated but still served), and may change until 1.0.0
 > ([compatibility policy](docs/compatibility.md)). Images
 > and OCI charts work today. Classic Helm repositories and signature
 > verification come next.
@@ -68,7 +68,7 @@ status.
 The platform team sets up the target once:
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ClusterMirrorTarget
 metadata:
   name: registry
@@ -89,7 +89,7 @@ A team mirrors an image. This one keeps the three newest ingress-nginx
 releases from 1.11.0 up, and only if they ship for both architectures:
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ArtifactMirror
 metadata:
   name: ingress-nginx
@@ -110,7 +110,7 @@ Helm charts stored in an OCI registry work the same way. Set
 `type: HelmOCI`:
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ArtifactMirror
 metadata:
   name: kube-prometheus-stack
@@ -131,7 +131,7 @@ and only deletes tags that the mirror created (see
 [install, Prune](docs/install.md#prune-tags-a-mirror-no-longer-selects)):
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ArtifactMirror
 metadata:
   name: ingress-nginx
@@ -250,7 +250,7 @@ Tagwarden, and your registry holds only the window you picked.
 The mirror keeps the three newest nginx releases from 1.30 up:
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ArtifactMirror
 metadata:
   name: nginx

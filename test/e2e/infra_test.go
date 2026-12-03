@@ -56,7 +56,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/test/utils"
 )
 
@@ -237,10 +237,10 @@ func cronJobName(namespace, mirror string) string {
 	return namespace + "-" + mirror + "-" + hex.EncodeToString(sum[:])[:8]
 }
 
-func getMirror(g Gomega, namespace, mirror string) *mirrorv1alpha1.ArtifactMirror {
+func getMirror(g Gomega, namespace, mirror string) *mirrorv1.ArtifactMirror {
 	out, err := utils.Run(exec.Command("kubectl", "get", "artifactmirror", mirror, "-n", namespace, "-o", "json"))
 	g.Expect(err).NotTo(HaveOccurred())
-	var m mirrorv1alpha1.ArtifactMirror
+	var m mirrorv1.ArtifactMirror
 	g.Expect(json.Unmarshal([]byte(out), &m)).To(Succeed())
 	return &m
 }

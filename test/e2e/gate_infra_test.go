@@ -46,7 +46,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/test/utils"
 )
 
@@ -277,10 +277,10 @@ func defaultGate() map[string]any {
 		"maxDBAge": nil, "scanner": nil, "rescanInterval": nil, "onVulnerableTag": nil}
 }
 
-func getTarget(g Gomega) *mirrorv1alpha1.ClusterMirrorTarget {
+func getTarget(g Gomega) *mirrorv1.ClusterMirrorTarget {
 	out, err := utils.Run(exec.Command("kubectl", "get", "clustermirrortarget", gateTarget, "-o", "json"))
 	g.Expect(err).NotTo(HaveOccurred())
-	var t mirrorv1alpha1.ClusterMirrorTarget
+	var t mirrorv1.ClusterMirrorTarget
 	g.Expect(json.Unmarshal([]byte(out), &t)).To(Succeed())
 	return &t
 }
@@ -309,7 +309,7 @@ func applyAnnotatedPod(ns string, img gateImage) {
 	b, err := json.Marshal(map[string]any{
 		"apiVersion": "v1", "kind": "Pod",
 		"metadata": map[string]any{"name": "app", "namespace": ns,
-			"annotations": map[string]string{mirrorv1alpha1.AutoMirrorAnnotation: gateTarget}},
+			"annotations": map[string]string{mirrorv1.AutoMirrorAnnotation: gateTarget}},
 		"spec": map[string]any{"containers": []any{container}},
 	})
 	Expect(err).NotTo(HaveOccurred())
@@ -317,14 +317,14 @@ func applyAnnotatedPod(ns string, img gateImage) {
 }
 
 // generated returns the generated mirror of an image in a namespace.
-func generated(g Gomega, ns string, img gateImage) *mirrorv1alpha1.ArtifactMirror {
+func generated(g Gomega, ns string, img gateImage) *mirrorv1.ArtifactMirror {
 	return getMirror(g, ns, img.generatedMirror())
 }
 
 // awaitGatedRun waits until the generated mirror has finished a run: its
 // Synced condition exists (a blocked tag leaves Synced True, see the design).
-func awaitGatedRun(ns string, img gateImage) *mirrorv1alpha1.ArtifactMirror {
-	var m *mirrorv1alpha1.ArtifactMirror
+func awaitGatedRun(ns string, img gateImage) *mirrorv1.ArtifactMirror {
+	var m *mirrorv1.ArtifactMirror
 	EventuallyWithOffset(1, func(g Gomega) {
 		m = generated(g, ns, img)
 		g.Expect(meta.FindStatusCondition(m.Status.Conditions, "Synced")).NotTo(BeNil())
@@ -350,7 +350,7 @@ func objectEvents(ns, kind, object string) map[string][]corev1.Event {
 }
 
 // findingFor returns the status.findings entry of a tag, or nil.
-func findingFor(m *mirrorv1alpha1.ArtifactMirror, tag string) *mirrorv1alpha1.VulnerabilityFinding {
+func findingFor(m *mirrorv1.ArtifactMirror, tag string) *mirrorv1.VulnerabilityFinding {
 	for i := range m.Status.Findings {
 		if m.Status.Findings[i].Tag == tag {
 			return &m.Status.Findings[i]

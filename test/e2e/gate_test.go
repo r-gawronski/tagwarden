@@ -35,7 +35,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 	"github.com/r-gawronski/tagwarden/test/utils"
 )
@@ -105,7 +105,7 @@ var _ = Describe("Vulnerability gate", Ordered, ContinueOnFailure, Label("gate")
 	// run drives one pod through the gate and returns the settled mirror.
 	// The target repository is emptied afterwards so the next spec sees the
 	// tag as new.
-	run := func(prefix string, img gateImage) (ns, pod string, m *mirrorv1alpha1.ArtifactMirror) {
+	run := func(prefix string, img gateImage) (ns, pod string, m *mirrorv1.ArtifactMirror) {
 		ns, pod = newTenant(prefix), "app"
 		DeferCleanup(func() { purgeTarget(dstHost, img.targetPath(), dstOpts) })
 		applyAnnotatedPod(ns, img)
@@ -156,7 +156,7 @@ var _ = Describe("Vulnerability gate", Ordered, ContinueOnFailure, Label("gate")
 
 	It("refuses a user mirror in the reserved project under Block", func() {
 		setGate(map[string]any{"action": "Block"})
-		kubectlApply([]byte(`{"apiVersion":"mirror.tagwarden.dev/v1alpha1","kind":"ArtifactMirror",` +
+		kubectlApply([]byte(`{"apiVersion":"mirror.tagwarden.dev/v1","kind":"ArtifactMirror",` +
 			`"metadata":{"name":"squatter","namespace":"` + e2eTeam + `"},"spec":{"targetRef":"` + gateTarget + `",` +
 			`"schedule":"0 0 1 1 *","source":{"registry":"source.example.internal:5000","repository":"e2e/app"},` +
 			`"target":{"project":"` + autoProject + `"},"tags":{"keepLatest":1}}}`))
@@ -188,9 +188,9 @@ var _ = Describe("Vulnerability gate", Ordered, ContinueOnFailure, Label("gate")
 
 			f := findingFor(m, vulnerableImage.tag)
 			Expect(f).NotTo(BeNil(), "status.findings has no entry for %s", vulnerableImage.tag)
-			Expect(f.Verdict).To(Equal(mirrorv1alpha1.VerdictFindings))
-			Expect(f.Outcome).To(Equal(mirrorv1alpha1.OutcomeCopied))
-			Expect(f.Severity).To(Equal(mirrorv1alpha1.SeverityCritical))
+			Expect(f.Verdict).To(Equal(mirrorv1.VerdictFindings))
+			Expect(f.Outcome).To(Equal(mirrorv1.OutcomeCopied))
+			Expect(f.Severity).To(Equal(mirrorv1.SeverityCritical))
 			Expect(f.TopIDs).To(ContainElement(vulnerableCVE))
 			Expect(meta.IsStatusConditionTrue(m.Status.Conditions, "VulnerabilitiesFound")).To(BeTrue())
 			Expect(condition(m.Status.Conditions, "VulnerabilityGate").Status).To(Equal(metav1.ConditionTrue))
@@ -214,7 +214,7 @@ var _ = Describe("Vulnerability gate", Ordered, ContinueOnFailure, Label("gate")
 
 			f := findingFor(m, vulnerableImage.tag)
 			Expect(f).NotTo(BeNil())
-			Expect(f.Outcome).To(Equal(mirrorv1alpha1.OutcomeBlocked))
+			Expect(f.Outcome).To(Equal(mirrorv1.OutcomeBlocked))
 			Expect(f.TopIDs).To(ContainElement(vulnerableCVE))
 			expectEvent(ns, pod, "MirrorRefused", corev1.EventTypeWarning, "VulnerabilityBlocked")
 		})
@@ -225,7 +225,7 @@ var _ = Describe("Vulnerability gate", Ordered, ContinueOnFailure, Label("gate")
 			exName := "e2e-" + ns
 			expires := time.Now().Add(3 * time.Minute).UTC().Format(time.RFC3339)
 			ex, err := json.Marshal(map[string]any{
-				"apiVersion": "mirror.tagwarden.dev/v1alpha1", "kind": "VulnerabilityException",
+				"apiVersion": "mirror.tagwarden.dev/v1", "kind": "VulnerabilityException",
 				"metadata": map[string]any{"name": exName},
 				"spec": map[string]any{
 					"targetRef": gateTarget, "namespaces": []string{ns},
@@ -263,7 +263,7 @@ var _ = Describe("Vulnerability gate", Ordered, ContinueOnFailure, Label("gate")
 			Eventually(func(g Gomega) {
 				f := findingFor(generated(g, ns, vulnerableImage), vulnerableImage.tag)
 				g.Expect(f).NotTo(BeNil())
-				g.Expect(f.Outcome).To(Equal(mirrorv1alpha1.OutcomeBlocked))
+				g.Expect(f.Outcome).To(Equal(mirrorv1.OutcomeBlocked))
 			}).Should(Succeed())
 			expectOnTarget(vulnerableImage, false)
 		})
@@ -310,7 +310,7 @@ var _ = Describe("Vulnerability gate", Ordered, ContinueOnFailure, Label("gate")
 				st := generated(g, ns, vulnerableImage).Status
 				g.Expect(st.Vulnerable).To(ContainElement(And(
 					HaveField("Tag", vulnerableImage.tag), HaveField("Digest", vulnerableImage.digest),
-					HaveField("Action", mirrorv1alpha1.VulnerableUntagged), HaveField("TopIDs", ContainElement(vulnerableCVE)))))
+					HaveField("Action", mirrorv1.VulnerableUntagged), HaveField("TopIDs", ContainElement(vulnerableCVE)))))
 				g.Expect(st.LastRescan).NotTo(BeNil())
 				c := condition(st.Conditions, "VulnerabilitiesFound")
 				g.Expect(c).NotTo(BeNil())
@@ -363,9 +363,9 @@ var _ = Describe("Vulnerability gate", Ordered, ContinueOnFailure, Label("gate")
 			_, _, m := run("gate-outage", vulnerableImage)
 			f := findingFor(m, vulnerableImage.tag)
 			Expect(f).NotTo(BeNil())
-			Expect(f.Verdict).To(Equal(mirrorv1alpha1.VerdictScanError))
+			Expect(f.Verdict).To(Equal(mirrorv1.VerdictScanError))
 			Expect(f.ScanError).To(Equal("ScannerUnavailable"))
-			Expect(f.Outcome).To(Equal(mirrorv1alpha1.OutcomeBlocked))
+			Expect(f.Outcome).To(Equal(mirrorv1.OutcomeBlocked))
 		})
 
 		It("treats a stale DB as a scan error under each onScanError", func() {
@@ -385,9 +385,9 @@ var _ = Describe("Vulnerability gate", Ordered, ContinueOnFailure, Label("gate")
 			_, _, m := run("gate-stale-report", cleanImage)
 			f := findingFor(m, cleanImage.tag)
 			Expect(f).NotTo(BeNil())
-			Expect(f.Verdict).To(Equal(mirrorv1alpha1.VerdictScanError))
+			Expect(f.Verdict).To(Equal(mirrorv1.VerdictScanError))
 			Expect(f.ScanError).To(Equal("DBStale"))
-			Expect(f.Outcome).To(Equal(mirrorv1alpha1.OutcomeCopied))
+			Expect(f.Outcome).To(Equal(mirrorv1.OutcomeCopied))
 			expectOnTarget(cleanImage, true)
 			purgeTarget(dstHost, cleanImage.targetPath(), dstOpts)
 
@@ -396,7 +396,7 @@ var _ = Describe("Vulnerability gate", Ordered, ContinueOnFailure, Label("gate")
 			ns, pod, m := run("gate-stale-block", cleanImage)
 			f = findingFor(m, cleanImage.tag)
 			Expect(f).NotTo(BeNil())
-			Expect(f.Outcome).To(Equal(mirrorv1alpha1.OutcomeBlocked))
+			Expect(f.Outcome).To(Equal(mirrorv1.OutcomeBlocked))
 			expectOnTarget(cleanImage, false)
 			expectEvent(ns, pod, "MirrorRefused", corev1.EventTypeWarning, "DBStale")
 		})
@@ -565,7 +565,7 @@ var _ = Describe("Vulnerability gate", Ordered, ContinueOnFailure, Label("gate")
 				ns, pod, m := run("gate-notoken", cleanImage)
 				f := findingFor(m, cleanImage.tag)
 				Expect(f).NotTo(BeNil())
-				Expect(f.Verdict).To(Equal(mirrorv1alpha1.VerdictScanError))
+				Expect(f.Verdict).To(Equal(mirrorv1.VerdictScanError))
 				Expect(f.ScanError).To(Equal("ScanFailed"))
 				expectOnTarget(cleanImage, wantCopied)
 				if wantCopied {

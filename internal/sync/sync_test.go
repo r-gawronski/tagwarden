@@ -44,7 +44,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 
-	"github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/tags"
 )
 
@@ -408,14 +408,14 @@ func TestRunSyncsReferrersOfUpToDateTags(t *testing.T) {
 
 func TestRunTagMutation(t *testing.T) {
 	cases := []struct {
-		policy                  v1alpha1.OnTagMutation
+		policy                  mirrorv1.OnTagMutation
 		copied, skipped, mutate bool
 		wantErr                 error
 	}{
-		{v1alpha1.OnTagMutationFail, false, false, true, ErrTagMutated},
+		{mirrorv1.OnTagMutationFail, false, false, true, ErrTagMutated},
 		{"", false, false, true, ErrTagMutated},
-		{v1alpha1.OnTagMutationOverwrite, true, false, true, nil},
-		{v1alpha1.OnTagMutationIgnore, false, true, false, nil},
+		{mirrorv1.OnTagMutationOverwrite, true, false, true, nil},
+		{mirrorv1.OnTagMutationIgnore, false, true, false, nil},
 	}
 	for _, tc := range cases {
 		t.Run(string(tc.policy), func(t *testing.T) {
@@ -467,7 +467,7 @@ func TestRunFailedOverwrite(t *testing.T) {
 	res, err := Run(context.Background(), Request{
 		Source: src.repo, Target: dst.repo,
 		Policy:            tags.Policy{Tags: []string{v100}},
-		OnTagMutation:     v1alpha1.OnTagMutationOverwrite,
+		OnTagMutation:     mirrorv1.OnTagMutationOverwrite,
 		RequiredPlatforms: []string{"linux/s390x"},
 	})
 	if err == nil || len(res.Mutated) != 0 || !slices.Equal(tagsOf(res.Failed), []string{v100}) || res.Failed[0].Finished.IsZero() {

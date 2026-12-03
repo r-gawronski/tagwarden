@@ -35,7 +35,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 )
@@ -62,14 +62,14 @@ func v2(fp, gate string, synced []string, judged []string, findings ...syncspec.
 	return r
 }
 
-func tagFinding(tag string, at time.Time, sev mirrorv1alpha1.Severity, outcome mirrorv1alpha1.FindingOutcome) syncspec.TagFinding {
-	return syncspec.TagFinding{Tag: tag, Digest: hexDigest("1"), Verdict: mirrorv1alpha1.VerdictFindings, Outcome: outcome,
-		Severity: sev, Counts: mirrorv1alpha1.SeverityCounts{Critical: 1, High: 2}, TopIDs: []string{testCVE, "CVE-2026-2"}, ScannedAt: at}
+func tagFinding(tag string, at time.Time, sev mirrorv1.Severity, outcome mirrorv1.FindingOutcome) syncspec.TagFinding {
+	return syncspec.TagFinding{Tag: tag, Digest: hexDigest("1"), Verdict: mirrorv1.VerdictFindings, Outcome: outcome,
+		Severity: sev, Counts: mirrorv1.SeverityCounts{Critical: 1, High: 2}, TopIDs: []string{testCVE, "CVE-2026-2"}, ScannedAt: at}
 }
 
 func scanError(tag string, at time.Time, reason string) syncspec.TagFinding {
-	return syncspec.TagFinding{Tag: tag, Digest: hexDigest("1"), Verdict: mirrorv1alpha1.VerdictScanError,
-		Outcome: mirrorv1alpha1.OutcomeCopied, ScanError: reason, ScannedAt: at}
+	return syncspec.TagFinding{Tag: tag, Digest: hexDigest("1"), Verdict: mirrorv1.VerdictScanError,
+		Outcome: mirrorv1.OutcomeCopied, ScanError: reason, ScannedAt: at}
 }
 
 func tagsOf[T any](items []T, tag func(T) string) []string {
@@ -80,20 +80,20 @@ func tagsOf[T any](items []T, tag func(T) string) []string {
 	return out
 }
 
-func findingTags(m *mirrorv1alpha1.ArtifactMirror) []string {
-	return tagsOf(m.Status.Findings, func(f mirrorv1alpha1.VulnerabilityFinding) string { return f.Tag })
+func findingTags(m *mirrorv1.ArtifactMirror) []string {
+	return tagsOf(m.Status.Findings, func(f mirrorv1.VulnerabilityFinding) string { return f.Tag })
 }
 
-func judgedTags(m *mirrorv1alpha1.ArtifactMirror) []string {
+func judgedTags(m *mirrorv1.ArtifactMirror) []string {
 	if m.Status.Gate == nil {
 		return nil
 	}
-	return tagsOf(m.Status.Gate.Judged, func(j mirrorv1alpha1.JudgedTag) string { return j.Tag })
+	return tagsOf(m.Status.Gate.Judged, func(j mirrorv1.JudgedTag) string { return j.Tag })
 }
 
 // wantGate checks the finding and judged tags of m, joined by spaces, and
 // the status of a condition.
-func wantGate(t *testing.T, step string, m *mirrorv1alpha1.ArtifactMirror, findings, judged, cond string, status metav1.ConditionStatus, reason string) {
+func wantGate(t *testing.T, step string, m *mirrorv1.ArtifactMirror, findings, judged, cond string, status metav1.ConditionStatus, reason string) {
 	t.Helper()
 	if got := strings.Join(findingTags(m), " "); got != findings {
 		t.Errorf("%s: findings %q, want %q", step, got, findings)
@@ -115,14 +115,14 @@ func TestApplyGate(t *testing.T) {
 	)
 	t0 := time.Date(2026, 11, 4, 10, 0, 0, 0, time.UTC)
 	t1 := t0.Add(time.Hour)
-	m := &mirrorv1alpha1.ArtifactMirror{}
+	m := &mirrorv1.ArtifactMirror{}
 	var ev pending
 	vf, vg := ConditionVulnerabilitiesFound, ConditionVulnerabilityGate
 	yes, no := metav1.ConditionTrue, metav1.ConditionFalse
 
 	// First run: 1.0 has findings (copied), 1.1 passed.
 	rep := v2(fpA, syncspec.GateOK, []string{tag11, tag10}, []string{tag11, tag10},
-		tagFinding(tag10, t0, mirrorv1alpha1.SeverityCritical, mirrorv1alpha1.OutcomeCopied))
+		tagFinding(tag10, t0, mirrorv1.SeverityCritical, mirrorv1.OutcomeCopied))
 	applyGate(m, rep, true, true, jobStart, &ev)
 	wantGate(t, "first run", m, tag10, both, vf, yes, ReasonReported)
 	wantGate(t, "first run", m, tag10, both, vg, yes, ReasonReady)
@@ -154,7 +154,7 @@ func TestApplyGate(t *testing.T) {
 
 	// 1.2 is new and blocked, 1.0 now passes.
 	applyGate(m, v2(fpA, syncspec.GateOK, []string{tag11, tag10}, []string{tag12, tag10},
-		tagFinding(tag12, t1, mirrorv1alpha1.SeverityHigh, mirrorv1alpha1.OutcomeBlocked)), true, true, jobStart, &ev)
+		tagFinding(tag12, t1, mirrorv1.SeverityHigh, mirrorv1.OutcomeBlocked)), true, true, jobStart, &ev)
 	wantGate(t, "blocked", m, tag12, all, vf, yes, ReasonBlocked)
 
 	// A failed run or a truncated synced list does not prune; a
@@ -187,7 +187,7 @@ func TestApplyGate(t *testing.T) {
 // reports on the target, with the same digest and no scan error, are kept:
 // judged is the one report field fed back into later Jobs.
 func TestApplyGateJudgedFeedback(t *testing.T) {
-	m := &mirrorv1alpha1.ArtifactMirror{}
+	m := &mirrorv1.ArtifactMirror{}
 	rep := v2(fpA, syncspec.GateOK, []string{tag10, "1.1"}, nil,
 		scanError("1.1", time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), syncspec.GateScanFailed))
 	rep.Judged = []syncspec.SyncedTag{
@@ -206,12 +206,12 @@ func TestApplyGateJudgedFeedback(t *testing.T) {
 
 func TestApplyGateOrderAndCap(t *testing.T) {
 	t0 := time.Date(2026, 11, 4, 10, 0, 0, 0, time.UTC)
-	m := &mirrorv1alpha1.ArtifactMirror{}
+	m := &mirrorv1.ArtifactMirror{}
 	old := make([]syncspec.TagFinding, 0, 15)
 	synced := make([]string, 0, 25)
 	for i := range 15 {
 		tag := fmt.Sprintf("0.%d", i)
-		old = append(old, tagFinding(tag, t0, mirrorv1alpha1.SeverityLow, mirrorv1alpha1.OutcomeCopied))
+		old = append(old, tagFinding(tag, t0, mirrorv1.SeverityLow, mirrorv1.OutcomeCopied))
 		synced = append(synced, tag)
 	}
 	var ev pending
@@ -222,11 +222,11 @@ func TestApplyGateOrderAndCap(t *testing.T) {
 	run := make([]syncspec.TagFinding, 0, 10)
 	for i := range 10 {
 		tag := fmt.Sprintf("1.%d", i)
-		sev := mirrorv1alpha1.SeverityHigh
+		sev := mirrorv1.SeverityHigh
 		if i == 9 {
-			sev = mirrorv1alpha1.SeverityCritical
+			sev = mirrorv1.SeverityCritical
 		}
-		run = append(run, tagFinding(tag, t0.Add(time.Hour), sev, mirrorv1alpha1.OutcomeCopied))
+		run = append(run, tagFinding(tag, t0.Add(time.Hour), sev, mirrorv1.OutcomeCopied))
 		synced = append(synced, tag)
 	}
 	applyGate(m, v2(fpA, syncspec.GateOK, synced, nil, run...), true, false, jobStart, &ev)
@@ -242,9 +242,9 @@ func TestApplyGateOrderAndCap(t *testing.T) {
 }
 
 func TestGateConditions(t *testing.T) {
-	m := &mirrorv1alpha1.ArtifactMirror{Status: mirrorv1alpha1.ArtifactMirrorStatus{
-		Findings: []mirrorv1alpha1.VulnerabilityFinding{{Tag: tag10}}, JavaScanned: new(false),
-		Gate: &mirrorv1alpha1.GateStatus{JudgedFingerprint: fpA},
+	m := &mirrorv1.ArtifactMirror{Status: mirrorv1.ArtifactMirrorStatus{
+		Findings: []mirrorv1.VulnerabilityFinding{{Tag: tag10}}, JavaScanned: new(false),
+		Gate: &mirrorv1.GateStatus{JudgedFingerprint: fpA},
 		Conditions: []metav1.Condition{
 			{Type: ConditionVulnerabilitiesFound, Status: metav1.ConditionTrue, Reason: ReasonReported},
 			{Type: ConditionVulnerabilityGate, Status: metav1.ConditionTrue, Reason: ReasonReady},
@@ -281,7 +281,7 @@ func TestApplyResultGateExitCodes(t *testing.T) {
 		{`{"v":2,"synced":[],"gate":"ok","javaScanned":false}`, ReasonConfigRejected},
 		{`{"v":1,"synced":[]}`, ReasonConfigRejected},
 	} {
-		m := &mirrorv1alpha1.ArtifactMirror{}
+		m := &mirrorv1.ArtifactMirror{}
 		cond, rep := applyResult(m, job, done, &corev1.ContainerStateTerminated{ExitCode: syncspec.ExitConfig, Message: tc.msg}, false)
 		if cond.Reason != tc.reason || rep == nil {
 			t.Errorf("%s: reason %s, report %v; want %s", tc.msg, cond.Reason, rep, tc.reason)
@@ -295,7 +295,7 @@ var _ = Describe("vulnerability gate status and pod Events", Ordered, func() {
 		ns     = "gate-relay-ns"
 		image  = ghcrRegistry + "/org/vuln"
 	)
-	var gen *mirrorv1alpha1.ArtifactMirror
+	var gen *mirrorv1.ArtifactMirror
 	var vulnPod, otherPod *corev1.Pod
 	var jobs int
 	start := time.Now().Add(-time.Hour).Truncate(time.Second)
@@ -305,7 +305,7 @@ var _ = Describe("vulnerability gate status and pod Events", Ordered, func() {
 	}
 	newPod := func(name, img string) *corev1.Pod {
 		p := &corev1.Pod{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns, Annotations: map[string]string{mirrorv1alpha1.AutoMirrorAnnotation: target}},
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns, Annotations: map[string]string{mirrorv1.AutoMirrorAnnotation: target}},
 			Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "c", Image: img}}},
 		}
 		Expect(k8sClient.Create(ctx, p)).To(Succeed())
@@ -315,17 +315,17 @@ var _ = Describe("vulnerability gate status and pod Events", Ordered, func() {
 		jobs++
 		finishSyncJob(gen, fmt.Sprintf("%s-%d", objectName(gen), jobs), start.Add(time.Duration(jobs)*time.Minute), exitCode, report, false)
 	}
-	status := func() mirrorv1alpha1.ArtifactMirrorStatus {
-		var got mirrorv1alpha1.ArtifactMirror
+	status := func() mirrorv1.ArtifactMirrorStatus {
+		var got mirrorv1.ArtifactMirror
 		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(gen), &got)).To(Succeed())
 		return got.Status
 	}
 	condition := func(typ string) func() *metav1.Condition {
 		return func() *metav1.Condition { return meta.FindStatusCondition(status().Conditions, typ) }
 	}
-	setAction := func(a mirrorv1alpha1.GateAction) {
+	setAction := func(a mirrorv1.GateAction) {
 		Expect(retry.RetryOnConflict(retry.DefaultRetry, func() error {
-			var t mirrorv1alpha1.ClusterMirrorTarget
+			var t mirrorv1.ClusterMirrorTarget
 			if err := k8sClient.Get(ctx, types.NamespacedName{Name: target}, &t); err != nil {
 				return err
 			}
@@ -343,21 +343,21 @@ var _ = Describe("vulnerability gate status and pod Events", Ordered, func() {
 
 	BeforeAll(func() {
 		Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})).To(Succeed())
-		createReadyTarget(target, func(t *mirrorv1alpha1.ClusterMirrorTarget) {
-			t.Spec.AllowedSources = []mirrorv1alpha1.RegistryHost{ghcrRegistry}
-			t.Spec.Projects = []mirrorv1alpha1.TargetProject{{Name: otherProject, NamespaceSelector: &metav1.LabelSelector{}}}
-			t.Spec.AutoMirror = &mirrorv1alpha1.AutoMirror{Enabled: true, Project: otherProject,
-				VulnerabilityGate: &mirrorv1alpha1.VulnerabilityGate{Enabled: true, Scanner: &mirrorv1alpha1.ScannerSpec{URL: inChartURL}}}
+		createReadyTarget(target, func(t *mirrorv1.ClusterMirrorTarget) {
+			t.Spec.AllowedSources = []mirrorv1.RegistryHost{ghcrRegistry}
+			t.Spec.Projects = []mirrorv1.TargetProject{{Name: otherProject, NamespaceSelector: &metav1.LabelSelector{}}}
+			t.Spec.AutoMirror = &mirrorv1.AutoMirror{Enabled: true, Project: otherProject,
+				VulnerabilityGate: &mirrorv1.VulnerabilityGate{Enabled: true, Scanner: &mirrorv1.ScannerSpec{URL: inChartURL}}}
 		})
 		DeferCleanup(func() {
 			Expect(k8sClient.DeleteAllOf(ctx, &corev1.Pod{}, client.InNamespace(ns), client.GracePeriodSeconds(0))).To(Succeed())
 			time.Sleep(500 * time.Millisecond)
 			deleteAndWait(gen)
-			deleteAndWait(&mirrorv1alpha1.ClusterMirrorTarget{ObjectMeta: metav1.ObjectMeta{Name: target}})
+			deleteAndWait(&mirrorv1.ClusterMirrorTarget{ObjectMeta: metav1.ObjectMeta{Name: target}})
 		})
 		vulnPod = newPod("uses-1-0", image+":1.0")
 		otherPod = newPod("uses-2-0", image+":2.0")
-		gen = &mirrorv1alpha1.ArtifactMirror{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: generatedNameOf(image)}}
+		gen = &mirrorv1.ArtifactMirror{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: generatedNameOf(image)}}
 		Eventually(mirrorReady(gen)).Should(HaveField("Status", metav1.ConditionTrue))
 	})
 
@@ -376,7 +376,7 @@ var _ = Describe("vulnerability gate status and pod Events", Ordered, func() {
 		Expect(st.Findings[0]).To(And(HaveField("Tag", "1.0"), HaveField("JavaScanned", false), HaveField("TopIDs", ConsistOf(testCVE, "CVE-2026-2"))))
 		Expect(*st.JavaScanned).To(BeFalse())
 		judgedAt := metav1.NewTime(start.Add(time.Duration(jobs)*time.Minute - time.Second))
-		Expect(st.Gate).To(Equal(&mirrorv1alpha1.GateStatus{JudgedFingerprint: fpA, Judged: []mirrorv1alpha1.JudgedTag{
+		Expect(st.Gate).To(Equal(&mirrorv1.GateStatus{JudgedFingerprint: fpA, Judged: []mirrorv1.JudgedTag{
 			{Tag: "2.0", Digest: hexDigest("2"), JudgedAt: &judgedAt}, {Tag: tag10, Digest: hexDigest("1"), JudgedAt: &judgedAt}}}))
 		Expect(meta.IsStatusConditionTrue(st.Conditions, ConditionSynced)).To(BeTrue())
 		Expect(meta.IsStatusConditionTrue(st.Conditions, ConditionVulnerabilityGate)).To(BeTrue())
@@ -391,9 +391,9 @@ var _ = Describe("vulnerability gate status and pod Events", Ordered, func() {
 		count := func() int { return strings.Count(podEvents(vulnPod)(), "Warning "+reasonVulnerabilitiesFound) }
 		Expect(count()).To(Equal(1))
 		// A schedule drift reconciles the pods; auto-mirror patches it back.
-		updateMirror(gen, func(m *mirrorv1alpha1.ArtifactMirror) { m.Spec.Schedule = "0 1 * * *" })
+		updateMirror(gen, func(m *mirrorv1.ArtifactMirror) { m.Spec.Schedule = "0 1 * * *" })
 		Eventually(func() string {
-			var m mirrorv1alpha1.ArtifactMirror
+			var m mirrorv1.ArtifactMirror
 			_ = k8sClient.Get(ctx, client.ObjectKeyFromObject(gen), &m)
 			return m.Spec.Schedule
 		}).
@@ -402,7 +402,7 @@ var _ = Describe("vulnerability gate status and pod Events", Ordered, func() {
 	})
 
 	It("relays a blocked tag as MirrorRefused", func() {
-		setAction(mirrorv1alpha1.GateActionBlock)
+		setAction(mirrorv1.GateActionBlock)
 		finish(0, report("1.0", "Blocked"))
 		Eventually(condition(ConditionVulnerabilitiesFound)).Should(HaveField("Reason", ReasonBlocked))
 		Eventually(podEvents(vulnPod)).Should(ContainSubstring("Warning " + reasonMirrorRefused + " " + reasonVulnerabilityBlocked + ": " +
@@ -438,7 +438,7 @@ var _ = Describe("vulnerability gate status and pod Events", Ordered, func() {
 		Eventually(applied).Should(Equal(1))
 		Expect(recorder.Events(ns, gen.Name)).To(ContainElement(And(ContainSubstring("exception team-a-cve"),
 			ContainSubstring(testCVE), ContainSubstring("tag 2.0"))))
-		Expect(status().Gate.Accepted).To(Equal([]mirrorv1alpha1.AcceptedTag{{Tag: "2.0", Digest: hexDigest("2"), Exception: "team-a-cve"}}))
+		Expect(status().Gate.Accepted).To(Equal([]mirrorv1.AcceptedTag{{Tag: "2.0", Digest: hexDigest("2"), Exception: "team-a-cve"}}))
 
 		finish(0, accepted())
 		Eventually(func() *metav1.Time { return status().LastSyncTime }).Should(HaveField("Time",
@@ -459,14 +459,14 @@ var _ = Describe("vulnerability gate status and pod Events", Ordered, func() {
 
 	It("drops the gate status when the gate is turned off", func() {
 		Expect(retry.RetryOnConflict(retry.DefaultRetry, func() error {
-			var t mirrorv1alpha1.ClusterMirrorTarget
+			var t mirrorv1.ClusterMirrorTarget
 			if err := k8sClient.Get(ctx, types.NamespacedName{Name: target}, &t); err != nil {
 				return err
 			}
 			t.Spec.AutoMirror.VulnerabilityGate.Enabled = false
 			return k8sClient.Update(ctx, &t)
 		})).To(Succeed())
-		Eventually(func() []mirrorv1alpha1.VulnerabilityFinding { return status().Findings }).Should(BeEmpty())
+		Eventually(func() []mirrorv1.VulnerabilityFinding { return status().Findings }).Should(BeEmpty())
 		st := status()
 		Expect(st.Gate).To(BeNil())
 		Expect(st.JavaScanned).To(BeNil())
@@ -494,7 +494,7 @@ func TestApplyResultUntrustedGateReport(t *testing.T) {
 		`{"v":1,"synced":[],"gate":"ok"}`,
 		`{"v":3,"synced":[]}`,
 	} {
-		m := &mirrorv1alpha1.ArtifactMirror{}
+		m := &mirrorv1.ArtifactMirror{}
 		cond, rep := applyResult(m, job, done, &corev1.ContainerStateTerminated{ExitCode: 0, Message: msg}, false)
 		if cond.Reason != ReasonCrashed || rep != nil {
 			t.Errorf("%s: reason %s, report %v", msg, cond.Reason, rep)
@@ -508,27 +508,27 @@ var _ = Describe("vulnerability gate without a scanner", func() {
 	}
 	// setup creates a target with the gate on and no scanner.url (the
 	// suite has no in-chart server), a namespace and a pod using an image.
-	setup := func(name string, onScanError mirrorv1alpha1.GateAction) (*corev1.Pod, *mirrorv1alpha1.ArtifactMirror) {
+	setup := func(name string, onScanError mirrorv1.GateAction) (*corev1.Pod, *mirrorv1.ArtifactMirror) {
 		ns := name + "-ns"
 		image := ghcrRegistry + "/org/" + name
 		Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})).To(Succeed())
-		createReadyTarget(name, func(t *mirrorv1alpha1.ClusterMirrorTarget) {
-			t.Spec.AllowedSources = []mirrorv1alpha1.RegistryHost{ghcrRegistry}
-			t.Spec.Projects = []mirrorv1alpha1.TargetProject{{Name: otherProject, NamespaceSelector: &metav1.LabelSelector{}}}
-			t.Spec.AutoMirror = &mirrorv1alpha1.AutoMirror{Enabled: true, Project: otherProject,
-				VulnerabilityGate: &mirrorv1alpha1.VulnerabilityGate{Enabled: true, OnScanError: onScanError}}
+		createReadyTarget(name, func(t *mirrorv1.ClusterMirrorTarget) {
+			t.Spec.AllowedSources = []mirrorv1.RegistryHost{ghcrRegistry}
+			t.Spec.Projects = []mirrorv1.TargetProject{{Name: otherProject, NamespaceSelector: &metav1.LabelSelector{}}}
+			t.Spec.AutoMirror = &mirrorv1.AutoMirror{Enabled: true, Project: otherProject,
+				VulnerabilityGate: &mirrorv1.VulnerabilityGate{Enabled: true, OnScanError: onScanError}}
 		})
 		p := &corev1.Pod{
-			ObjectMeta: metav1.ObjectMeta{Name: "app", Namespace: ns, Annotations: map[string]string{mirrorv1alpha1.AutoMirrorAnnotation: name}},
+			ObjectMeta: metav1.ObjectMeta{Name: "app", Namespace: ns, Annotations: map[string]string{mirrorv1.AutoMirrorAnnotation: name}},
 			Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "c", Image: image + ":1.0"}}},
 		}
 		Expect(k8sClient.Create(ctx, p)).To(Succeed())
-		gen := &mirrorv1alpha1.ArtifactMirror{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: generatedNameOf(image)}}
+		gen := &mirrorv1.ArtifactMirror{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: generatedNameOf(image)}}
 		DeferCleanup(func() {
 			Expect(k8sClient.Delete(ctx, p, client.GracePeriodSeconds(0))).To(Succeed())
 			time.Sleep(500 * time.Millisecond)
 			deleteAndWait(gen)
-			deleteAndWait(&mirrorv1alpha1.ClusterMirrorTarget{ObjectMeta: metav1.ObjectMeta{Name: name}})
+			deleteAndWait(&mirrorv1.ClusterMirrorTarget{ObjectMeta: metav1.ObjectMeta{Name: name}})
 		})
 		return p, gen
 	}
@@ -541,14 +541,14 @@ var _ = Describe("vulnerability gate without a scanner", func() {
 
 	It("is loud under onScanError Report: target, mirror, pod and metric", func() {
 		const target = "gate-unconfigured-report"
-		p, gen := setup(target, mirrorv1alpha1.GateActionReport)
+		p, gen := setup(target, mirrorv1.GateActionReport)
 		Eventually(targetCondition(target, ConditionScannerReady)).Should(And(
 			HaveField("Status", metav1.ConditionFalse), HaveField("Reason", ReasonNotConfigured)))
 		Eventually(targetEvents(target)).Should(ContainSubstring("Warning " + ReasonNotConfigured))
 		Eventually(gauge(target)).Should(Equal(1.0))
 
 		Eventually(func() *metav1.Condition {
-			var m mirrorv1alpha1.ArtifactMirror
+			var m mirrorv1.ArtifactMirror
 			if k8sClient.Get(ctx, client.ObjectKeyFromObject(gen), &m) != nil {
 				return nil
 			}
@@ -564,12 +564,12 @@ var _ = Describe("vulnerability gate without a scanner", func() {
 			return strings.Count(strings.Join(recorder.Events(gen.Namespace, gen.Name), "\n"), "Warning "+ReasonNotConfigured)
 		}
 		Eventually(mirrorWarnings).Should(Equal(1))
-		updateMirror(gen, func(m *mirrorv1alpha1.ArtifactMirror) { m.Annotations = map[string]string{"example.com/poke": "1"} })
+		updateMirror(gen, func(m *mirrorv1.ArtifactMirror) { m.Annotations = map[string]string{"example.com/poke": "1"} })
 		Consistently(mirrorWarnings, 2*time.Second).Should(Equal(1))
 
 		By("clearing the metric when the gate is turned off")
 		Expect(retry.RetryOnConflict(retry.DefaultRetry, func() error {
-			var t mirrorv1alpha1.ClusterMirrorTarget
+			var t mirrorv1.ClusterMirrorTarget
 			if err := k8sClient.Get(ctx, types.NamespacedName{Name: target}, &t); err != nil {
 				return err
 			}
@@ -581,7 +581,7 @@ var _ = Describe("vulnerability gate without a scanner", func() {
 
 	It("refuses the mirror under onScanError Block", func() {
 		const target = "gate-unconfigured-block"
-		p, gen := setup(target, mirrorv1alpha1.GateActionBlock)
+		p, gen := setup(target, mirrorv1.GateActionBlock)
 		Eventually(gauge(target)).Should(Equal(1.0))
 		Eventually(mirrorReady(gen)).Should(And(HaveField("Status", metav1.ConditionFalse),
 			HaveField("Reason", ReasonScannerUnavailable), HaveField("Message", ContainSubstring("gate enabled but scanner not configured"))))
@@ -611,14 +611,14 @@ func TestApplyGateAcceptedEvent(t *testing.T) {
 	acc := func(exc string, ids ...string) syncspec.TagAccepted {
 		return syncspec.TagAccepted{Tag: tag10, Digest: hexDigest("1"), Exception: exc, IDs: ids}
 	}
-	run := func(m *mirrorv1alpha1.ArtifactMirror, isNew bool, by ...syncspec.TagAccepted) pending {
+	run := func(m *mirrorv1.ArtifactMirror, isNew bool, by ...syncspec.TagAccepted) pending {
 		rep := v2(fpA, syncspec.GateOK, []string{tag10}, []string{tag10})
 		rep.AcceptedBy = by
 		var ev pending
 		applyGate(m, rep, true, isNew, jobStart, &ev)
 		return ev
 	}
-	m := &mirrorv1alpha1.ArtifactMirror{}
+	m := &mirrorv1.ArtifactMirror{}
 
 	ev := run(m, true, acc("team-a", "CVE-2026-1", "CVE-2026-3"))
 	if len(ev) != 1 || ev[0].typ != corev1.EventTypeNormal || ev[0].reason != reasonExceptionApplied ||
@@ -647,10 +647,10 @@ func TestApplyGateAcceptedEvent(t *testing.T) {
 
 // expectConditionsCurrent fails when a condition or the status of m refers
 // to an older generation than the mirror.
-func expectConditionsCurrent(m *mirrorv1alpha1.ArtifactMirror) {
+func expectConditionsCurrent(m *mirrorv1.ArtifactMirror) {
 	GinkgoHelper()
 	Eventually(func() []string {
-		var got mirrorv1alpha1.ArtifactMirror
+		var got mirrorv1.ArtifactMirror
 		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(m), &got)).To(Succeed())
 		Expect(got.Generation).NotTo(BeZero())
 		var stale []string

@@ -554,6 +554,7 @@ type ArtifactMirrorStatus struct {
 }
 
 // +kubebuilder:object:root=true
+// +kubebuilder:deprecatedversion:warning="mirror.tagwarden.dev/v1alpha1 is deprecated, use mirror.tagwarden.dev/v1"
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:categories=tagwarden
 // +kubebuilder:printcolumn:name="Type",type=string,JSONPath=`.spec.type`

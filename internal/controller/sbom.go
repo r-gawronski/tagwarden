@@ -32,44 +32,44 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/sbom"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 )
 
 // ConditionSBOMReady reports on a target with an SBOM policy whether the
 // policy can run and is not undercut by another target.
-const ConditionSBOMReady = mirrorv1alpha1.ConditionSBOMReady
+const ConditionSBOMReady = mirrorv1.ConditionSBOMReady
 
 // ReasonWeakerTargetOnRegistry: another target on the same registry lists
 // a project of a target with required: true under a weaker SBOM policy.
-const ReasonWeakerTargetOnRegistry = mirrorv1alpha1.ReasonWeakerTargetOnRegistry
+const ReasonWeakerTargetOnRegistry = mirrorv1.ReasonWeakerTargetOnRegistry
 
 // ReasonSBOMNotConfigured: the target requires SBOMs but has no generator
 // image, so its image mirrors get no CronJob.
-const ReasonSBOMNotConfigured = mirrorv1alpha1.ReasonSBOMNotConfigured
+const ReasonSBOMNotConfigured = mirrorv1.ReasonSBOMNotConfigured
 
 // defaultSBOMTimeout is the generation timeout of one platform child
 // without sbom.generator.timeout.
 const defaultSBOMTimeout = 10 * time.Minute
 
 // sbomOf returns the SBOM policy of t, or nil when it is off.
-func sbomOf(t *mirrorv1alpha1.ClusterMirrorTarget) *mirrorv1alpha1.SBOMPolicy {
-	if p := t.Spec.SBOM; p != nil && p.Mode != "" && p.Mode != mirrorv1alpha1.SBOMModeDisabled {
+func sbomOf(t *mirrorv1.ClusterMirrorTarget) *mirrorv1.SBOMPolicy {
+	if p := t.Spec.SBOM; p != nil && p.Mode != "" && p.Mode != mirrorv1.SBOMModeDisabled {
 		return p
 	}
 	return nil
 }
 
 // sbomFormat returns the format of p, CycloneDX when unset.
-func sbomFormat(p *mirrorv1alpha1.SBOMPolicy) mirrorv1alpha1.SBOMFormat {
-	return cmp.Or(p.Format, mirrorv1alpha1.SBOMFormatCycloneDX)
+func sbomFormat(p *mirrorv1.SBOMPolicy) mirrorv1.SBOMFormat {
+	return cmp.Or(p.Format, mirrorv1.SBOMFormatCycloneDX)
 }
 
 // effectiveGenerator overlays the generator image and version of p on the
 // manager's --trivy-image and --trivy-version. It returns a message when
 // there is no image to run.
-func effectiveGenerator(p *mirrorv1alpha1.SBOMPolicy, defaults ScannerConfig) (image, version, problem string) {
+func effectiveGenerator(p *mirrorv1.SBOMPolicy, defaults ScannerConfig) (image, version, problem string) {
 	image, version = defaults.Image, defaults.Version
 	if g := p.Generator; g != nil && g.Image != "" {
 		image, version = g.Image, g.Version
@@ -82,7 +82,7 @@ func effectiveGenerator(p *mirrorv1alpha1.SBOMPolicy, defaults ScannerConfig) (i
 
 // weakerSBOM returns why other publishes tags that p would not, or "".
 // Only a policy with required: true can be undercut.
-func weakerSBOM(p *mirrorv1alpha1.SBOMPolicy, other *mirrorv1alpha1.ClusterMirrorTarget) string {
+func weakerSBOM(p *mirrorv1.SBOMPolicy, other *mirrorv1.ClusterMirrorTarget) string {
 	o := sbomOf(other)
 	switch {
 	case o == nil:
@@ -91,7 +91,7 @@ func weakerSBOM(p *mirrorv1alpha1.SBOMPolicy, other *mirrorv1alpha1.ClusterMirro
 		return "SBOM not required"
 	case sbomFormat(o) != sbomFormat(p):
 		return fmt.Sprintf("format %s", sbomFormat(o))
-	case p.Mode == mirrorv1alpha1.SBOMModeGenerate && o.Mode != mirrorv1alpha1.SBOMModeGenerate:
+	case p.Mode == mirrorv1.SBOMModeGenerate && o.Mode != mirrorv1.SBOMModeGenerate:
 		return fmt.Sprintf("mode %s", o.Mode)
 	}
 	return ""
@@ -100,12 +100,12 @@ func weakerSBOM(p *mirrorv1alpha1.SBOMPolicy, other *mirrorv1alpha1.ClusterMirro
 // weakerTargets lists the other targets on the registry of t that list a
 // project of t under a weaker SBOM policy, sorted by name. Tags pushed
 // through them reach the same repositories without the SBOM t requires.
-func weakerTargets(t *mirrorv1alpha1.ClusterMirrorTarget, targets []mirrorv1alpha1.ClusterMirrorTarget) []string {
+func weakerTargets(t *mirrorv1.ClusterMirrorTarget, targets []mirrorv1.ClusterMirrorTarget) []string {
 	p := sbomOf(t)
 	if p == nil || !p.Required {
 		return nil
 	}
-	projects := map[mirrorv1alpha1.ProjectName]bool{}
+	projects := map[mirrorv1.ProjectName]bool{}
 	for _, pr := range t.Spec.Projects {
 		projects[pr.Name] = true
 	}
@@ -142,7 +142,7 @@ type signingKey struct {
 // signingKeyOf reads the key Secret of p and checks that the key parses. It
 // returns nil without signing. Messages name the Secret and key, never
 // their content.
-func (r *ClusterMirrorTargetReconciler) signingKeyOf(ctx context.Context, p *mirrorv1alpha1.SBOMPolicy) (*signingKey, error) {
+func (r *ClusterMirrorTargetReconciler) signingKeyOf(ctx context.Context, p *mirrorv1.SBOMPolicy) (*signingKey, error) {
 	sg := p.Signing
 	if sg == nil {
 		return nil, nil
@@ -172,7 +172,7 @@ func (r *ClusterMirrorTargetReconciler) signingKeyOf(ctx context.Context, p *mir
 // sbomCondition returns the SBOMReady condition of a target with an SBOM
 // policy. targets are all targets, t included; they are only read when the
 // policy is required. key is nil without signing.
-func sbomCondition(t *mirrorv1alpha1.ClusterMirrorTarget, targets []mirrorv1alpha1.ClusterMirrorTarget, defaults ScannerConfig, key *signingKey) metav1.Condition {
+func sbomCondition(t *mirrorv1.ClusterMirrorTarget, targets []mirrorv1.ClusterMirrorTarget, defaults ScannerConfig, key *signingKey) metav1.Condition {
 	p := sbomOf(t)
 	c := metav1.Condition{Type: ConditionSBOMReady, Status: metav1.ConditionFalse, ObservedGeneration: t.Generation}
 	_, version, problem := effectiveGenerator(p, defaults)
@@ -220,7 +220,7 @@ func capCondition(s string) string {
 // other side. All of them, not only those on the target's registry: an
 // update may have moved it off their registry.
 func (r *ClusterMirrorTargetReconciler) targetsWithRequiredSBOM(ctx context.Context, obj client.Object) []reconcile.Request {
-	var list mirrorv1alpha1.ClusterMirrorTargetList
+	var list mirrorv1.ClusterMirrorTargetList
 	if err := r.List(ctx, &list); err != nil {
 		return nil
 	}
@@ -241,9 +241,9 @@ func (r *ClusterMirrorTargetReconciler) targetsWithRequiredSBOM(ctx context.Cont
 // targets without a policy get sc unchanged. Without a generator image it
 // returns sc unchanged and a message: a required policy then refuses the
 // mirror (sbomConditions), an optional one renders without the generator.
-func sbomSidecar(t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror, s *syncspec.Spec, sc *sidecar, defaults ScannerConfig) (*sidecar, string) {
+func sbomSidecar(t *mirrorv1.ClusterMirrorTarget, m *mirrorv1.ArtifactMirror, s *syncspec.Spec, sc *sidecar, defaults ScannerConfig) (*sidecar, string) {
 	p := sbomOf(t)
-	if p == nil || cmp.Or(m.Spec.Type, mirrorv1alpha1.ArtifactTypeImage) != mirrorv1alpha1.ArtifactTypeImage {
+	if p == nil || cmp.Or(m.Spec.Type, mirrorv1.ArtifactTypeImage) != mirrorv1.ArtifactTypeImage {
 		return sc, ""
 	}
 	image, version, problem := effectiveGenerator(p, defaults)
@@ -255,7 +255,7 @@ func sbomSidecar(t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.Artifa
 		return sc, fmt.Sprintf("ClusterMirrorTarget %s has %s; %s", t.Name, problem, effect)
 	}
 	g := syncspec.SBOMGenerator{Version: version, Image: image,
-		Timeout: metav1.Duration{Duration: defaultSBOMTimeout}, JavaDB: mirrorv1alpha1.JavaDBDisabled}
+		Timeout: metav1.Duration{Duration: defaultSBOMTimeout}, JavaDB: mirrorv1.JavaDBDisabled}
 	if pg := p.Generator; pg != nil {
 		if pg.Timeout != nil {
 			g.Timeout = *pg.Timeout
@@ -289,7 +289,7 @@ func sbomSidecar(t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.Artifa
 
 // signingProblem returns the message of the SBOMReady condition of t when
 // the signing key is missing or unusable, or "".
-func signingProblem(t *mirrorv1alpha1.ClusterMirrorTarget) string {
+func signingProblem(t *mirrorv1.ClusterMirrorTarget) string {
 	c := meta.FindStatusCondition(t.Status.Conditions, ConditionSBOMReady)
 	if c != nil && c.Status == metav1.ConditionFalse && (c.Reason == ReasonInvalidSecret || c.Reason == ReasonSecretNotFound) {
 		return c.Message
@@ -299,19 +299,19 @@ func signingProblem(t *mirrorv1alpha1.ClusterMirrorTarget) string {
 
 // ConditionSBOM reports on an image mirror of a target with an SBOM policy
 // whether every selected tag on the target has an SBOM.
-const ConditionSBOM = mirrorv1alpha1.ConditionSBOM
+const ConditionSBOM = mirrorv1.ConditionSBOM
 
 // Reasons of the SBOM condition.
 const (
-	ReasonSBOMAttached         = mirrorv1alpha1.ReasonSBOMAttached
-	ReasonSBOMGenerationFailed = mirrorv1alpha1.ReasonSBOMGenerationFailed
-	ReasonSBOMAttachFailed     = mirrorv1alpha1.ReasonSBOMAttachFailed
-	ReasonSBOMMissing          = mirrorv1alpha1.ReasonSBOMMissing
+	ReasonSBOMAttached         = mirrorv1.ReasonSBOMAttached
+	ReasonSBOMGenerationFailed = mirrorv1.ReasonSBOMGenerationFailed
+	ReasonSBOMAttachFailed     = mirrorv1.ReasonSBOMAttachFailed
+	ReasonSBOMMissing          = mirrorv1.ReasonSBOMMissing
 	// reasonSBOMFailed is the Event of a tag whose SBOM failed.
-	reasonSBOMFailed = mirrorv1alpha1.EventReasonSBOMFailed
+	reasonSBOMFailed = mirrorv1.EventReasonSBOMFailed
 	// reasonSBOMMissingRelay is the pod Event reason of a generated mirror
 	// that did not publish a tag for its SBOM.
-	reasonSBOMMissingRelay = mirrorv1alpha1.EventReasonSBOMMissing
+	reasonSBOMMissingRelay = mirrorv1.EventReasonSBOMMissing
 )
 
 // sbomNotPublished starts an SBOM condition message that lists tags the
@@ -322,12 +322,12 @@ const sbomNotPublished = "not published: "
 // rendered: absent without a policy that applies, NotConfigured with the
 // message problem from sbomSidecar. It reports whether the policy is
 // required and not configured, so the mirror must be refused.
-func (r *ArtifactMirrorReconciler) sbomConditions(t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror, problem string, ev *pending) bool {
+func (r *ArtifactMirrorReconciler) sbomConditions(t *mirrorv1.ClusterMirrorTarget, m *mirrorv1.ArtifactMirror, problem string, ev *pending) bool {
 	st := &m.Status
 	p := sbomOf(t)
 	old := meta.FindStatusCondition(st.Conditions, ConditionSBOM)
 	switch {
-	case p == nil || cmp.Or(m.Spec.Type, mirrorv1alpha1.ArtifactTypeImage) != mirrorv1alpha1.ArtifactTypeImage:
+	case p == nil || cmp.Or(m.Spec.Type, mirrorv1.ArtifactTypeImage) != mirrorv1.ArtifactTypeImage:
 		meta.RemoveStatusCondition(&st.Conditions, ConditionSBOM)
 		r.sbomEvents.Delete(client.ObjectKeyFromObject(m))
 	case problem != "":
@@ -348,7 +348,7 @@ func (r *ArtifactMirrorReconciler) sbomConditions(t *mirrorv1alpha1.ClusterMirro
 // that ran the generator. Re-scans and Jobs rendered without the
 // generator are skipped, and so is a report that does not parse (the
 // Synced condition says Crashed).
-func (r *ArtifactMirrorReconciler) recordSBOM(m *mirrorv1alpha1.ArtifactMirror, job *batchv1.Job, term *corev1.ContainerStateTerminated, ev *pending) {
+func (r *ArtifactMirrorReconciler) recordSBOM(m *mirrorv1.ArtifactMirror, job *batchv1.Job, term *corev1.ContainerStateTerminated, ev *pending) {
 	if term == nil || job.Annotations[AnnotationTrigger] == TriggerRescan || job.Spec.Template.Labels[LabelSBOM] != SBOMTrivy {
 		return
 	}
@@ -368,7 +368,7 @@ func (r *ArtifactMirrorReconciler) recordSBOM(m *mirrorv1alpha1.ArtifactMirror, 
 // Event per failing tag and digest not in seen, counts the failures and
 // returns the failing pairs of this report. The report is untrusted: its
 // tags, digests and reasons were checked by ParseReport (threat model T12).
-func applySBOM(m *mirrorv1alpha1.ArtifactMirror, rep syncspec.Report, ok bool, seen map[string]bool, ev *pending) map[string]bool {
+func applySBOM(m *mirrorv1.ArtifactMirror, rep syncspec.Report, ok bool, seen map[string]bool, ev *pending) map[string]bool {
 	cond := metav1.Condition{Type: ConditionSBOM, Status: metav1.ConditionFalse, ObservedGeneration: m.Generation}
 	next := map[string]bool{}
 	if len(rep.SBOMFailures) == 0 {

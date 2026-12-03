@@ -35,7 +35,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 
-	"github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/tags"
 )
 
@@ -281,7 +281,7 @@ type Spec struct {
 	Target            string                 `json:"target"`
 	Tags              tags.Policy            `json:"tags"`
 	RequiredPlatforms []string               `json:"requiredPlatforms,omitempty"`
-	OnTagMutation     v1alpha1.OnTagMutation `json:"onTagMutation"`
+	OnTagMutation     mirrorv1.OnTagMutation `json:"onTagMutation"`
 	// MaxTags caps the upstream listing. Zero means tags.MaxTags.
 	MaxTags int `json:"maxTags,omitempty"`
 	// MaxArtifactSize caps the config and layer bytes of one artifact.
@@ -396,7 +396,7 @@ func (s *Spec) validate() error {
 		}
 	}
 	switch s.OnTagMutation {
-	case v1alpha1.OnTagMutationFail, v1alpha1.OnTagMutationOverwrite, v1alpha1.OnTagMutationIgnore:
+	case mirrorv1.OnTagMutationFail, mirrorv1.OnTagMutationOverwrite, mirrorv1.OnTagMutationIgnore:
 	default:
 		return fmt.Errorf("onTagMutation: unknown value %q", s.OnTagMutation)
 	}
@@ -677,11 +677,11 @@ type Selection struct {
 type TagFinding struct {
 	Tag             string                  `json:"tag"`
 	Digest          string                  `json:"digest"`
-	Verdict         v1alpha1.FindingVerdict `json:"verdict"`
-	Outcome         v1alpha1.FindingOutcome `json:"outcome"`
+	Verdict         mirrorv1.FindingVerdict `json:"verdict"`
+	Outcome         mirrorv1.FindingOutcome `json:"outcome"`
 	PresentOnTarget bool                    `json:"presentOnTarget,omitempty"`
-	Severity        v1alpha1.Severity       `json:"severity,omitempty"`
-	Counts          v1alpha1.SeverityCounts `json:"counts,omitzero"`
+	Severity        mirrorv1.Severity       `json:"severity,omitempty"`
+	Counts          mirrorv1.SeverityCounts `json:"counts,omitzero"`
 	// TopIDs are up to MaxReportIDs IDs, worst first.
 	TopIDs    []string `json:"topIDs,omitempty"`
 	ScanError string   `json:"scanError,omitempty"`
@@ -689,7 +689,7 @@ type TagFinding struct {
 	DBUpdatedAt string    `json:"dbUpdatedAt,omitempty"`
 	ScannedAt   time.Time `json:"scannedAt"`
 	// RescanAction is set in a re-scan report for verdict findings only.
-	RescanAction v1alpha1.VulnerableTagAction `json:"rescanAction,omitempty"`
+	RescanAction mirrorv1.VulnerableTagAction `json:"rescanAction,omitempty"`
 }
 
 // MaxReportIDs caps TagFinding.TopIDs.
@@ -876,16 +876,16 @@ func (f TagFinding) validate(rescan bool) error {
 		return errors.New("tag or digest")
 	}
 	switch {
-	case f.Verdict == v1alpha1.VerdictFindings && f.ScanError == "":
-	case f.Verdict == v1alpha1.VerdictScanError && slices.Contains([]string{GateDBStale, GateScannerUnavailable, GateVersionMismatch, GateScanFailed}, f.ScanError):
+	case f.Verdict == mirrorv1.VerdictFindings && f.ScanError == "":
+	case f.Verdict == mirrorv1.VerdictScanError && slices.Contains([]string{GateDBStale, GateScannerUnavailable, GateVersionMismatch, GateScanFailed}, f.ScanError):
 	default:
 		return errors.New("verdict")
 	}
-	if f.Outcome != v1alpha1.OutcomeCopied && f.Outcome != v1alpha1.OutcomeBlocked {
+	if f.Outcome != mirrorv1.OutcomeCopied && f.Outcome != mirrorv1.OutcomeBlocked {
 		return errors.New("outcome")
 	}
 	switch f.Severity {
-	case "", v1alpha1.SeverityCritical, v1alpha1.SeverityHigh, v1alpha1.SeverityMedium, v1alpha1.SeverityLow, v1alpha1.SeverityUnknown:
+	case "", mirrorv1.SeverityCritical, mirrorv1.SeverityHigh, mirrorv1.SeverityMedium, mirrorv1.SeverityLow, mirrorv1.SeverityUnknown:
 	default:
 		return errors.New("severity")
 	}
@@ -907,12 +907,12 @@ func (f TagFinding) validate(rescan bool) error {
 		}
 	}
 	switch {
-	case !rescan || f.Verdict != v1alpha1.VerdictFindings:
+	case !rescan || f.Verdict != mirrorv1.VerdictFindings:
 		if f.RescanAction != "" {
 			return errors.New("rescanAction")
 		}
-	case !slices.Contains([]v1alpha1.VulnerableTagAction{v1alpha1.VulnerableKept, v1alpha1.VulnerableUntagged,
-		v1alpha1.VulnerableUntagFailed, v1alpha1.VulnerableUntagRefused}, f.RescanAction):
+	case !slices.Contains([]mirrorv1.VulnerableTagAction{mirrorv1.VulnerableKept, mirrorv1.VulnerableUntagged,
+		mirrorv1.VulnerableUntagFailed, mirrorv1.VulnerableUntagRefused}, f.RescanAction):
 		return errors.New("rescanAction")
 	}
 	return nil

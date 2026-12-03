@@ -24,7 +24,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 )
 
 const (
@@ -32,11 +32,11 @@ const (
 	regB = "b.example.internal"
 )
 
-func capTarget(name, registry string, cap *int32) mirrorv1alpha1.ClusterMirrorTarget {
-	t := mirrorv1alpha1.ClusterMirrorTarget{ObjectMeta: metav1.ObjectMeta{Name: name}}
-	t.Spec.Registry = mirrorv1alpha1.RegistryHost(registry)
+func capTarget(name, registry string, cap *int32) mirrorv1.ClusterMirrorTarget {
+	t := mirrorv1.ClusterMirrorTarget{ObjectMeta: metav1.ObjectMeta{Name: name}}
+	t.Spec.Registry = mirrorv1.RegistryHost(registry)
 	if cap != nil {
-		t.Spec.Limits = &mirrorv1alpha1.TargetLimits{MaxRunningJobs: cap}
+		t.Spec.Limits = &mirrorv1.TargetLimits{MaxRunningJobs: cap}
 	}
 	return t
 }
@@ -44,7 +44,7 @@ func capTarget(name, registry string, cap *int32) mirrorv1alpha1.ClusterMirrorTa
 func TestRegistryCaps(t *testing.T) {
 	deleting := capTarget("gone", regA, new(int32(1)))
 	deleting.DeletionTimestamp = new(metav1.Now())
-	targets := []mirrorv1alpha1.ClusterMirrorTarget{
+	targets := []mirrorv1.ClusterMirrorTarget{
 		capTarget("a1", "A.example.internal", new(int32(5))),
 		capTarget("a2", "a.example.internal:443", new(int32(3))),
 		capTarget("a3", regA, nil),
@@ -59,7 +59,7 @@ func TestRegistryCaps(t *testing.T) {
 }
 
 func TestJobLimitsOf(t *testing.T) {
-	targets := []mirrorv1alpha1.ClusterMirrorTarget{
+	targets := []mirrorv1.ClusterMirrorTarget{
 		capTarget("a", regA, new(int32(2))),
 		capTarget("b", regB, nil),
 	}

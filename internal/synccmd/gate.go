@@ -28,7 +28,7 @@ import (
 
 	"github.com/google/go-containerregistry/pkg/name"
 
-	"github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/registry"
 	"github.com/r-gawronski/tagwarden/internal/sync"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
@@ -87,10 +87,10 @@ func newGate(spec syncspec.Spec, p options) (*sync.Gate, error) {
 		Version:    g.Scanner.Version,
 		MaxDBAge:   g.MaxDBAge.Duration,
 		Timeout:    g.Scanner.Timeout.Duration,
-		Untag:      g.OnVulnerableTag == v1alpha1.OnVulnerableTagUntag && g.Action == v1alpha1.GateActionBlock,
+		Untag:      g.OnVulnerableTag == mirrorv1.OnVulnerableTagUntag && g.Action == mirrorv1.GateActionBlock,
 		Untaggable: untaggable,
 	}
-	if g.Scanner.JavaDB == v1alpha1.JavaDBPerJob {
+	if g.Scanner.JavaDB == mirrorv1.JavaDBPerJob {
 		tag, err := name.NewTag(g.Scanner.JavaDBRepository, name.StrictValidation)
 		if err != nil {
 			return nil, err
@@ -120,9 +120,9 @@ func notRetryable(ctx context.Context, err error, res sync.Result) bool {
 		len(res.Failed) == 0 && !errors.Is(err, sync.ErrTagMutated)
 }
 
-var severityNames = map[vuln.Severity]v1alpha1.Severity{
-	vuln.Critical: v1alpha1.SeverityCritical, vuln.High: v1alpha1.SeverityHigh, vuln.Medium: v1alpha1.SeverityMedium,
-	vuln.Low: v1alpha1.SeverityLow, vuln.Unknown: v1alpha1.SeverityUnknown,
+var severityNames = map[vuln.Severity]mirrorv1.Severity{
+	vuln.Critical: mirrorv1.SeverityCritical, vuln.High: mirrorv1.SeverityHigh, vuln.Medium: mirrorv1.SeverityMedium,
+	vuln.Low: mirrorv1.SeverityLow, vuln.Unknown: mirrorv1.SeverityUnknown,
 }
 
 // gateSummary adds the version 2 fields of a gated run to r. In a
@@ -166,26 +166,26 @@ func gateSummary(r *report, res sync.Result, fingerprint string, rescan bool) {
 		}
 		f := syncspec.TagFinding{
 			Tag: tag, Digest: a.Digest,
-			Verdict: v1alpha1.VerdictFindings, Outcome: v1alpha1.OutcomeCopied,
+			Verdict: mirrorv1.VerdictFindings, Outcome: mirrorv1.OutcomeCopied,
 			PresentOnTarget: sc.PresentOnTarget,
 			Severity:        severityNames[sc.Highest],
-			Counts: v1alpha1.SeverityCounts{
+			Counts: mirrorv1.SeverityCounts{
 				Critical: count(sc.Counts[vuln.Critical]), High: count(sc.Counts[vuln.High]),
 				Medium: count(sc.Counts[vuln.Medium]), Low: count(sc.Counts[vuln.Low]), Unknown: count(sc.Counts[vuln.Unknown]),
 			},
 			ScannedAt: sc.ScannedAt.UTC().Truncate(time.Second),
 		}
 		if sc.Verdict == vuln.ScanError {
-			f.Verdict, f.ScanError = v1alpha1.VerdictScanError, reportReason(sc.Reason)
+			f.Verdict, f.ScanError = mirrorv1.VerdictScanError, reportReason(sc.Reason)
 		}
 		switch {
 		case rescan && sc.Verdict == vuln.FindingsFound:
 			f.RescanAction = a.Untag
-			if a.Untag == v1alpha1.VulnerableUntagged {
-				f.Outcome = v1alpha1.OutcomeBlocked
+			if a.Untag == mirrorv1.VulnerableUntagged {
+				f.Outcome = mirrorv1.OutcomeBlocked
 			}
 		case !rescan && sc.Block:
-			f.Outcome = v1alpha1.OutcomeBlocked
+			f.Outcome = mirrorv1.OutcomeBlocked
 		}
 		if !sc.DBUpdatedAt.IsZero() {
 			f.DBUpdatedAt = sc.DBUpdatedAt.UTC().Format(time.RFC3339)

@@ -31,7 +31,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 )
 
@@ -53,16 +53,16 @@ const manualSuffix = len("-manual-") + 10
 // hash of the value, so one request never starts two Jobs. The CronJob
 // part is cut further when needed to keep the Job name within 63
 // characters; it keeps its mirror hash.
-func manualJobName(m *mirrorv1alpha1.ArtifactMirror, value string) string {
+func manualJobName(m *mirrorv1.ArtifactMirror, value string) string {
 	sum := sha256.Sum256([]byte(value))
 	return boundedName(m, 63-manualSuffix) + "-manual-" + hex.EncodeToString(sum[:])[:10]
 }
 
 // pendingRequest returns the sync-now value of m that still needs
 // handling, cut to maxRequestValue bytes, or "".
-func pendingRequest(m *mirrorv1alpha1.ArtifactMirror) string {
-	v := syncspec.Cut(m.Annotations[mirrorv1alpha1.SyncNowAnnotation], maxRequestValue)
-	if r := m.Status.LastSyncRequest; r != nil && r.Value == v && r.Result != mirrorv1alpha1.SyncRequestDeferred {
+func pendingRequest(m *mirrorv1.ArtifactMirror) string {
+	v := syncspec.Cut(m.Annotations[mirrorv1.SyncNowAnnotation], maxRequestValue)
+	if r := m.Status.LastSyncRequest; r != nil && r.Value == v && r.Result != mirrorv1.SyncRequestDeferred {
 		return ""
 	}
 	return v
@@ -70,18 +70,18 @@ func pendingRequest(m *mirrorv1alpha1.ArtifactMirror) string {
 
 // recordRequest sets status.lastSyncRequest and adds an Event when the
 // result or message changes.
-func recordRequest(m *mirrorv1alpha1.ArtifactMirror, ev *pending, value string, result mirrorv1alpha1.SyncRequestResult, msg string) {
+func recordRequest(m *mirrorv1.ArtifactMirror, ev *pending, value string, result mirrorv1.SyncRequestResult, msg string) {
 	if r := m.Status.LastSyncRequest; r != nil && r.Value == value && r.Result == result && r.Message == msg {
 		return
 	}
-	m.Status.LastSyncRequest = &mirrorv1alpha1.SyncRequest{Value: value, HandledAt: metav1.Now(), Result: result, Message: msg}
+	m.Status.LastSyncRequest = &mirrorv1.SyncRequest{Value: value, HandledAt: metav1.Now(), Result: result, Message: msg}
 	switch result {
-	case mirrorv1alpha1.SyncRequestStarted:
-		ev.add(corev1.EventTypeNormal, mirrorv1alpha1.EventReasonSyncRequested, "SyncNow", msg)
-	case mirrorv1alpha1.SyncRequestDeferred:
-		ev.add(corev1.EventTypeNormal, mirrorv1alpha1.EventReasonSyncDeferred, "SyncNow", msg)
+	case mirrorv1.SyncRequestStarted:
+		ev.add(corev1.EventTypeNormal, mirrorv1.EventReasonSyncRequested, "SyncNow", msg)
+	case mirrorv1.SyncRequestDeferred:
+		ev.add(corev1.EventTypeNormal, mirrorv1.EventReasonSyncDeferred, "SyncNow", msg)
 	default:
-		ev.add(corev1.EventTypeWarning, mirrorv1alpha1.EventReasonSyncRefused, "SyncNow", msg)
+		ev.add(corev1.EventTypeWarning, mirrorv1.EventReasonSyncRefused, "SyncNow", msg)
 	}
 }
 
@@ -89,14 +89,14 @@ func recordRequest(m *mirrorv1alpha1.ArtifactMirror, ev *pending, value string, 
 // from the CronJob template unless a Job of the mirror runs or the last
 // one started within limits.minSyncInterval of the target. A deferred
 // request is retried when the running Job finishes or the interval ends.
-func (r *ArtifactMirrorReconciler) syncNow(ctx context.Context, t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror,
+func (r *ArtifactMirrorReconciler) syncNow(ctx context.Context, t *mirrorv1.ClusterMirrorTarget, m *mirrorv1.ArtifactMirror,
 	cj *batchv1.CronJob, ev *pending) (ctrl.Result, error) {
 	value := pendingRequest(m)
 	if value == "" {
 		return ctrl.Result{}, nil
 	}
 	if m.Spec.Suspend {
-		recordRequest(m, ev, value, mirrorv1alpha1.SyncRequestRefused, "ArtifactMirror is suspended")
+		recordRequest(m, ev, value, mirrorv1.SyncRequestRefused, "ArtifactMirror is suspended")
 		return ctrl.Result{}, nil
 	}
 	// The cache can miss a Job created moments ago, by this controller or
@@ -115,11 +115,11 @@ func (r *ArtifactMirrorReconciler) syncNow(ctx context.Context, t *mirrorv1alpha
 		}
 		if j.Name == name {
 			if finished(j) != nil {
-				recordRequest(m, ev, value, mirrorv1alpha1.SyncRequestRefused,
+				recordRequest(m, ev, value, mirrorv1.SyncRequestRefused,
 					fmt.Sprintf("value already used by Job %s/%s; set a new value", j.Namespace, j.Name))
 			} else {
 				// Started before, but the status update was lost.
-				recordRequest(m, ev, value, mirrorv1alpha1.SyncRequestStarted, fmt.Sprintf("Created Job %s/%s", j.Namespace, j.Name))
+				recordRequest(m, ev, value, mirrorv1.SyncRequestStarted, fmt.Sprintf("Created Job %s/%s", j.Namespace, j.Name))
 			}
 			return ctrl.Result{}, nil
 		}
@@ -128,7 +128,7 @@ func (r *ArtifactMirrorReconciler) syncNow(ctx context.Context, t *mirrorv1alpha
 			if jobWaits(j) {
 				state = "is waiting for a free slot"
 			}
-			recordRequest(m, ev, value, mirrorv1alpha1.SyncRequestDeferred, fmt.Sprintf("Job %s/%s %s", j.Namespace, j.Name, state))
+			recordRequest(m, ev, value, mirrorv1.SyncRequestDeferred, fmt.Sprintf("Job %s/%s %s", j.Namespace, j.Name, state))
 			return ctrl.Result{}, nil
 		}
 		start := j.CreationTimestamp
@@ -143,7 +143,7 @@ func (r *ArtifactMirrorReconciler) syncNow(ctx context.Context, t *mirrorv1alpha
 	if last != nil {
 		next := last.Add(interval)
 		if wait := time.Until(next); wait > 0 {
-			recordRequest(m, ev, value, mirrorv1alpha1.SyncRequestDeferred, fmt.Sprintf(
+			recordRequest(m, ev, value, mirrorv1.SyncRequestDeferred, fmt.Sprintf(
 				"minSyncInterval %s of ClusterMirrorTarget %s allows the next sync at %s", interval, t.Name, next.UTC().Format(time.RFC3339)))
 			return ctrl.Result{RequeueAfter: wait}, nil
 		}
@@ -154,7 +154,7 @@ func (r *ArtifactMirrorReconciler) syncNow(ctx context.Context, t *mirrorv1alpha
 		return ctrl.Result{}, err
 	}
 	m.Status.LastSyncStartTime = new(metav1.Now())
-	recordRequest(m, ev, value, mirrorv1alpha1.SyncRequestStarted, fmt.Sprintf("Created Job %s/%s", job.Namespace, job.Name))
+	recordRequest(m, ev, value, mirrorv1.SyncRequestStarted, fmt.Sprintf("Created Job %s/%s", job.Namespace, job.Name))
 	return ctrl.Result{}, nil
 }
 
@@ -185,7 +185,7 @@ func jobFrom(cj *batchv1.CronJob, name, trigger string) *batchv1.Job {
 // trackSyncStart moves status.lastSyncStartTime to the latest start of a
 // sync Job of m; re-scans do not count. Jobs that have not started yet do not count; a request
 // sets the time when it creates its Job.
-func trackSyncStart(m *mirrorv1alpha1.ArtifactMirror, jobs []batchv1.Job) {
+func trackSyncStart(m *mirrorv1.ArtifactMirror, jobs []batchv1.Job) {
 	for i := range jobs {
 		s := jobs[i].Status.StartTime
 		if s != nil && ownedBy(&jobs[i], m) && jobs[i].Annotations[AnnotationTrigger] != TriggerRescan && (m.Status.LastSyncStartTime == nil || m.Status.LastSyncStartTime.Before(s)) {

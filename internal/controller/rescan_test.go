@@ -36,7 +36,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 )
 
@@ -53,7 +53,7 @@ func TestNextRescan(t *testing.T) {
 	base := time.Date(2026, 11, 4, 10, 0, 0, 0, time.UTC)
 	seen := map[time.Time]bool{}
 	for _, name := range []string{"auto-a", "auto-b", "auto-c", "auto-d"} {
-		m := &mirrorv1alpha1.ArtifactMirror{ObjectMeta: metav1.ObjectMeta{Namespace: teamA, Name: name}}
+		m := &mirrorv1.ArtifactMirror{ObjectMeta: metav1.ObjectMeta{Namespace: teamA, Name: name}}
 		due := nextRescan(m, base, interval)
 		if !due.After(base) || due.After(base.Add(interval)) {
 			t.Errorf("%s: due %s, want in (%s, %s]", name, due, base, base.Add(interval))
@@ -73,32 +73,32 @@ func TestNextRescan(t *testing.T) {
 const tag39 = "3.9"
 
 func TestUntaggable(t *testing.T) {
-	tg, m := gatedFixture(mirrorv1alpha1.VulnerabilityGate{Enabled: true, Action: mirrorv1alpha1.GateActionBlock,
-		OnVulnerableTag: mirrorv1alpha1.OnVulnerableTagUntag})
+	tg, m := gatedFixture(mirrorv1.VulnerabilityGate{Enabled: true, Action: mirrorv1.GateActionBlock,
+		OnVulnerableTag: mirrorv1.OnVulnerableTagUntag})
 	// Same registry as validTarget's, in another spelling.
 	tg.Spec.Registry = mixedCaseRegistry
 	m.UID = selfUID
 	m.Spec.Tags.Tags = []string{v310, tag39, "4.0"}
 	// "old" is no longer selected; 4.0 was never recorded.
-	m.Status.Synced = []mirrorv1alpha1.SyncedTag{{Tag: v310}, {Tag: tag39}, {Tag: "old"}}
-	peer := func(ns, target string, sel mirrorv1alpha1.TagSelector) *mirrorv1alpha1.ArtifactMirror {
+	m.Status.Synced = []mirrorv1.SyncedTag{{Tag: v310}, {Tag: tag39}, {Tag: "old"}}
+	peer := func(ns, target string, sel mirrorv1.TagSelector) *mirrorv1.ArtifactMirror {
 		o := m.DeepCopy()
-		o.Namespace, o.UID, o.Spec.TargetRef, o.Spec.Tags, o.Status = ns, types.UID(ns), target, sel, mirrorv1alpha1.ArtifactMirrorStatus{}
+		o.Namespace, o.UID, o.Spec.TargetRef, o.Spec.Tags, o.Status = ns, types.UID(ns), target, sel, mirrorv1.ArtifactMirrorStatus{}
 		return o
 	}
 	other := validTarget("same-registry")
 	elsewhere := validTarget("elsewhere")
 	elsewhere.Spec.Registry = otherRegistry
-	deleting := peer("deleting", tg.Name, mirrorv1alpha1.TagSelector{Tags: []string{v310}})
+	deleting := peer("deleting", tg.Name, mirrorv1.TagSelector{Tags: []string{v310}})
 	deleting.DeletionTimestamp, deleting.Finalizers = &metav1.Time{Time: time.Now()}, []string{Finalizer}
-	deletingOther := peer("deleting-other", "same-registry", mirrorv1alpha1.TagSelector{Tags: []string{tag39}})
+	deletingOther := peer("deleting-other", "same-registry", mirrorv1.TagSelector{Tags: []string{tag39}})
 	deletingOther.DeletionTimestamp, deletingOther.Finalizers = deleting.DeletionTimestamp, deleting.Finalizers
 
 	untaggable := func(objs ...client.Object) []string {
 		t.Helper()
 		c := fake.NewClientBuilder().WithScheme(goldenScheme(t)).
-			WithIndex(&mirrorv1alpha1.ArtifactMirror{}, indexTargetKey, func(o client.Object) []string {
-				return []string{targetKey(o.(*mirrorv1alpha1.ArtifactMirror))}
+			WithIndex(&mirrorv1.ArtifactMirror{}, indexTargetKey, func(o client.Object) []string {
+				return []string{targetKey(o.(*mirrorv1.ArtifactMirror))}
 			}).
 			WithObjects(append([]client.Object{tg, other, elsewhere, m.DeepCopy()}, objs...)...).Build()
 		got, err := (&ArtifactMirrorReconciler{Client: c}).untaggable(context.Background(), tg, m)
@@ -112,28 +112,28 @@ func TestUntaggable(t *testing.T) {
 	}
 	// Another namespace on the same target, and one through another
 	// target on the same registry, hold their tags.
-	if got := untaggable(peer(teamB, tg.Name, mirrorv1alpha1.TagSelector{Tags: []string{tag39}}),
-		peer("ns-c", other.Name, mirrorv1alpha1.TagSelector{Tags: []string{v310}})); len(got) != 0 {
+	if got := untaggable(peer(teamB, tg.Name, mirrorv1.TagSelector{Tags: []string{tag39}}),
+		peer("ns-c", other.Name, mirrorv1.TagSelector{Tags: []string{v310}})); len(got) != 0 {
 		t.Errorf("shared: %v", got)
 	}
-	if got := untaggable(peer(teamB, elsewhere.Name, mirrorv1alpha1.TagSelector{Tags: []string{v310}})); !slices.Equal(got, []string{v310, tag39}) {
+	if got := untaggable(peer(teamB, elsewhere.Name, mirrorv1.TagSelector{Tags: []string{v310}})); !slices.Equal(got, []string{v310, tag39}) {
 		t.Errorf("other registry: %v", got)
 	}
-	if got := untaggable(peer(teamB, tg.Name, mirrorv1alpha1.TagSelector{Include: []string{"^3"}})); got != nil {
+	if got := untaggable(peer(teamB, tg.Name, mirrorv1.TagSelector{Include: []string{"^3"}})); got != nil {
 		t.Errorf("pattern mirror: %v", got)
 	}
 
 	// The spec carries the list under Untag only.
 	r := reconcilerWith(t)
 	r.Client = fake.NewClientBuilder().WithScheme(goldenScheme(t)).
-		WithIndex(&mirrorv1alpha1.ArtifactMirror{}, indexTargetKey, func(o client.Object) []string {
-			return []string{targetKey(o.(*mirrorv1alpha1.ArtifactMirror))}
+		WithIndex(&mirrorv1.ArtifactMirror{}, indexTargetKey, func(o client.Object) []string {
+			return []string{targetKey(o.(*mirrorv1.ArtifactMirror))}
 		}).WithObjects(tg).Build()
 	_, spec := renderGated(t, r, tg, m)
-	if !slices.Equal(spec.Gate.Untaggable, []string{v310, tag39}) || spec.Gate.OnVulnerableTag != mirrorv1alpha1.OnVulnerableTagUntag {
+	if !slices.Equal(spec.Gate.Untaggable, []string{v310, tag39}) || spec.Gate.OnVulnerableTag != mirrorv1.OnVulnerableTagUntag {
 		t.Errorf("spec untaggable %v %s", spec.Gate.Untaggable, spec.Gate.OnVulnerableTag)
 	}
-	tg.Spec.AutoMirror.VulnerabilityGate.OnVulnerableTag = mirrorv1alpha1.OnVulnerableTagReport
+	tg.Spec.AutoMirror.VulnerabilityGate.OnVulnerableTag = mirrorv1.OnVulnerableTagReport
 	if _, spec := renderGated(t, r, tg, m); spec.Gate.Untaggable != nil {
 		t.Errorf("Report: untaggable %v", spec.Gate.Untaggable)
 	}
@@ -145,11 +145,11 @@ func rescanReport(fp string, synced, judged []string, findings ...syncspec.TagFi
 	return r
 }
 
-func rescanFinding(tag string, at time.Time, action mirrorv1alpha1.VulnerableTagAction) syncspec.TagFinding {
-	f := tagFinding(tag, at, mirrorv1alpha1.SeverityCritical, mirrorv1alpha1.OutcomeCopied)
+func rescanFinding(tag string, at time.Time, action mirrorv1.VulnerableTagAction) syncspec.TagFinding {
+	f := tagFinding(tag, at, mirrorv1.SeverityCritical, mirrorv1.OutcomeCopied)
 	f.PresentOnTarget, f.RescanAction = true, action
-	if action == mirrorv1alpha1.VulnerableUntagged {
-		f.Outcome = mirrorv1alpha1.OutcomeBlocked
+	if action == mirrorv1.VulnerableUntagged {
+		f.Outcome = mirrorv1.OutcomeBlocked
 	}
 	return f
 }
@@ -158,11 +158,11 @@ func TestApplyRescan(t *testing.T) {
 	const tag11 = "1.1"
 	t0 := time.Date(2026, 11, 4, 10, 0, 0, 0, time.UTC)
 	t1, t2 := t0.Add(time.Hour), t0.Add(2*time.Hour)
-	m := &mirrorv1alpha1.ArtifactMirror{}
+	m := &mirrorv1.ArtifactMirror{}
 	vf := ConditionVulnerabilitiesFound
 	yes, no := metav1.ConditionTrue, metav1.ConditionFalse
 	vulnerable := func() string {
-		return strings.Join(tagsOf(m.Status.Vulnerable, func(v mirrorv1alpha1.VulnerableTag) string {
+		return strings.Join(tagsOf(m.Status.Vulnerable, func(v mirrorv1.VulnerableTag) string {
 			return v.Tag + "=" + string(v.Action)
 		}), " ")
 	}
@@ -175,7 +175,7 @@ func TestApplyRescan(t *testing.T) {
 
 	// A re-scan finds 1.0 vulnerable after a DB update and keeps it.
 	ev = nil
-	applyRescan(m, rescanReport(fpA, []string{tag11, tag10}, []string{tag11, tag10}, rescanFinding(tag10, t1, mirrorv1alpha1.VulnerableKept)),
+	applyRescan(m, rescanReport(fpA, []string{tag11, tag10}, []string{tag11, tag10}, rescanFinding(tag10, t1, mirrorv1.VulnerableKept)),
 		true, true, t1, &ev)
 	wantGate(t, "re-scan", m, "", tag11+" "+tag10, vf, yes, ReasonReported)
 	if got := vulnerable(); got != tag10+"=Kept" {
@@ -191,7 +191,7 @@ func TestApplyRescan(t *testing.T) {
 	}
 	// Applied again while the pod exists: nothing new.
 	ev = nil
-	applyRescan(m, rescanReport(fpA, []string{tag11, tag10}, []string{tag11, tag10}, rescanFinding(tag10, t1, mirrorv1alpha1.VulnerableKept)),
+	applyRescan(m, rescanReport(fpA, []string{tag11, tag10}, []string{tag11, tag10}, rescanFinding(tag10, t1, mirrorv1.VulnerableKept)),
 		true, false, t1, &ev)
 	if vulnerable() != tag10+"=Kept" || len(ev) != 0 {
 		t.Errorf("not idempotent: %q %v", vulnerable(), ev)
@@ -200,7 +200,7 @@ func TestApplyRescan(t *testing.T) {
 	// Under Untag the next re-scan deletes the tag; it is no longer
 	// judged, so the next sync scans it again.
 	ev = nil
-	applyRescan(m, rescanReport(fpA, []string{tag11}, []string{tag11, tag10}, rescanFinding(tag10, t2, mirrorv1alpha1.VulnerableUntagged)),
+	applyRescan(m, rescanReport(fpA, []string{tag11}, []string{tag11, tag10}, rescanFinding(tag10, t2, mirrorv1.VulnerableUntagged)),
 		true, true, t2, &ev)
 	wantGate(t, "untag", m, "", tag11, vf, yes, ReasonBlocked)
 	if got := vulnerable(); got != tag10+"=Untagged" || !slices.Equal(reasons(ev), []string{reasonTagUntagged}) {
@@ -209,7 +209,7 @@ func TestApplyRescan(t *testing.T) {
 
 	// That sync blocks 1.0: the finding replaces the re-scan entry.
 	applyGate(m, v2(fpA, syncspec.GateOK, []string{tag11}, nil,
-		tagFinding(tag10, t2.Add(time.Hour), mirrorv1alpha1.SeverityCritical, mirrorv1alpha1.OutcomeBlocked)), true, true, t2, &pending{})
+		tagFinding(tag10, t2.Add(time.Hour), mirrorv1.SeverityCritical, mirrorv1.OutcomeBlocked)), true, true, t2, &pending{})
 	wantGate(t, "blocked", m, tag10, tag11, vf, yes, ReasonBlocked)
 	if m.Status.Vulnerable != nil {
 		t.Errorf("vulnerable %q after the sync judged the tag", vulnerable())
@@ -217,9 +217,9 @@ func TestApplyRescan(t *testing.T) {
 
 	// A re-scan supersedes sync findings of the tags it judged and lists
 	// its scan errors in findings.
-	m = &mirrorv1alpha1.ArtifactMirror{}
+	m = &mirrorv1.ArtifactMirror{}
 	applyGate(m, v2(fpA, syncspec.GateOK, []string{tag11, tag10}, []string{tag11, tag10},
-		tagFinding(tag10, t0, mirrorv1alpha1.SeverityHigh, mirrorv1alpha1.OutcomeCopied)), true, true, t0, &pending{})
+		tagFinding(tag10, t0, mirrorv1.SeverityHigh, mirrorv1.OutcomeCopied)), true, true, t0, &pending{})
 	applyRescan(m, rescanReport(fpA, []string{tag11, tag10}, []string{tag10}, scanError(tag11, t1, syncspec.GateScanFailed)),
 		true, true, t1, &pending{})
 	wantGate(t, "re-scan errors", m, tag11, tag10, ConditionVulnerabilityGate, no, ReasonScanFailed)
@@ -234,11 +234,11 @@ var _ = Describe("re-scan", Ordered, func() {
 		ns     = "rescan-ns"
 		image  = ghcrRegistry + "/org/rescan"
 	)
-	var gen *mirrorv1alpha1.ArtifactMirror
+	var gen *mirrorv1.ArtifactMirror
 	var pod *corev1.Pod
 
-	status := func() mirrorv1alpha1.ArtifactMirrorStatus {
-		var got mirrorv1alpha1.ArtifactMirror
+	status := func() mirrorv1.ArtifactMirrorStatus {
+		var got mirrorv1.ArtifactMirror
 		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(gen), &got)).To(Succeed())
 		return got.Status
 	}
@@ -256,7 +256,7 @@ var _ = Describe("re-scan", Ordered, func() {
 	}
 	setLastRescan := func(at time.Time) {
 		Expect(retry.RetryOnConflict(retry.DefaultRetry, func() error {
-			var m mirrorv1alpha1.ArtifactMirror
+			var m mirrorv1.ArtifactMirror
 			if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(gen), &m); err != nil {
 				return err
 			}
@@ -267,26 +267,26 @@ var _ = Describe("re-scan", Ordered, func() {
 
 	BeforeAll(func() {
 		Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})).To(Succeed())
-		createReadyTarget(target, func(t *mirrorv1alpha1.ClusterMirrorTarget) {
-			t.Spec.AllowedSources = []mirrorv1alpha1.RegistryHost{ghcrRegistry}
-			t.Spec.Projects = []mirrorv1alpha1.TargetProject{{Name: otherProject, NamespaceSelector: &metav1.LabelSelector{}}}
-			t.Spec.AutoMirror = &mirrorv1alpha1.AutoMirror{Enabled: true, Project: otherProject,
-				VulnerabilityGate: &mirrorv1alpha1.VulnerabilityGate{Enabled: true, Action: mirrorv1alpha1.GateActionBlock,
-					OnVulnerableTag: mirrorv1alpha1.OnVulnerableTagUntag, RescanInterval: &metav1.Duration{Duration: time.Hour},
-					Scanner: &mirrorv1alpha1.ScannerSpec{URL: inChartURL}}}
+		createReadyTarget(target, func(t *mirrorv1.ClusterMirrorTarget) {
+			t.Spec.AllowedSources = []mirrorv1.RegistryHost{ghcrRegistry}
+			t.Spec.Projects = []mirrorv1.TargetProject{{Name: otherProject, NamespaceSelector: &metav1.LabelSelector{}}}
+			t.Spec.AutoMirror = &mirrorv1.AutoMirror{Enabled: true, Project: otherProject,
+				VulnerabilityGate: &mirrorv1.VulnerabilityGate{Enabled: true, Action: mirrorv1.GateActionBlock,
+					OnVulnerableTag: mirrorv1.OnVulnerableTagUntag, RescanInterval: &metav1.Duration{Duration: time.Hour},
+					Scanner: &mirrorv1.ScannerSpec{URL: inChartURL}}}
 		})
 		DeferCleanup(func() {
 			Expect(k8sClient.DeleteAllOf(ctx, &corev1.Pod{}, client.InNamespace(ns), client.GracePeriodSeconds(0))).To(Succeed())
 			time.Sleep(500 * time.Millisecond)
 			deleteAndWait(gen)
-			deleteAndWait(&mirrorv1alpha1.ClusterMirrorTarget{ObjectMeta: metav1.ObjectMeta{Name: target}})
+			deleteAndWait(&mirrorv1.ClusterMirrorTarget{ObjectMeta: metav1.ObjectMeta{Name: target}})
 		})
 		pod = &corev1.Pod{
-			ObjectMeta: metav1.ObjectMeta{Name: "uses-1-0", Namespace: ns, Annotations: map[string]string{mirrorv1alpha1.AutoMirrorAnnotation: target}},
+			ObjectMeta: metav1.ObjectMeta{Name: "uses-1-0", Namespace: ns, Annotations: map[string]string{mirrorv1.AutoMirrorAnnotation: target}},
 			Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "c", Image: image + ":1.0"}}},
 		}
 		Expect(k8sClient.Create(ctx, pod)).To(Succeed())
-		gen = &mirrorv1alpha1.ArtifactMirror{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: generatedNameOf(image)}}
+		gen = &mirrorv1.ArtifactMirror{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: generatedNameOf(image)}}
 		Eventually(mirrorReady(gen)).Should(HaveField("Status", metav1.ConditionTrue))
 		// The first sync of a new generated mirror is a sync-now Job, which
 		// never finishes here; while it runs no re-scan may start.
@@ -299,7 +299,7 @@ var _ = Describe("re-scan", Ordered, func() {
 		setLastRescan(time.Now().Add(-2 * time.Hour))
 		Consistently(rescanJobs, 2*time.Second).Should(BeEmpty())
 		Expect(retry.RetryOnConflict(retry.DefaultRetry, func() error {
-			var m mirrorv1alpha1.ArtifactMirror
+			var m mirrorv1.ArtifactMirror
 			if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(gen), &m); err != nil {
 				return err
 			}
@@ -316,7 +316,7 @@ var _ = Describe("re-scan", Ordered, func() {
 		finishSyncJob(gen, objectName(gen)+"-1", time.Now(), 0,
 			`{"v":2,"copied":1,"synced":[{"tag":"1.0","digest":"`+hexDigest("1")+`"}],"gate":"ok","javaScanned":false,`+
 				`"judgedFingerprint":"`+fpA+`","judged":[{"tag":"1.0","digest":"`+hexDigest("1")+`"}]}`, false)
-		Eventually(func() []string { return judgedTags(&mirrorv1alpha1.ArtifactMirror{Status: status()}) }).Should(Equal([]string{tag10}))
+		Eventually(func() []string { return judgedTags(&mirrorv1.ArtifactMirror{Status: status()}) }).Should(Equal([]string{tag10}))
 		Expect(status().LastRescan).To(BeNil())
 		Expect(nextRescan(gen, status().LastSuccessfulSyncTime.Time, time.Hour)).To(BeTemporally(">", time.Now()))
 		Consistently(rescanJobs, 2*time.Second).Should(BeEmpty())
@@ -343,12 +343,12 @@ var _ = Describe("re-scan", Ordered, func() {
 				`"tagFindings":[{"tag":"1.0","digest":"`+hexDigest("1")+`","verdict":"Findings","outcome":"Blocked","presentOnTarget":true,`+
 				`"severity":"Critical","counts":{"critical":1},"topIDs":["`+testCVE+`"],"scannedAt":"2026-11-04T10:00:00Z","rescanAction":"Untagged"}]}`,
 			false, TriggerRescan)
-		Eventually(func() []mirrorv1alpha1.VulnerableTag { return status().Vulnerable }).Should(ConsistOf(And(
-			HaveField("Tag", "1.0"), HaveField("Action", mirrorv1alpha1.VulnerableUntagged), HaveField("TopIDs", ConsistOf(testCVE)))))
+		Eventually(func() []mirrorv1.VulnerableTag { return status().Vulnerable }).Should(ConsistOf(And(
+			HaveField("Tag", "1.0"), HaveField("Action", mirrorv1.VulnerableUntagged), HaveField("TopIDs", ConsistOf(testCVE)))))
 		st := status()
 		Expect(meta.FindStatusCondition(st.Conditions, ConditionVulnerabilitiesFound)).To(And(
 			HaveField("Status", metav1.ConditionTrue), HaveField("Reason", ReasonBlocked)))
-		Expect(judgedTags(&mirrorv1alpha1.ArtifactMirror{Status: st})).To(BeEmpty(), "an untagged tag is not judged")
+		Expect(judgedTags(&mirrorv1.ArtifactMirror{Status: st})).To(BeEmpty(), "an untagged tag is not judged")
 		Eventually(func() []string { return recorder.Events(ns, gen.Name) }).Should(ContainElement(ContainSubstring("Warning " + reasonTagUntagged + " re-scan: tag 1.0")))
 		Eventually(func() string { return strings.Join(recorder.Events(pod.Namespace, pod.Name), "\n") }).Should(ContainSubstring(
 			"Warning " + reasonImageVulnerable + " " + image + ":1.0 found vulnerable by re-scan: 1 Critical (" + testCVE +
@@ -365,34 +365,34 @@ var _ = Describe("re-scan", Ordered, func() {
 
 	It("drops the re-scan status when the gate is turned off", func() {
 		Expect(retry.RetryOnConflict(retry.DefaultRetry, func() error {
-			var t mirrorv1alpha1.ClusterMirrorTarget
+			var t mirrorv1.ClusterMirrorTarget
 			if err := k8sClient.Get(ctx, types.NamespacedName{Name: target}, &t); err != nil {
 				return err
 			}
 			t.Spec.AutoMirror.VulnerabilityGate.Enabled = false
 			return k8sClient.Update(ctx, &t)
 		})).To(Succeed())
-		Eventually(func() []mirrorv1alpha1.VulnerableTag { return status().Vulnerable }).Should(BeNil())
+		Eventually(func() []mirrorv1.VulnerableTag { return status().Vulnerable }).Should(BeNil())
 		Expect(status().LastRescan).To(BeNil())
 	})
 })
 
 func TestHeldTags(t *testing.T) {
-	tg, m := gatedFixture(mirrorv1alpha1.VulnerabilityGate{Enabled: true, Action: mirrorv1alpha1.GateActionBlock})
+	tg, m := gatedFixture(mirrorv1.VulnerabilityGate{Enabled: true, Action: mirrorv1.GateActionBlock})
 	tg.Spec.Registry = mixedCaseRegistry
 	m.UID = selfUID
-	m.Spec.Tags = mirrorv1alpha1.TagSelector{Include: []string{"^3"}}
-	peer := func(ns, target string, sel mirrorv1alpha1.TagSelector) *mirrorv1alpha1.ArtifactMirror {
+	m.Spec.Tags = mirrorv1.TagSelector{Include: []string{"^3"}}
+	peer := func(ns, target string, sel mirrorv1.TagSelector) *mirrorv1.ArtifactMirror {
 		o := m.DeepCopy()
-		o.Namespace, o.UID, o.Spec.TargetRef, o.Spec.Tags, o.Status = ns, types.UID(ns), target, sel, mirrorv1alpha1.ArtifactMirrorStatus{}
+		o.Namespace, o.UID, o.Spec.TargetRef, o.Spec.Tags, o.Status = ns, types.UID(ns), target, sel, mirrorv1.ArtifactMirrorStatus{}
 		return o
 	}
 	same := validTarget("same-registry")
 	elsewhere := validTarget("elsewhere")
 	elsewhere.Spec.Registry = otherRegistry
-	gone := peer("gone", tg.Name, mirrorv1alpha1.TagSelector{Tags: []string{"gone"}})
+	gone := peer("gone", tg.Name, mirrorv1.TagSelector{Tags: []string{"gone"}})
 	gone.DeletionTimestamp, gone.Finalizers = &metav1.Time{Time: time.Now()}, []string{Finalizer}
-	explicit := func(tags ...string) mirrorv1alpha1.TagSelector { return mirrorv1alpha1.TagSelector{Tags: tags} }
+	explicit := func(tags ...string) mirrorv1.TagSelector { return mirrorv1.TagSelector{Tags: tags} }
 
 	for _, tc := range []struct {
 		name  string
@@ -405,16 +405,16 @@ func TestHeldTags(t *testing.T) {
 		{name: "peer through another target on the same registry", peers: []client.Object{peer(teamB, same.Name, explicit("a"))}, held: []string{"a"}},
 		{name: "peer on another registry holds nothing", peers: []client.Object{peer(teamB, elsewhere.Name, explicit("a"))}},
 		{name: "deleted peer holds nothing", peers: []client.Object{gone}},
-		{name: "peer with include holds all", peers: []client.Object{peer(teamB, tg.Name, mirrorv1alpha1.TagSelector{Include: []string{"^3"}})}, all: true},
-		{name: "peer with semverRange holds all", peers: []client.Object{peer(teamB, tg.Name, mirrorv1alpha1.TagSelector{SemverRange: ">=1.0.0"})}, all: true},
-		{name: "peer with keepLatest holds all", peers: []client.Object{peer(teamB, tg.Name, mirrorv1alpha1.TagSelector{KeepLatest: new(int32(2))})}, all: true},
+		{name: "peer with include holds all", peers: []client.Object{peer(teamB, tg.Name, mirrorv1.TagSelector{Include: []string{"^3"}})}, all: true},
+		{name: "peer with semverRange holds all", peers: []client.Object{peer(teamB, tg.Name, mirrorv1.TagSelector{SemverRange: ">=1.0.0"})}, all: true},
+		{name: "peer with keepLatest holds all", peers: []client.Object{peer(teamB, tg.Name, mirrorv1.TagSelector{KeepLatest: new(int32(2))})}, all: true},
 		{name: "a peer with patterns beats explicit peers", peers: []client.Object{peer(teamB, tg.Name, explicit("a")),
-			peer("ns-c", tg.Name, mirrorv1alpha1.TagSelector{Include: []string{"x"}})}, all: true},
+			peer("ns-c", tg.Name, mirrorv1.TagSelector{Include: []string{"x"}})}, all: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := fake.NewClientBuilder().WithScheme(goldenScheme(t)).
-				WithIndex(&mirrorv1alpha1.ArtifactMirror{}, indexTargetKey, func(o client.Object) []string {
-					return []string{targetKey(o.(*mirrorv1alpha1.ArtifactMirror))}
+				WithIndex(&mirrorv1.ArtifactMirror{}, indexTargetKey, func(o client.Object) []string {
+					return []string{targetKey(o.(*mirrorv1.ArtifactMirror))}
 				}).
 				WithObjects(append([]client.Object{tg, same, elsewhere, m.DeepCopy()}, tc.peers...)...).Build()
 			held, all, err := (&ArtifactMirrorReconciler{Client: c}).heldTags(context.Background(), tg, m)
@@ -437,19 +437,19 @@ func TestHeldTags(t *testing.T) {
 }
 
 func TestPrunable(t *testing.T) {
-	tg, m := gatedFixture(mirrorv1alpha1.VulnerabilityGate{Enabled: true, Action: mirrorv1alpha1.GateActionBlock})
+	tg, m := gatedFixture(mirrorv1.VulnerabilityGate{Enabled: true, Action: mirrorv1.GateActionBlock})
 	m.UID = selfUID
-	m.Spec.Tags = mirrorv1alpha1.TagSelector{Include: []string{"^3"}, Prune: true}
-	m.Status.Owned = []mirrorv1alpha1.SyncedTag{{Tag: "3.2", Digest: dig1}, {Tag: tag31, Digest: dig2}, {Tag: tag30, Digest: dig1}}
+	m.Spec.Tags = mirrorv1.TagSelector{Include: []string{"^3"}, Prune: true}
+	m.Status.Owned = []mirrorv1.SyncedTag{{Tag: "3.2", Digest: dig1}, {Tag: tag31, Digest: dig2}, {Tag: tag30, Digest: dig1}}
 	peer := m.DeepCopy()
-	peer.Namespace, peer.UID, peer.Status = teamB, "peer", mirrorv1alpha1.ArtifactMirrorStatus{}
-	peer.Spec.Tags = mirrorv1alpha1.TagSelector{Tags: []string{"3.1"}}
+	peer.Namespace, peer.UID, peer.Status = teamB, "peer", mirrorv1.ArtifactMirrorStatus{}
+	peer.Spec.Tags = mirrorv1.TagSelector{Tags: []string{"3.1"}}
 
-	prunable := func(m *mirrorv1alpha1.ArtifactMirror, objs ...client.Object) ([]syncspec.SyncedTag, bool) {
+	prunable := func(m *mirrorv1.ArtifactMirror, objs ...client.Object) ([]syncspec.SyncedTag, bool) {
 		t.Helper()
 		c := fake.NewClientBuilder().WithScheme(goldenScheme(t)).
-			WithIndex(&mirrorv1alpha1.ArtifactMirror{}, indexTargetKey, func(o client.Object) []string {
-				return []string{targetKey(o.(*mirrorv1alpha1.ArtifactMirror))}
+			WithIndex(&mirrorv1.ArtifactMirror{}, indexTargetKey, func(o client.Object) []string {
+				return []string{targetKey(o.(*mirrorv1.ArtifactMirror))}
 			}).WithObjects(append([]client.Object{tg, m.DeepCopy()}, objs...)...).Build()
 		got, held, err := (&ArtifactMirrorReconciler{Client: c}).prunable(context.Background(), tg, m)
 		if err != nil {
@@ -465,7 +465,7 @@ func TestPrunable(t *testing.T) {
 		t.Errorf("peer holds 3.1: %v", got)
 	}
 	patterns := peer.DeepCopy()
-	patterns.Spec.Tags = mirrorv1alpha1.TagSelector{KeepLatest: new(int32(3))}
+	patterns.Spec.Tags = mirrorv1.TagSelector{KeepLatest: new(int32(3))}
 	if got, held := prunable(m, patterns); got != nil || !held {
 		t.Errorf("pattern peer: %v %v", got, held)
 	}
@@ -479,7 +479,7 @@ func TestPrunable(t *testing.T) {
 	off.Spec.Tags.Prune = false
 	susp := m.DeepCopy()
 	susp.Spec.Suspend = true
-	for name, m := range map[string]*mirrorv1alpha1.ArtifactMirror{"prune off": off, "suspended": susp} {
+	for name, m := range map[string]*mirrorv1.ArtifactMirror{"prune off": off, "suspended": susp} {
 		if got, held := prunable(m, patterns); got != nil || held {
 			t.Errorf("%s: %v %v", name, got, held)
 		}
@@ -498,7 +498,7 @@ func TestPrunable(t *testing.T) {
 }
 
 func TestNotePruneHeld(t *testing.T) {
-	m := &mirrorv1alpha1.ArtifactMirror{}
+	m := &mirrorv1.ArtifactMirror{}
 	notePruneHeld(m)
 	meta.SetStatusCondition(&m.Status.Conditions, metav1.Condition{Type: ConditionSynced, Status: metav1.ConditionTrue, Reason: ReasonSynced, Message: "copied 1"})
 	notePruneHeld(m)

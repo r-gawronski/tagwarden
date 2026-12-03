@@ -45,7 +45,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/static"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 
-	"github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 	"github.com/r-gawronski/tagwarden/internal/tags"
 	"github.com/r-gawronski/tagwarden/internal/vuln"
@@ -702,7 +702,7 @@ func TestGateIgnoredMutationScansTarget(t *testing.T) {
 	kept := push(t, dst.repo, v100, image(t))
 	e := newGate(t, vuln.Policy{Action: vuln.Block}, always(critical, "0"))
 	req := gatedRequest(src, dst, e.gate)
-	req.OnTagMutation = v1alpha1.OnTagMutationIgnore
+	req.OnTagMutation = mirrorv1.OnTagMutationIgnore
 
 	res, err := Run(context.Background(), req)
 	if err != nil {

@@ -1158,6 +1158,7 @@ type SBOMStatus struct {
 }
 
 // +kubebuilder:object:root=true
+// +kubebuilder:deprecatedversion:warning="mirror.tagwarden.dev/v1alpha1 is deprecated, use mirror.tagwarden.dev/v1"
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:scope=Cluster,categories=tagwarden
 // +kubebuilder:printcolumn:name="Registry",type=string,JSONPath=`.spec.registry`

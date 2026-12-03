@@ -26,7 +26,7 @@ import (
 	"github.com/robfig/cron/v3"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 )
 
 // Defaults of ClusterMirrorTarget.spec.limits.
@@ -177,7 +177,7 @@ func cachedMinGap(schedule string, now time.Time, stop time.Duration) (time.Dura
 }
 
 // minSyncInterval is limits.minSyncInterval of t or its default.
-func minSyncInterval(t *mirrorv1alpha1.ClusterMirrorTarget) time.Duration {
+func minSyncInterval(t *mirrorv1.ClusterMirrorTarget) time.Duration {
 	if l := t.Spec.Limits; l != nil && l.MinSyncInterval != nil {
 		return l.MinSyncInterval.Duration
 	}
@@ -194,7 +194,7 @@ func limitOr(v *int32, def int32) int32 {
 // checkLimits refuses a mirror that asks for more than the limits of its
 // target allow (threat model T10). The oldest maxMirrorsPerNamespace
 // mirrors of a namespace that use the target are allowed.
-func (r *ArtifactMirrorReconciler) checkLimits(ctx context.Context, t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror) (string, string, error) {
+func (r *ArtifactMirrorReconciler) checkLimits(ctx context.Context, t *mirrorv1.ClusterMirrorTarget, m *mirrorv1.ArtifactMirror) (string, string, error) {
 	l := limitsOf(t)
 	interval := minSyncInterval(t)
 	gap, err := cachedMinGap(m.Spec.Schedule, time.Now().UTC(), interval)
@@ -212,7 +212,7 @@ func (r *ArtifactMirrorReconciler) checkLimits(ctx context.Context, t *mirrorv1a
 		return ReasonLimitExceeded, fmt.Sprintf("tags.tags has %d entries, more than maxExplicitTags %d of ClusterMirrorTarget %s", n, maxN, t.Name), nil
 	}
 
-	var list mirrorv1alpha1.ArtifactMirrorList
+	var list mirrorv1.ArtifactMirrorList
 	if err := r.List(ctx, &list, client.InNamespace(m.Namespace), client.MatchingFields{indexTargetName: t.Name}); err != nil {
 		return "", "", err
 	}

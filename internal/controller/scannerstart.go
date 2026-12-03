@@ -28,7 +28,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 )
 
 // DefaultScannerStartTimeout is how long the scanner sidecar of a gated
@@ -81,7 +81,7 @@ func scannerStartFailure(pod *corev1.Pod, now time.Time, grace time.Duration) st
 // Nothing was copied by such a run, so this stays fail-closed. It returns
 // when to look again while a sidecar is failing within its grace period.
 // It sets the VulnerabilityGate condition when gated, else SBOM.
-func (r *ArtifactMirrorReconciler) scannerStart(ctx context.Context, t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror, gated bool, ev *pending) (time.Duration, error) {
+func (r *ArtifactMirrorReconciler) scannerStart(ctx context.Context, t *mirrorv1.ClusterMirrorTarget, m *mirrorv1.ArtifactMirror, gated bool, ev *pending) (time.Duration, error) {
 	grace := r.ScannerStartTimeout
 	if grace <= 0 {
 		grace = DefaultScannerStartTimeout

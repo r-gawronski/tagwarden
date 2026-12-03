@@ -71,7 +71,7 @@ Owner: team. On for every `ArtifactMirror`; `spec.type` defaults to
 `Image`.
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ArtifactMirror                # <- one per upstream repository
 metadata: {name: nginx, namespace: team-web}
 spec:
@@ -96,7 +96,7 @@ repository>`. More: [README, Examples](../README.md#examples).
 Owner: team. Off; set `spec.type: HelmOCI`.
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ArtifactMirror
 metadata: {name: kube-prometheus-stack, namespace: team-obs}
 spec:
@@ -114,7 +114,7 @@ Owner: team. Off; set `spec.type: HelmRepo`. The chart lands in the target
 registry as an OCI chart, so consumers run `helm install oci://...`.
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ArtifactMirror
 metadata: {name: cert-manager, namespace: team-obs}
 spec:
@@ -169,7 +169,7 @@ Owner: team. Required: set at least one of `include`, `semverRange`,
 `keepLatest` or `tags`.
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ArtifactMirror
 metadata: {name: ingress-nginx, namespace: team-net}
 spec:
@@ -201,7 +201,7 @@ Owner: team. Off: set `spec.tags.prune: true` on an `ArtifactMirror`.
 Prune deletes the tags the mirror created and no longer selects.
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ArtifactMirror
 metadata: {name: ingress-nginx, namespace: team-net}
 spec:
@@ -236,7 +236,7 @@ Event. More: [install, Prune](install.md#prune-tags-a-mirror-no-longer-selects),
 Owner: team. Off: `semverRange` and `keepLatest` drop prereleases.
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ArtifactMirror
 metadata: {name: ingress-nginx, namespace: team-net}
 spec:
@@ -254,7 +254,7 @@ spec:
 Owner: team. Off.
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ArtifactMirror
 metadata: {name: ingress-nginx, namespace: team-net}
 spec:
@@ -274,7 +274,7 @@ index is always copied, so digests and signatures stay valid.
 Owner: team. Off.
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ArtifactMirror
 metadata: {name: nginx, namespace: team-web}
 spec:
@@ -308,7 +308,7 @@ Owner: platform opens it, team uses it. Off: mirrors use the default
 path.
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ClusterMirrorTarget
 metadata: {name: registry}
 spec:
@@ -320,7 +320,7 @@ spec:
       namespaceSelector: {matchLabels: {example.com/team: net}}
       allowRepositoryOverride: true # <- mirrors in this project may pick a path
 ---
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ArtifactMirror
 metadata: {name: ingress-nginx, namespace: team-net}
 spec:
@@ -343,7 +343,7 @@ that sets `target.repository` is refused.
 Owner: platform. Required: at least one project.
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ClusterMirrorTarget
 metadata: {name: registry}
 spec:
@@ -365,7 +365,7 @@ namespace. Two mirrors cannot write different sources to the same path.
 Owner: platform. Required.
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ClusterMirrorTarget
 metadata: {name: registry}
 spec:
@@ -393,7 +393,7 @@ Owner: platform. On with defaults; `spec.limits` overrides them.
 | `maxRunningJobs` | no cap | at least 1; see [Sync Job concurrency limit](#sync-job-concurrency-limit) |
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ClusterMirrorTarget
 metadata: {name: registry}
 spec:
@@ -417,7 +417,7 @@ Owner: platform. Default `Fail`: the target tag stays and the mutation
 is reported.
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ClusterMirrorTarget
 metadata: {name: registry}
 spec:
@@ -434,7 +434,7 @@ A mirror may pick its own value when the target allows it. Owners: platform
 (the allow list) and the mirror's team (the choice). Default: no override.
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ClusterMirrorTarget
 metadata: {name: registry}
 spec:
@@ -447,7 +447,7 @@ spec:
     onTagMutation: Fail
     allowedOnTagMutation: [Overwrite]   # <- values a mirror may choose
 ---
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ArtifactMirror
 metadata: {name: runner, namespace: default}
 spec:
@@ -470,7 +470,7 @@ both fields. More: [install, Moving tags per mirror](install.md#moving-tags-per-
 Owner: platform. Off: sync Jobs connect directly.
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ClusterMirrorTarget
 metadata: {name: registry}
 spec:
@@ -493,7 +493,7 @@ Sync pods get the label `tagwarden.dev/egress: proxy`.
 Owner: platform. Off: system roots, no client certificate.
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ClusterMirrorTarget
 metadata: {name: registry}
 spec:
@@ -517,7 +517,7 @@ kubectl -n tagwarden-system create secret docker-registry registry-push \
 ```
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ClusterMirrorTarget
 metadata: {name: registry}
 spec:
@@ -536,7 +536,7 @@ condition reports missing or unreadable Secrets.
 Owner: platform. Default: anonymous pull with system roots.
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ClusterMirrorTarget
 metadata: {name: registry}
 spec:
@@ -562,7 +562,7 @@ Owner: platform. Off. Without it the chart is mirrored as the index host
 serves it and a `.prov` file is pushed unchecked.
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ClusterMirrorTarget
 metadata: {name: registry}
 spec:
@@ -597,7 +597,7 @@ Owner: platform. Off. Push to or pull from Azure Container Registry,
 Amazon ECR or Google Artifact Registry without a static Secret.
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ClusterMirrorTarget
 metadata: {name: registry}
 spec:
@@ -626,7 +626,7 @@ Owner: platform. Off: tag delete uses OCI distribution, which Harbor
 refuses.
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ClusterMirrorTarget
 metadata: {name: registry}
 spec:
@@ -676,7 +676,7 @@ and, with Trivy, for the Trivy server. More:
 Owner: platform enables it per target, teams annotate pods. Off.
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ClusterMirrorTarget
 metadata: {name: registry}
 spec:
@@ -715,7 +715,7 @@ a Trivy server: the chart deploys one with `trivy.enabled: true`, with
 its database taken from your registry.
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ClusterMirrorTarget
 metadata: {name: registry}
 spec:
@@ -749,7 +749,7 @@ when the gate has no usable scanner. Full setup:
 Owner: platform. Off.
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ClusterMirrorTarget
 metadata: {name: registry}
 spec:
@@ -779,7 +779,7 @@ mirrors until `expires`, at most `maxExceptionDuration` (default 90 days)
 after creation.
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: VulnerabilityException
 metadata: {name: nginx-cve}         # cluster-scoped
 spec:
@@ -824,7 +824,7 @@ not published and the Job fails, so it retries. Tags already published are
 never untagged; missing SBOMs are attached on the next run.
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ClusterMirrorTarget
 metadata: {name: registry}
 spec:
@@ -899,7 +899,7 @@ kubectl -n tagwarden-system create secret generic sbom-signing-key \
 ```
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ClusterMirrorTarget
 metadata: {name: registry}
 spec:
@@ -1019,7 +1019,7 @@ admission in its own cluster (Kyverno or policy-controller): the signatures
 are copied with the image.
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ClusterMirrorTarget
 metadata: {name: registry}
 spec:
@@ -1134,7 +1134,7 @@ Owner: none. On. `kubectl get tagwarden` lists all three kinds. Every kind
 has `status.observedGeneration`, and every condition carries
 `observedGeneration`: a status whose value is lower than
 `metadata.generation` has not seen the latest spec yet. Condition types and
-reasons are fixed strings, listed in `api/v1alpha1/conditions.go`; naming
+reasons are fixed strings, listed in `api/v1/conditions.go`; naming
 rules and which checks run at admission are in
 [design/admission-checks.md](design/admission-checks.md).
 
@@ -1210,7 +1210,7 @@ manager:
 ```
 
 ```yaml
-apiVersion: mirror.tagwarden.dev/v1alpha1
+apiVersion: mirror.tagwarden.dev/v1
 kind: ClusterMirrorTarget
 metadata: {name: registry}
 spec:

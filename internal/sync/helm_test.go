@@ -38,7 +38,7 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 
-	"github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/helmrepo"
 	"github.com/r-gawronski/tagwarden/internal/tags"
 )
@@ -215,15 +215,15 @@ func TestHelmRepoExplicitTagWithUnderscore(t *testing.T) {
 func TestHelmRepoTagMutation(t *testing.T) {
 	h := newHRServer(t, hrV1)
 	for _, tc := range []struct {
-		policy   v1alpha1.OnTagMutation
+		policy   mirrorv1.OnTagMutation
 		mutated  bool
 		wantErr  bool
 		keeps    bool
 		recopied bool
 	}{
-		{v1alpha1.OnTagMutationFail, true, true, true, false},
-		{v1alpha1.OnTagMutationIgnore, false, false, true, false},
-		{v1alpha1.OnTagMutationOverwrite, true, false, false, true},
+		{mirrorv1.OnTagMutationFail, true, true, true, false},
+		{mirrorv1.OnTagMutationIgnore, false, false, true, false},
+		{mirrorv1.OnTagMutationOverwrite, true, false, false, true},
 	} {
 		dst := newRegistry(t, regOpts{})
 		other := image(t)

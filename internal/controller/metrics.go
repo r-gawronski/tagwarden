@@ -29,7 +29,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/metrics"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 )
 
 // labelTarget is the ClusterMirrorTarget label of the target metrics.
@@ -137,7 +137,7 @@ var (
 )
 
 // setReadySeries sets the series for the new reason, then drops the old one.
-func setReadySeries(m *mirrorv1alpha1.ArtifactMirror) {
+func setReadySeries(m *mirrorv1.ArtifactMirror) {
 	c := meta.FindStatusCondition(m.Status.Conditions, ConditionReady)
 	if c == nil {
 		return
@@ -217,7 +217,7 @@ func setQueueGauges(queue []queuedJob, admitted []string) {
 // trackMirror creates the series of a mirror at 0 and sets its schedule
 // max gap; a suspended mirror loses its time based series so they cannot
 // alert.
-func trackMirror(m *mirrorv1alpha1.ArtifactMirror) {
+func trackMirror(m *mirrorv1.ArtifactMirror) {
 	setReadySeries(m)
 	for _, r := range syncResults {
 		syncRuns.WithLabelValues(m.Namespace, m.Name, r)

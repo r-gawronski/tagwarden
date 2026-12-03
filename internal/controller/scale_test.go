@@ -65,7 +65,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/metrics"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 )
 
 const (
@@ -380,7 +380,7 @@ func parallel(n int, f func(i int)) {
 	wg.Wait()
 }
 
-func scaleMirror(i int, suspend bool) *mirrorv1alpha1.ArtifactMirror {
+func scaleMirror(i int, suspend bool) *mirrorv1.ArtifactMirror {
 	// Every scaleShareEvery-th mirror repeats the path and source of the
 	// mirror before it, in another namespace on the same target.
 	base := i
@@ -400,7 +400,7 @@ func scaleMirror(i int, suspend bool) *mirrorv1alpha1.ArtifactMirror {
 func readyCount(c client.Client) (int, map[string]int, error) {
 	n, token, reasons := 0, "", map[string]int{}
 	for {
-		var list mirrorv1alpha1.ArtifactMirrorList
+		var list mirrorv1.ArtifactMirrorList
 		if err := c.List(context.Background(), &list, client.Limit(500), client.Continue(token)); err != nil {
 			return 0, nil, err
 		}
@@ -468,7 +468,7 @@ func TestScale(t *testing.T) {
 	fmt.Printf("SCALE config mirrors=%d workers=%d suspend=%t namespaces=%d targets=%d\n",
 		mirrors, workers, suspend, scaleNamespaces, scaleTargets)
 
-	if err := mirrorv1alpha1.AddToScheme(scheme.Scheme); err != nil {
+	if err := mirrorv1.AddToScheme(scheme.Scheme); err != nil {
 		t.Fatal(err)
 	}
 	env := &envtest.Environment{
@@ -549,7 +549,7 @@ func TestScale(t *testing.T) {
 	base = takeSnapshot(t)
 	before := sm.counts.writes()
 	start = time.Now()
-	var tgt mirrorv1alpha1.ClusterMirrorTarget
+	var tgt mirrorv1.ClusterMirrorTarget
 	must(c.Get(ctx, client.ObjectKey{Name: "scale-0"}, &tgt))
 	tgt.Spec.AllowedSources = append(tgt.Spec.AllowedSources, "quay.io")
 	must(c.Update(ctx, &tgt))

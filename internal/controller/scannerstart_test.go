@@ -32,7 +32,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	dto "github.com/prometheus/client_model/go"
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 )
 
 func TestScannerStartFailure(t *testing.T) {
@@ -82,7 +82,7 @@ var _ = Describe("scanner sidecar that does not start", Ordered, func() {
 		image   = ghcrRegistry + "/org/nostart"
 		kubelet = "Back-off pulling image registry.example.com/secret/path: pull access denied"
 	)
-	var gen *mirrorv1alpha1.ArtifactMirror
+	var gen *mirrorv1.ArtifactMirror
 	var appPod *corev1.Pod
 
 	// stuckJob creates an unfinished Job of gen with a Pending pod whose
@@ -124,23 +124,23 @@ var _ = Describe("scanner sidecar that does not start", Ordered, func() {
 
 	BeforeAll(func() {
 		Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})).To(Succeed())
-		createReadyTarget(target, func(t *mirrorv1alpha1.ClusterMirrorTarget) {
-			t.Spec.AllowedSources = []mirrorv1alpha1.RegistryHost{ghcrRegistry}
-			t.Spec.Projects = []mirrorv1alpha1.TargetProject{{Name: otherProject, NamespaceSelector: &metav1.LabelSelector{}}}
-			t.Spec.AutoMirror = &mirrorv1alpha1.AutoMirror{Enabled: true, Project: otherProject,
-				VulnerabilityGate: &mirrorv1alpha1.VulnerabilityGate{Enabled: true, Scanner: &mirrorv1alpha1.ScannerSpec{URL: inChartURL}}}
+		createReadyTarget(target, func(t *mirrorv1.ClusterMirrorTarget) {
+			t.Spec.AllowedSources = []mirrorv1.RegistryHost{ghcrRegistry}
+			t.Spec.Projects = []mirrorv1.TargetProject{{Name: otherProject, NamespaceSelector: &metav1.LabelSelector{}}}
+			t.Spec.AutoMirror = &mirrorv1.AutoMirror{Enabled: true, Project: otherProject,
+				VulnerabilityGate: &mirrorv1.VulnerabilityGate{Enabled: true, Scanner: &mirrorv1.ScannerSpec{URL: inChartURL}}}
 		})
 		appPod = &corev1.Pod{
-			ObjectMeta: metav1.ObjectMeta{Name: "app", Namespace: ns, Annotations: map[string]string{mirrorv1alpha1.AutoMirrorAnnotation: target}},
+			ObjectMeta: metav1.ObjectMeta{Name: "app", Namespace: ns, Annotations: map[string]string{mirrorv1.AutoMirrorAnnotation: target}},
 			Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "c", Image: image + ":1.0"}}},
 		}
 		Expect(k8sClient.Create(ctx, appPod)).To(Succeed())
-		gen = &mirrorv1alpha1.ArtifactMirror{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: generatedNameOf(image)}}
+		gen = &mirrorv1.ArtifactMirror{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: generatedNameOf(image)}}
 		DeferCleanup(func() {
 			Expect(k8sClient.DeleteAllOf(ctx, &corev1.Pod{}, client.InNamespace(ns), client.GracePeriodSeconds(0))).To(Succeed())
 			time.Sleep(500 * time.Millisecond)
 			deleteAndWait(gen)
-			deleteAndWait(&mirrorv1alpha1.ClusterMirrorTarget{ObjectMeta: metav1.ObjectMeta{Name: target}})
+			deleteAndWait(&mirrorv1.ClusterMirrorTarget{ObjectMeta: metav1.ObjectMeta{Name: target}})
 		})
 		Eventually(mirrorReady(gen)).Should(HaveField("Status", metav1.ConditionTrue))
 	})
@@ -160,7 +160,7 @@ var _ = Describe("scanner sidecar that does not start", Ordered, func() {
 
 		want := "scanner sidecar did not start (ErrImagePull); sync Job deleted, nothing copied"
 		Eventually(func() *metav1.Condition {
-			var m mirrorv1alpha1.ArtifactMirror
+			var m mirrorv1.ArtifactMirror
 			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(gen), &m)).To(Succeed())
 			return meta.FindStatusCondition(m.Status.Conditions, ConditionVulnerabilityGate)
 		}).Should(And(HaveField("Status", metav1.ConditionFalse), HaveField("Reason", ReasonScannerUnavailable), HaveField("Message", want)))
@@ -183,11 +183,11 @@ var _ = Describe("scanner sidecar that does not start", Ordered, func() {
 
 	It("relays as MirrorRefused under Block", func() {
 		Expect(retry.RetryOnConflict(retry.DefaultRetry, func() error {
-			var t mirrorv1alpha1.ClusterMirrorTarget
+			var t mirrorv1.ClusterMirrorTarget
 			if err := k8sClient.Get(ctx, types.NamespacedName{Name: target}, &t); err != nil {
 				return err
 			}
-			t.Spec.AutoMirror.VulnerabilityGate.OnScanError = mirrorv1alpha1.GateActionBlock
+			t.Spec.AutoMirror.VulnerabilityGate.OnScanError = mirrorv1.GateActionBlock
 			return k8sClient.Update(ctx, &t)
 		})).To(Succeed())
 		stuckJob("nostart-crash", "CrashLoopBackOff", false)

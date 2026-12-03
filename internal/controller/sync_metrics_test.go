@@ -35,7 +35,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 )
 
@@ -61,7 +61,7 @@ func TestSyncOutcomeMetrics(t *testing.T) {
 	const ns, name = "metrics-ns", "metrics-m"
 	t.Cleanup(func() { forgetMirror(ns, name) })
 	t0 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
-	m := &mirrorv1alpha1.ArtifactMirror{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name}}
+	m := &mirrorv1.ArtifactMirror{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name}}
 
 	run := func(trigger string, code int32, rep *syncspec.Report) {
 		job := finishedJobAt("j", trigger, t0)
@@ -139,7 +139,7 @@ func TestSyncOutcomeMetrics(t *testing.T) {
 func TestSyncMetricsCountOnceWhenJobIsReapplied(t *testing.T) {
 	const ns, name = "dedupe-ns", "dedupe-m"
 	t.Cleanup(func() { forgetMirror(ns, name) })
-	m := &mirrorv1alpha1.ArtifactMirror{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name}}
+	m := &mirrorv1.ArtifactMirror{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name}}
 	s := goldenScheme(t)
 	for _, add := range []func(*runtime.Scheme) error{batchv1.AddToScheme, corev1.AddToScheme} {
 		if err := add(s); err != nil {
@@ -215,7 +215,7 @@ func TestTargetDeleteDropsDurationSeries(t *testing.T) {
 func TestLastResultSeries(t *testing.T) {
 	const ns, name = "result-ns", "result-m"
 	t.Cleanup(func() { forgetMirror(ns, name) })
-	m := &mirrorv1alpha1.ArtifactMirror{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name}}
+	m := &mirrorv1.ArtifactMirror{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name}}
 	m.Spec.Schedule = "0 6 * * *"
 	set := func(reason string) {
 		meta.SetStatusCondition(&m.Status.Conditions, metav1.Condition{Type: ConditionSynced, Status: metav1.ConditionFalse, Reason: reason})
@@ -286,7 +286,7 @@ func TestLastResultSeries(t *testing.T) {
 func TestReadySeries(t *testing.T) {
 	const ns, name = "ready-ns", "ready-m"
 	t.Cleanup(func() { forgetMirror(ns, name) })
-	m := &mirrorv1alpha1.ArtifactMirror{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name}}
+	m := &mirrorv1.ArtifactMirror{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name}}
 	m.Spec.Schedule = "0 6 * * *"
 	set := func(s metav1.ConditionStatus, reason string) {
 		meta.SetStatusCondition(&m.Status.Conditions, metav1.Condition{Type: ConditionReady, Status: s, Reason: reason})

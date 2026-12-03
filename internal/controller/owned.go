@@ -19,7 +19,7 @@ package controller
 import (
 	"slices"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 )
 
@@ -35,21 +35,21 @@ const maxOwned = 200
 // already, so it never joins the record and never changes a recorded digest.
 // Past maxOwned the end of the list is cut, which holds the oldest versions,
 // and truncated is true. A cut tag is never pruned: it fails safe.
-func mergeOwned(owned []mirrorv1alpha1.SyncedTag, rep syncspec.Report) (out []mirrorv1alpha1.SyncedTag, truncated bool) {
+func mergeOwned(owned []mirrorv1.SyncedTag, rep syncspec.Report) (out []mirrorv1.SyncedTag, truncated bool) {
 	drop := map[string]bool{}
 	for _, p := range rep.Pruned {
 		drop[p.Tag] = true
 	}
 	for _, d := range rep.Dropped {
 		if !slices.ContainsFunc(rep.Synced, func(s syncspec.SyncedTag) bool { return s.Tag == d.Tag }) &&
-			slices.Contains(owned, mirrorv1alpha1.SyncedTag{Tag: d.Tag, Digest: d.Digest}) {
+			slices.Contains(owned, mirrorv1.SyncedTag{Tag: d.Tag, Digest: d.Digest}) {
 			drop[d.Tag] = true
 		}
 	}
-	var copied []mirrorv1alpha1.SyncedTag
+	var copied []mirrorv1.SyncedTag
 	for _, s := range rep.Synced {
 		if s.Copied {
-			copied = append(copied, mirrorv1alpha1.SyncedTag{Tag: s.Tag, Digest: s.Digest})
+			copied = append(copied, mirrorv1.SyncedTag{Tag: s.Tag, Digest: s.Digest})
 		}
 	}
 	seen := map[string]bool{}

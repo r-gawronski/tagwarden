@@ -28,7 +28,7 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 
-	"github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/verify"
 )
 
@@ -43,7 +43,7 @@ type Verification struct {
 	Policy *verify.Policy
 	// Action is what a tag that fails does: Block (the default) copies
 	// nothing of it, Report copies it and reports it.
-	Action v1alpha1.VerificationAction
+	Action mirrorv1.VerificationAction
 	// Now is the clock for the trusted root expiry. Nil means time.Now.
 	Now func() time.Time
 }
@@ -82,7 +82,7 @@ func (s *syncer) unverifiedBlocked(res *Result) bool {
 	return s.req.Verify != nil && s.req.Verify.block() && len(res.Unverified) > 0
 }
 
-func (v *Verification) block() bool { return v.Action != v1alpha1.VerificationActionReport }
+func (v *Verification) block() bool { return v.Action != mirrorv1.VerificationActionReport }
 
 // verifyDigest looks for signatures of the source digest d and verifies
 // them. A registry error is returned and fails the tag: no answer is never

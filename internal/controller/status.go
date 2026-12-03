@@ -31,7 +31,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 )
 
@@ -67,7 +67,7 @@ const AnnotationApplied = "tagwarden.dev/result-applied"
 // With sbom it also records the SBOM fields of Jobs that ran the generator.
 // A non-empty action is the one the mirror's cosign policy has now; it also records the
 // verification fields of sync reports.
-func (r *ArtifactMirrorReconciler) syncStatus(ctx context.Context, m *mirrorv1alpha1.ArtifactMirror, gated, sbom bool, action mirrorv1alpha1.VerificationAction, lim jobLimits, ev *pending, applied *[]appliedJob) error {
+func (r *ArtifactMirrorReconciler) syncStatus(ctx context.Context, m *mirrorv1.ArtifactMirror, gated, sbom bool, action mirrorv1.VerificationAction, lim jobLimits, ev *pending, applied *[]appliedJob) error {
 	var jobs batchv1.JobList
 	if err := r.List(ctx, &jobs, client.InNamespace(r.Namespace),
 		client.MatchingLabels{LabelMirror: mirrorHash(m.Namespace, m.Name)}); err != nil {
@@ -131,7 +131,7 @@ type appliedJob struct {
 
 // syncMetrics returns the hook that counts a finished sync Job, nil for a
 // re-scan. It reads the result off the Synced condition recordJob just set.
-func syncMetrics(m *mirrorv1alpha1.ArtifactMirror, job *batchv1.Job, done *batchv1.JobCondition, term *corev1.ContainerStateTerminated) func() {
+func syncMetrics(m *mirrorv1.ArtifactMirror, job *batchv1.Job, done *batchv1.JobCondition, term *corev1.ContainerStateTerminated) func() {
 	c := meta.FindStatusCondition(m.Status.Conditions, ConditionSynced)
 	if rank(job) != 0 || c == nil {
 		return nil
@@ -177,7 +177,7 @@ func (r *ArtifactMirrorReconciler) markApplied(ctx context.Context, jobs []appli
 // recordJob applies the result of one finished Job to the status of m. A
 // re-scan, marked by the controller-set trigger annotation, never touches
 // the Synced condition or the last successful sync time.
-func recordJob(m *mirrorv1alpha1.ArtifactMirror, job *batchv1.Job, done *batchv1.JobCondition, term *corev1.ContainerStateTerminated, gated bool, ev *pending) {
+func recordJob(m *mirrorv1.ArtifactMirror, job *batchv1.Job, done *batchv1.JobCondition, term *corev1.ContainerStateTerminated, gated bool, ev *pending) {
 	rescan := job.Annotations[AnnotationTrigger] == TriggerRescan
 	cond, rep := applyResult(m, job, done, term, rescan)
 	action := "Rescan"
@@ -231,7 +231,7 @@ type finishedJob struct {
 // oldest finish first. The time has a resolution of a second, so a tie
 // puts a sync before a re-scan: the re-scan read the target after it, and
 // its untag must be the last word. Remaining ties go by name.
-func finishedJobs(jobs []batchv1.Job, m *mirrorv1alpha1.ArtifactMirror) []finishedJob {
+func finishedJobs(jobs []batchv1.Job, m *mirrorv1.ArtifactMirror) []finishedJob {
 	var out []finishedJob
 	for i := range jobs {
 		j := &jobs[i]
@@ -252,7 +252,7 @@ func finishedJobs(jobs []batchv1.Job, m *mirrorv1alpha1.ArtifactMirror) []finish
 // result of a finished Job and returns its Synced (re-scan: Rescanned)
 // condition and the parsed report, or nil. term is nil when the sync
 // container left no result.
-func applyResult(m *mirrorv1alpha1.ArtifactMirror, job *batchv1.Job, done *batchv1.JobCondition, term *corev1.ContainerStateTerminated, rescan bool) (metav1.Condition, *syncspec.Report) {
+func applyResult(m *mirrorv1.ArtifactMirror, job *batchv1.Job, done *batchv1.JobCondition, term *corev1.ContainerStateTerminated, rescan bool) (metav1.Condition, *syncspec.Report) {
 	cond := metav1.Condition{Type: ConditionSynced, Status: metav1.ConditionFalse, ObservedGeneration: m.Generation}
 	if rescan {
 		cond.Type = ConditionRescanned
@@ -305,15 +305,15 @@ func applyResult(m *mirrorv1alpha1.ArtifactMirror, job *batchv1.Job, done *batch
 
 // applyReport records the synced and owned tags of a parsed report on the
 // mirror and completes the condition message.
-func applyReport(m *mirrorv1alpha1.ArtifactMirror, cond metav1.Condition, rep syncspec.Report, rescan bool) (metav1.Condition, *syncspec.Report) {
+func applyReport(m *mirrorv1.ArtifactMirror, cond metav1.Condition, rep syncspec.Report, rescan bool) (metav1.Condition, *syncspec.Report) {
 	synced := rep.Synced
 	if len(synced) > maxSynced {
 		synced, rep.Truncated = synced[:maxSynced], true
 		rep.Synced = synced
 	}
-	m.Status.Synced = make([]mirrorv1alpha1.SyncedTag, 0, len(synced))
+	m.Status.Synced = make([]mirrorv1.SyncedTag, 0, len(synced))
 	for _, s := range synced {
-		m.Status.Synced = append(m.Status.Synced, mirrorv1alpha1.SyncedTag{Tag: s.Tag, Digest: s.Digest})
+		m.Status.Synced = append(m.Status.Synced, mirrorv1.SyncedTag{Tag: s.Tag, Digest: s.Digest})
 	}
 	if rep.Truncated && cond.Status == metav1.ConditionTrue {
 		cond.Reason = ReasonTruncated
@@ -513,7 +513,7 @@ func missingList(sel *syncspec.Selection) string {
 // a free slot, and removes it otherwise. The Event comes once, when the
 // condition turns True. A Job that is not owned by m, is finished or is
 // deleting does not count.
-func trackQueue(m *mirrorv1alpha1.ArtifactMirror, jobs []batchv1.Job, lim jobLimits, ev *pending) {
+func trackQueue(m *mirrorv1.ArtifactMirror, jobs []batchv1.Job, lim jobLimits, ev *pending) {
 	var waiting *batchv1.Job
 	for i := range jobs {
 		j := &jobs[i]

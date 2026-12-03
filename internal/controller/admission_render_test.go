@@ -25,7 +25,7 @@ import (
 	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 )
 
 // createRegistryTarget creates a Ready target on its own registry, with an
@@ -35,10 +35,10 @@ func createRegistryTarget(name, registry string, cap *int32) {
 	secrets := targetSecrets(name)
 	secrets[0].Data[corev1.DockerConfigJsonKey] = []byte(strings.ReplaceAll(
 		string(secrets[0].Data[corev1.DockerConfigJsonKey]), "registry.example.internal:8443", registry))
-	createReadyTargetWith(name, secrets, func(t *mirrorv1alpha1.ClusterMirrorTarget) {
-		t.Spec.Registry = mirrorv1alpha1.RegistryHost(registry)
+	createReadyTargetWith(name, secrets, func(t *mirrorv1.ClusterMirrorTarget) {
+		t.Spec.Registry = mirrorv1.RegistryHost(registry)
 		if cap != nil {
-			t.Spec.Limits = &mirrorv1alpha1.TargetLimits{MaxRunningJobs: cap}
+			t.Spec.Limits = &mirrorv1.TargetLimits{MaxRunningJobs: cap}
 		}
 	})
 }
@@ -47,17 +47,17 @@ func createRegistryTarget(name, registry string, cap *int32) {
 func setCap(name string, cap *int32) {
 	GinkgoHelper()
 	Expect(retry.RetryOnConflict(retry.DefaultRetry, func() error {
-		var t mirrorv1alpha1.ClusterMirrorTarget
+		var t mirrorv1.ClusterMirrorTarget
 		if err := k8sClient.Get(ctx, client.ObjectKey{Name: name}, &t); err != nil {
 			return err
 		}
-		t.Spec.Limits = &mirrorv1alpha1.TargetLimits{MaxRunningJobs: cap}
+		t.Spec.Limits = &mirrorv1.TargetLimits{MaxRunningJobs: cap}
 		return k8sClient.Update(ctx, &t)
 	})).To(Succeed())
 }
 
 var _ = Describe("CronJob rendering under a concurrency cap", func() {
-	suspend := func(m *mirrorv1alpha1.ArtifactMirror) func() *bool {
+	suspend := func(m *mirrorv1.ArtifactMirror) func() *bool {
 		return func() *bool {
 			cj, err := cronJob(m)()
 			if err != nil {

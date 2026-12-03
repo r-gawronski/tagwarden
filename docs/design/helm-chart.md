@@ -131,11 +131,11 @@ Cost: Helm cannot build objects of a kind the cluster does not serve yet, so
 CRDs and custom resources cannot be created by the same first install
 (`resource mapping not found`, also for hooks, checked with Helm 4.1.4).
 The `targets` and `mirrors` templates render only when
-`.Capabilities.APIVersions` has `mirror.tagwarden.dev/v1alpha1`. On a first
+`.Capabilities.APIVersions` has `mirror.tagwarden.dev/v1`. On a first
 install they are skipped and NOTES says so; the next `helm upgrade` creates
 them. GitOps tools that render with the cluster's API versions converge on
 the next sync. `helm template` without a cluster needs
-`--api-versions mirror.tagwarden.dev/v1alpha1` to render them.
+`--api-versions mirror.tagwarden.dev/v1` to render them.
 
 Helm 4 `--wait` also waits for targets and mirrors to become Ready; a target
 whose Secrets are missing makes the upgrade time out.

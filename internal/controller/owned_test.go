@@ -21,15 +21,15 @@ import (
 	"slices"
 	"testing"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 )
 
 func TestMergeOwned(t *testing.T) {
-	st := func(tag, d string) mirrorv1alpha1.SyncedTag { return mirrorv1alpha1.SyncedTag{Tag: tag, Digest: d} }
+	st := func(tag, d string) mirrorv1.SyncedTag { return mirrorv1.SyncedTag{Tag: tag, Digest: d} }
 	cp := func(tag, d string) syncspec.SyncedTag { return syncspec.SyncedTag{Tag: tag, Digest: d, Copied: true} }
 	sk := func(tag, d string) syncspec.SyncedTag { return syncspec.SyncedTag{Tag: tag, Digest: d} }
-	type L = []mirrorv1alpha1.SyncedTag
+	type L = []mirrorv1.SyncedTag
 	type R = []syncspec.SyncedTag
 	for _, tc := range []struct {
 		name                   string
@@ -62,10 +62,10 @@ func TestMergeOwned(t *testing.T) {
 }
 
 func TestMergeOwnedCap(t *testing.T) {
-	var synced, owned []mirrorv1alpha1.SyncedTag
+	var synced, owned []mirrorv1.SyncedTag
 	var rep syncspec.Report
 	for i := range maxOwned + 5 {
-		s := mirrorv1alpha1.SyncedTag{Tag: fmt.Sprint("t", i), Digest: "d"}
+		s := mirrorv1.SyncedTag{Tag: fmt.Sprint("t", i), Digest: "d"}
 		if i < maxOwned-10 {
 			synced = append(synced, s)
 			rep.Synced = append(rep.Synced, syncspec.SyncedTag{Tag: s.Tag, Digest: s.Digest, Copied: true})

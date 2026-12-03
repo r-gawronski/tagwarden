@@ -240,7 +240,7 @@ var _ = Describe("SBOM generation", Ordered, Label("sbom"), func() {
 	})
 
 	It("does not let an ArtifactMirror weaken the target policy", func() {
-		mirror := []byte(`{"apiVersion":"mirror.tagwarden.dev/v1alpha1","kind":"ArtifactMirror",` +
+		mirror := []byte(`{"apiVersion":"mirror.tagwarden.dev/v1","kind":"ArtifactMirror",` +
 			`"metadata":{"name":"sbom-off","namespace":"` + e2eTeam + `"},"spec":{"targetRef":"e2e-sbom",` +
 			`"schedule":"0 0 1 1 *","source":{"registry":"source.example.internal:5000","repository":"e2e/sbom-app"},` +
 			`"target":{"project":"sbom","repository":"e2e/sbom-off"},"tags":{"tags":["1.0.0"]},` +

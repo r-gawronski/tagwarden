@@ -35,7 +35,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 
-	"github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/sync"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 	"github.com/r-gawronski/tagwarden/internal/vuln"
@@ -109,15 +109,15 @@ func TestRunGated(t *testing.T) {
 		copied       bool
 		gateState    string
 		auditAction  string
-		verdict      v1alpha1.FindingVerdict
+		verdict      mirrorv1.FindingVerdict
 		reportReason string
 	}{
-		{"findings reported", nil, time.Hour, "0", true, syncspec.ExitOK, true, syncspec.GateOK, actionCopied, v1alpha1.VerdictFindings, ""},
-		{"findings blocked", map[string]any{actionField: block}, time.Hour, "0", true, syncspec.ExitOK, false, syncspec.GateOK, actionBlocked, v1alpha1.VerdictFindings, ""},
-		{"stale DB reported", nil, 100 * time.Hour, "0", true, syncspec.ExitOK, true, syncspec.GateDBStale, actionCopied, v1alpha1.VerdictScanError, syncspec.GateDBStale},
-		{"stale DB blocked", map[string]any{onScanError: block}, 100 * time.Hour, "0", true, syncspec.ExitConfig, false, syncspec.GateDBStale, actionBlocked, v1alpha1.VerdictScanError, syncspec.GateDBStale},
-		{"scanner down blocked", map[string]any{onScanError: block}, time.Hour, "0", false, syncspec.ExitSyncFailed, false, syncspec.GateScannerUnavailable, actionBlocked, v1alpha1.VerdictScanError, syncspec.GateScannerUnavailable},
-		{"scan failed blocked", map[string]any{onScanError: block}, time.Hour, "1", true, syncspec.ExitSyncFailed, false, syncspec.GateOK, actionBlocked, v1alpha1.VerdictScanError, syncspec.GateScanFailed},
+		{"findings reported", nil, time.Hour, "0", true, syncspec.ExitOK, true, syncspec.GateOK, actionCopied, mirrorv1.VerdictFindings, ""},
+		{"findings blocked", map[string]any{actionField: block}, time.Hour, "0", true, syncspec.ExitOK, false, syncspec.GateOK, actionBlocked, mirrorv1.VerdictFindings, ""},
+		{"stale DB reported", nil, 100 * time.Hour, "0", true, syncspec.ExitOK, true, syncspec.GateDBStale, actionCopied, mirrorv1.VerdictScanError, syncspec.GateDBStale},
+		{"stale DB blocked", map[string]any{onScanError: block}, 100 * time.Hour, "0", true, syncspec.ExitConfig, false, syncspec.GateDBStale, actionBlocked, mirrorv1.VerdictScanError, syncspec.GateDBStale},
+		{"scanner down blocked", map[string]any{onScanError: block}, time.Hour, "0", false, syncspec.ExitSyncFailed, false, syncspec.GateScannerUnavailable, actionBlocked, mirrorv1.VerdictScanError, syncspec.GateScannerUnavailable},
+		{"scan failed blocked", map[string]any{onScanError: block}, time.Hour, "1", true, syncspec.ExitSyncFailed, false, syncspec.GateOK, actionBlocked, mirrorv1.VerdictScanError, syncspec.GateScanFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			src, dst := newRegistry(t, false), newRegistry(t, true)
@@ -139,7 +139,7 @@ func TestRunGated(t *testing.T) {
 	}
 }
 
-func checkGated(t *testing.T, msg, out string, copied bool, gateState, auditAction string, verdict v1alpha1.FindingVerdict, reason string) {
+func checkGated(t *testing.T, msg, out string, copied bool, gateState, auditAction string, verdict mirrorv1.FindingVerdict, reason string) {
 	t.Helper()
 	r, err := syncspec.ParseReport(msg)
 	if err != nil {
@@ -150,16 +150,16 @@ func checkGated(t *testing.T, msg, out string, copied bool, gateState, auditActi
 		t.Fatalf("report %s", msg)
 	}
 	f := r.TagFindings[0]
-	wantOutcome := v1alpha1.OutcomeBlocked
+	wantOutcome := mirrorv1.OutcomeBlocked
 	if copied {
-		wantOutcome = v1alpha1.OutcomeCopied
+		wantOutcome = mirrorv1.OutcomeCopied
 	}
 	if f.Tag != v110 || f.Verdict != verdict || f.Outcome != wantOutcome || f.ScanError != reason || f.ScannedAt.IsZero() {
 		t.Fatalf("tag finding %+v", f)
 	}
-	if verdict == v1alpha1.VerdictFindings {
+	if verdict == mirrorv1.VerdictFindings {
 		// RHSA-2026:0002 does not fit the status ID pattern and only reaches the audit line.
-		if f.Severity != v1alpha1.SeverityCritical || f.Counts.Critical != 1 || f.Counts.High != 1 ||
+		if f.Severity != mirrorv1.SeverityCritical || f.Counts.Critical != 1 || f.Counts.High != 1 ||
 			len(f.TopIDs) != 1 || f.TopIDs[0] != "CVE-2026-0001" || f.DBUpdatedAt == "" {
 			t.Fatalf("tag finding %+v", f)
 		}
@@ -167,7 +167,7 @@ func checkGated(t *testing.T, msg, out string, copied bool, gateState, auditActi
 	checkGatedAudit(t, out, auditAction, verdict, wantOutcome)
 }
 
-func checkGatedAudit(t *testing.T, out, auditAction string, verdict v1alpha1.FindingVerdict, wantOutcome v1alpha1.FindingOutcome) {
+func checkGatedAudit(t *testing.T, out, auditAction string, verdict mirrorv1.FindingVerdict, wantOutcome mirrorv1.FindingOutcome) {
 	t.Helper()
 	lines := auditLines(t, out)
 	if len(lines) != 1 || lines[0].Action != auditAction || lines[0].Scan == nil {
@@ -175,7 +175,7 @@ func checkGatedAudit(t *testing.T, out, auditAction string, verdict v1alpha1.Fin
 	}
 	s := lines[0].Scan
 	if s.Scanner.Version != "0.76.1" || s.JavaScanned || s.Outcome != strings.ToLower(string(wantOutcome)) ||
-		s.Policy.Severity != "High" || (verdict == v1alpha1.VerdictFindings && !strings.Contains(out, "RHSA-2026:0002")) {
+		s.Policy.Severity != "High" || (verdict == mirrorv1.VerdictFindings && !strings.Contains(out, "RHSA-2026:0002")) {
 		t.Fatalf("audit scan %+v", s)
 	}
 }
@@ -220,8 +220,8 @@ func TestEncodeReportKeepsFindings(t *testing.T) {
 	}
 	for i := range 30 {
 		r.TagFindings = append(r.TagFindings, syncspec.TagFinding{
-			Tag: fmt.Sprintf("v1.0.%d", i), Digest: "sha256:" + strings.Repeat("c", 64), Verdict: v1alpha1.VerdictFindings,
-			Outcome: v1alpha1.OutcomeBlocked, TopIDs: []string{"CVE-2026-00001", "CVE-2026-00002", "CVE-2026-00003"},
+			Tag: fmt.Sprintf("v1.0.%d", i), Digest: "sha256:" + strings.Repeat("c", 64), Verdict: mirrorv1.VerdictFindings,
+			Outcome: mirrorv1.OutcomeBlocked, TopIDs: []string{"CVE-2026-00001", "CVE-2026-00002", "CVE-2026-00003"},
 			ScannedAt: time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC),
 		})
 	}
@@ -362,12 +362,12 @@ func TestRunRescan(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		gate   map[string]any
-		action v1alpha1.VulnerableTagAction
+		action mirrorv1.VulnerableTagAction
 		gone   bool
 	}{
-		{"report", nil, v1alpha1.VulnerableKept, false},
-		{"untag", map[string]any{actionField: block, "onVulnerableTag": "Untag", "untaggable": []string{v110}}, v1alpha1.VulnerableUntagged, true},
-		{"untag refused", map[string]any{actionField: block, "onVulnerableTag": "Untag"}, v1alpha1.VulnerableUntagRefused, false},
+		{"report", nil, mirrorv1.VulnerableKept, false},
+		{"untag", map[string]any{actionField: block, "onVulnerableTag": "Untag", "untaggable": []string{v110}}, mirrorv1.VulnerableUntagged, true},
+		{"untag refused", map[string]any{actionField: block, "onVulnerableTag": "Untag"}, mirrorv1.VulnerableUntagRefused, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			src, dst := newRegistry(t, false), newRegistry(t, false)
@@ -388,9 +388,9 @@ func TestRunRescan(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%v: %s", err, msg)
 			}
-			wantOutcome := v1alpha1.OutcomeCopied
+			wantOutcome := mirrorv1.OutcomeCopied
 			if tc.gone {
-				wantOutcome = v1alpha1.OutcomeBlocked
+				wantOutcome = mirrorv1.OutcomeBlocked
 			}
 			if !r.Rescan || r.Copied != 0 || len(r.TagFindings) != 1 || len(r.Judged) != 1 || (len(r.Synced) == 0) != tc.gone {
 				t.Fatalf("report %s", msg)

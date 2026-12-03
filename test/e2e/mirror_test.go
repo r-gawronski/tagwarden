@@ -35,7 +35,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/test/utils"
 )
 
@@ -82,10 +82,10 @@ var _ = Describe("Mirroring", Ordered, Label("mirror"), func() {
 		}
 	})
 
-	syncedTags := func(tags ...string) []mirrorv1alpha1.SyncedTag {
-		out := make([]mirrorv1alpha1.SyncedTag, 0, len(tags))
+	syncedTags := func(tags ...string) []mirrorv1.SyncedTag {
+		out := make([]mirrorv1.SyncedTag, 0, len(tags))
 		for _, t := range tags {
-			out = append(out, mirrorv1alpha1.SyncedTag{Tag: t, Digest: releases[t].String()})
+			out = append(out, mirrorv1.SyncedTag{Tag: t, Digest: releases[t].String()})
 		}
 		return out
 	}
@@ -116,8 +116,8 @@ var _ = Describe("Mirroring", Ordered, Label("mirror"), func() {
 		}
 	})
 
-	expectSynced := func(mirror string, status metav1.ConditionStatus, reason string) *mirrorv1alpha1.ArtifactMirror {
-		var m *mirrorv1alpha1.ArtifactMirror
+	expectSynced := func(mirror string, status metav1.ConditionStatus, reason string) *mirrorv1.ArtifactMirror {
+		var m *mirrorv1.ArtifactMirror
 		EventuallyWithOffset(1, func(g Gomega) {
 			m = getMirror(g, e2eTeam, mirror)
 			c := meta.FindStatusCondition(m.Status.Conditions, "Synced")
@@ -216,7 +216,7 @@ curl -sSf --max-time 20 --cacert /ca/ca.crt --proxy http://proxy.e2e-infra.svc.c
 
 	DescribeTable("refuses a mirror the target does not allow",
 		func(mirror, mirrorNamespace, registry, reason string) {
-			kubectlApply(fmt.Appendf(nil, `{"apiVersion":"mirror.tagwarden.dev/v1alpha1","kind":"ArtifactMirror",`+
+			kubectlApply(fmt.Appendf(nil, `{"apiVersion":"mirror.tagwarden.dev/v1","kind":"ArtifactMirror",`+
 				`"metadata":{"name":%q,"namespace":%q},"spec":{"targetRef":"e2e-proxy","schedule":"@daily",`+
 				`"source":{"registry":%q,"repository":"e2e/app"},"target":{"project":"mirror","repository":%q},`+
 				`"tags":{"keepLatest":1}}}`, mirror, mirrorNamespace, registry, mirror))
@@ -239,7 +239,7 @@ curl -sSf --max-time 20 --cacert /ca/ca.crt --proxy http://proxy.e2e-infra.svc.c
 		if os.Getenv("E2E_INTERNET") != "1" {
 			Skip("set E2E_INTERNET=1 to mirror registry.k8s.io/pause through the proxy")
 		}
-		kubectlApply([]byte(`{"apiVersion":"mirror.tagwarden.dev/v1alpha1","kind":"ArtifactMirror",` +
+		kubectlApply([]byte(`{"apiVersion":"mirror.tagwarden.dev/v1","kind":"ArtifactMirror",` +
 			`"metadata":{"name":"pause","namespace":"` + e2eTeam + `"},"spec":{"targetRef":"e2e-proxy",` +
 			`"schedule":"0 0 1 1 *","source":{"registry":"registry.k8s.io","repository":"pause"},` +
 			`"target":{"project":"mirror","repository":"e2e/pause"},"tags":{"tags":["3.10"]}}}`))

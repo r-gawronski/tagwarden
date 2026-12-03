@@ -25,10 +25,10 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 )
 
-func queueJob(m *mirrorv1alpha1.ArtifactMirror, name string, mutate ...func(*batchv1.Job)) batchv1.Job {
+func queueJob(m *mirrorv1.ArtifactMirror, name string, mutate ...func(*batchv1.Job)) batchv1.Job {
 	j := batchv1.Job{ObjectMeta: metav1.ObjectMeta{Namespace: opsNS, Name: name, ResourceVersion: "1", Annotations: map[string]string{
 		AnnotationMirrorNamespace: m.Namespace, AnnotationMirrorName: m.Name}},
 		Spec: batchv1.JobSpec{Suspend: new(true)}}
@@ -39,7 +39,7 @@ func queueJob(m *mirrorv1alpha1.ArtifactMirror, name string, mutate ...func(*bat
 }
 
 func TestTrackQueue(t *testing.T) {
-	m := &mirrorv1alpha1.ArtifactMirror{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: "queued", Generation: 3}}
+	m := &mirrorv1.ArtifactMirror{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: "queued", Generation: 3}}
 	lim := jobLimits{global: 20, registry: regA, perRegistry: 2}
 	queued := func() *metav1.Condition { return meta.FindStatusCondition(m.Status.Conditions, ConditionSyncQueued) }
 	events := func(ev pending) (n int) {
@@ -73,7 +73,7 @@ func TestTrackQueue(t *testing.T) {
 	}
 
 	// Admitted, finished, deleting, or another mirror's Job: nothing waits.
-	other := &mirrorv1alpha1.ArtifactMirror{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: "neighbour"}}
+	other := &mirrorv1.ArtifactMirror{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: "neighbour"}}
 	done := queueJob(m, "done", func(j *batchv1.Job) {
 		j.Status.Conditions = []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: corev1.ConditionTrue}}
 	})

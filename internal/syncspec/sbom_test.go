@@ -21,7 +21,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 )
 
 const (
@@ -39,7 +39,7 @@ func TestDecodeSBOM(t *testing.T) {
 			"onTagMutation":"Fail","allowedSources":["docker.io"]` + extra + `}`
 	}
 	gen := func() map[string]any {
-		return map[string]any{keyVersion: scannerVersion, keyTimeout: "10m", keyJavaDB: string(v1alpha1.JavaDBDisabled)}
+		return map[string]any{keyVersion: scannerVersion, keyTimeout: "10m", keyJavaDB: string(mirrorv1.JavaDBDisabled)}
 	}
 	policy := func(mod func(p, g map[string]any)) string {
 		g := gen()
@@ -49,7 +49,7 @@ func TestDecodeSBOM(t *testing.T) {
 		return `,"sbom":` + string(b)
 	}
 	s, err := Decode(strings.NewReader(base(policy(func(_, _ map[string]any) {}))))
-	if err != nil || s.SBOM == nil || s.SBOM.Mode != v1alpha1.SBOMModeGenerate || !s.SBOM.Required ||
+	if err != nil || s.SBOM == nil || s.SBOM.Mode != mirrorv1.SBOMModeGenerate || !s.SBOM.Required ||
 		s.SBOM.Generator.Timeout.Minutes() != 10 {
 		t.Fatalf("spec %+v, err %v", s.SBOM, err)
 	}
@@ -63,7 +63,7 @@ func TestDecodeSBOM(t *testing.T) {
 	for _, mod := range []func(p, g map[string]any){
 		func(p, _ map[string]any) { p["mode"], p["format"], p["required"] = "PreferUpstream", "SPDX", false },
 		func(_, g map[string]any) {
-			g[keyJavaDB], g["javaDBRepository"] = string(v1alpha1.JavaDBPerJob), javaDBRepo
+			g[keyJavaDB], g["javaDBRepository"] = string(mirrorv1.JavaDBPerJob), javaDBRepo
 		},
 	} {
 		if _, err := Decode(strings.NewReader(base(policy(mod)))); err != nil {
@@ -71,16 +71,16 @@ func TestDecodeSBOM(t *testing.T) {
 		}
 	}
 	for name, mod := range map[string]func(p, g map[string]any){
-		"mode Disabled":     func(p, _ map[string]any) { p["mode"] = string(v1alpha1.SBOMModeDisabled) },
+		"mode Disabled":     func(p, _ map[string]any) { p["mode"] = string(mirrorv1.SBOMModeDisabled) },
 		"no mode":           func(p, _ map[string]any) { delete(p, "mode") },
 		"format":            func(p, _ map[string]any) { p["format"] = "spdx-json" },
 		"bad version":       func(_, g map[string]any) { g[keyVersion] = "latest" },
 		"long timeout":      func(_, g map[string]any) { g[keyTimeout] = "2h" },
 		"no timeout":        func(_, g map[string]any) { delete(g, keyTimeout) },
 		"javaDB value":      func(_, g map[string]any) { g[keyJavaDB] = "Shared" },
-		"PerJob without DB": func(_, g map[string]any) { g[keyJavaDB] = string(v1alpha1.JavaDBPerJob) },
+		"PerJob without DB": func(_, g map[string]any) { g[keyJavaDB] = string(mirrorv1.JavaDBPerJob) },
 		"DB in other host": func(_, g map[string]any) {
-			g[keyJavaDB], g["javaDBRepository"] = string(v1alpha1.JavaDBPerJob), "ghcr.io/aquasecurity/trivy-java-db:1"
+			g[keyJavaDB], g["javaDBRepository"] = string(mirrorv1.JavaDBPerJob), "ghcr.io/aquasecurity/trivy-java-db:1"
 		},
 		"signing not yet": func(p, _ map[string]any) { p["signing"] = map[string]any{} },
 	} {
@@ -90,7 +90,7 @@ func TestDecodeSBOM(t *testing.T) {
 	}
 
 	gate := `,"gate":{"action":"Block","severity":"Critical","onScanError":"Report","maxDBAge":"72h",
-		"scanner":{"url":"http://tagwarden-trivy.tagwarden-system.svc:4954","version":"` + scannerVersion + `","image":"img@sha256:1","timeout":"10m","javaDB":"` + string(v1alpha1.JavaDBDisabled) + `"}}`
+		"scanner":{"url":"http://tagwarden-trivy.tagwarden-system.svc:4954","version":"` + scannerVersion + `","image":"img@sha256:1","timeout":"10m","javaDB":"` + string(mirrorv1.JavaDBDisabled) + `"}}`
 	if _, err := Decode(strings.NewReader(base(gate + policy(func(_, g map[string]any) { g["image"] = "img@sha256:1" })))); err != nil {
 		t.Fatalf("gated: %v", err)
 	}
@@ -98,7 +98,7 @@ func TestDecodeSBOM(t *testing.T) {
 		"other version": func(_, g map[string]any) { g[keyVersion] = nextMinor },
 		"other image":   func(_, g map[string]any) { g["image"] = "other@sha256:1" },
 		"other javaDB": func(_, g map[string]any) {
-			g[keyJavaDB], g["javaDBRepository"] = string(v1alpha1.JavaDBPerJob), javaDBRepo
+			g[keyJavaDB], g["javaDBRepository"] = string(mirrorv1.JavaDBPerJob), javaDBRepo
 		},
 	} {
 		if _, err := Decode(strings.NewReader(base(gate + policy(mod)))); err == nil {

@@ -25,7 +25,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 )
 
@@ -39,13 +39,13 @@ var _ = Describe("Workload identity in a sync CronJob", func() {
 		gcpVolume   = "gcp-token"
 		gcpAudience = "https://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/tagwarden/providers/cluster"
 	)
-	podOf := func(m *mirrorv1alpha1.ArtifactMirror) corev1.PodSpec {
+	podOf := func(m *mirrorv1.ArtifactMirror) corev1.PodSpec {
 		EventuallyWithOffset(1, mirrorReady(m)).Should(HaveField("Status", metav1.ConditionTrue))
 		cj, err := cronJob(m)()
 		ExpectWithOffset(1, err).NotTo(HaveOccurred())
 		return cj.Spec.JobTemplate.Spec.Template.Spec
 	}
-	specOf := func(m *mirrorv1alpha1.ArtifactMirror) syncspec.Spec {
+	specOf := func(m *mirrorv1.ArtifactMirror) syncspec.Spec {
 		var cm corev1.ConfigMap
 		ExpectWithOffset(1, k8sClient.Get(ctx, objectKey(m), &cm)).To(Succeed())
 		s, err := syncspec.Decode(bytes.NewReader([]byte(cm.Data[specKey])))
@@ -77,10 +77,10 @@ var _ = Describe("Workload identity in a sync CronJob", func() {
 	}
 	expectAWSToken := func(p corev1.PodSpec) { expectProjected(p, awsVolume, "sts.amazonaws.com") }
 	expectGCPToken := func(p corev1.PodSpec) { expectProjected(p, gcpVolume, gcpAudience) }
-	mirrorOf := func(target, mname, registry string) *mirrorv1alpha1.ArtifactMirror {
+	mirrorOf := func(target, mname, registry string) *mirrorv1.ArtifactMirror {
 		m := newMirror(teamA, mname)
 		m.Spec.TargetRef = target
-		m.Spec.Source = mirrorv1alpha1.Source{Registry: mirrorv1alpha1.RegistryHost(registry), Repository: "pause"}
+		m.Spec.Source = mirrorv1.Source{Registry: mirrorv1.RegistryHost(registry), Repository: "pause"}
 		m.Spec.Target.Repository = "wi/" + mname
 		createMirror(m)
 		return m
@@ -88,14 +88,14 @@ var _ = Describe("Workload identity in a sync CronJob", func() {
 
 	It("mounts the projected token only in pods of Azure sources", func() {
 		const name = "tgt-wi-source"
-		t := createReadyTarget(name, func(t *mirrorv1alpha1.ClusterMirrorTarget) {
+		t := createReadyTarget(name, func(t *mirrorv1.ClusterMirrorTarget) {
 			t.Spec.AllowedSources = append(t.Spec.AllowedSources, azureSource)
-			t.Spec.SourceCredentials = []mirrorv1alpha1.SourceCredential{
-				{Registry: azureSource, AzureWorkloadIdentity: &mirrorv1alpha1.AzureWorkloadIdentityAuth{}},
+			t.Spec.SourceCredentials = []mirrorv1.SourceCredential{
+				{Registry: azureSource, AzureWorkloadIdentity: &mirrorv1.AzureWorkloadIdentityAuth{}},
 			}
-			t.Spec.WorkloadIdentity = &mirrorv1alpha1.WorkloadIdentity{
+			t.Spec.WorkloadIdentity = &mirrorv1.WorkloadIdentity{
 				ServiceAccountName: "tagwarden-sync-azure",
-				Azure:              &mirrorv1alpha1.AzureIdentity{ClientID: zeroGUID, TenantID: zeroGUID},
+				Azure:              &mirrorv1.AzureIdentity{ClientID: zeroGUID, TenantID: zeroGUID},
 			}
 		})
 		DeferCleanup(k8sClient.Delete, ctx, t)
@@ -123,7 +123,7 @@ var _ = Describe("Workload identity in a sync CronJob", func() {
 
 	It("pushes with the identity and restores a removed token volume", func() {
 		const name = "tgt-wi-push"
-		t := createReadyTarget(name, func(t *mirrorv1alpha1.ClusterMirrorTarget) {
+		t := createReadyTarget(name, func(t *mirrorv1.ClusterMirrorTarget) {
 			useAzure(t)
 			t.Spec.WorkloadIdentity.Azure.AuthorityHost = "https://login.microsoftonline.us/"
 		})
@@ -154,8 +154,8 @@ var _ = Describe("Workload identity in a sync CronJob", func() {
 
 	It("renders the target registry flavor", func() {
 		const name = "tgt-harbor"
-		t := createReadyTarget(name, func(t *mirrorv1alpha1.ClusterMirrorTarget) {
-			t.Spec.RegistryFlavor = mirrorv1alpha1.RegistryFlavorHarbor
+		t := createReadyTarget(name, func(t *mirrorv1.ClusterMirrorTarget) {
+			t.Spec.RegistryFlavor = mirrorv1.RegistryFlavorHarbor
 		})
 		DeferCleanup(k8sClient.Delete, ctx, t)
 		m := mirrorOf(name, "harbor", k8sHost)
@@ -169,8 +169,8 @@ var _ = Describe("Workload identity in a sync CronJob", func() {
 			Expect(k8sClient.Create(ctx, s)).To(Succeed())
 		}
 		t := newTarget(name)
-		t.Spec.SourceCredentials = []mirrorv1alpha1.SourceCredential{
-			{Registry: azureSource, AzureWorkloadIdentity: &mirrorv1alpha1.AzureWorkloadIdentityAuth{}},
+		t.Spec.SourceCredentials = []mirrorv1.SourceCredential{
+			{Registry: azureSource, AzureWorkloadIdentity: &mirrorv1.AzureWorkloadIdentityAuth{}},
 		}
 		Expect(k8sClient.Create(ctx, t)).To(Succeed())
 		DeferCleanup(k8sClient.Delete, ctx, t)
@@ -181,13 +181,13 @@ var _ = Describe("Workload identity in a sync CronJob", func() {
 
 	It("mounts the projected token only in pods of ECR sources", func() {
 		const name = "tgt-aws-source"
-		t := createReadyTarget(name, func(t *mirrorv1alpha1.ClusterMirrorTarget) {
+		t := createReadyTarget(name, func(t *mirrorv1.ClusterMirrorTarget) {
 			t.Spec.AllowedSources = append(t.Spec.AllowedSources, ecrSource)
-			t.Spec.SourceCredentials = []mirrorv1alpha1.SourceCredential{
-				{Registry: ecrSource, AWSWorkloadIdentity: &mirrorv1alpha1.AWSWorkloadIdentityAuth{}},
+			t.Spec.SourceCredentials = []mirrorv1.SourceCredential{
+				{Registry: ecrSource, AWSWorkloadIdentity: &mirrorv1.AWSWorkloadIdentityAuth{}},
 			}
-			t.Spec.WorkloadIdentity = &mirrorv1alpha1.WorkloadIdentity{
-				AWS: &mirrorv1alpha1.AWSIdentity{RoleARN: exampleRoleARN, Region: exampleRegion},
+			t.Spec.WorkloadIdentity = &mirrorv1.WorkloadIdentity{
+				AWS: &mirrorv1.AWSIdentity{RoleARN: exampleRoleARN, Region: exampleRegion},
 			}
 		})
 		DeferCleanup(k8sClient.Delete, ctx, t)
@@ -214,13 +214,13 @@ var _ = Describe("Workload identity in a sync CronJob", func() {
 
 	It("mounts both tokens when the push uses AWS and the pull Azure", func() {
 		const name = "tgt-aws-both"
-		t := createReadyTarget(name, func(t *mirrorv1alpha1.ClusterMirrorTarget) {
+		t := createReadyTarget(name, func(t *mirrorv1.ClusterMirrorTarget) {
 			useAWS(t)
 			t.Spec.AllowedSources = append(t.Spec.AllowedSources, azureSource)
-			t.Spec.SourceCredentials = []mirrorv1alpha1.SourceCredential{
-				{Registry: azureSource, AzureWorkloadIdentity: &mirrorv1alpha1.AzureWorkloadIdentityAuth{}},
+			t.Spec.SourceCredentials = []mirrorv1.SourceCredential{
+				{Registry: azureSource, AzureWorkloadIdentity: &mirrorv1.AzureWorkloadIdentityAuth{}},
 			}
-			t.Spec.WorkloadIdentity.Azure = &mirrorv1alpha1.AzureIdentity{ClientID: zeroGUID, TenantID: zeroGUID}
+			t.Spec.WorkloadIdentity.Azure = &mirrorv1.AzureIdentity{ClientID: zeroGUID, TenantID: zeroGUID}
 		})
 		DeferCleanup(k8sClient.Delete, ctx, t)
 		both := mirrorOf(name, "aws-both", azureSource)
@@ -249,11 +249,11 @@ var _ = Describe("Workload identity in a sync CronJob", func() {
 			Expect(k8sClient.Create(ctx, s)).To(Succeed())
 		}
 		t := newTarget(name)
-		t.Spec.SourceCredentials = []mirrorv1alpha1.SourceCredential{
-			{Registry: ecrSource, AWSWorkloadIdentity: &mirrorv1alpha1.AWSWorkloadIdentityAuth{}},
+		t.Spec.SourceCredentials = []mirrorv1.SourceCredential{
+			{Registry: ecrSource, AWSWorkloadIdentity: &mirrorv1.AWSWorkloadIdentityAuth{}},
 		}
-		t.Spec.WorkloadIdentity = &mirrorv1alpha1.WorkloadIdentity{
-			Azure: &mirrorv1alpha1.AzureIdentity{ClientID: zeroGUID, TenantID: zeroGUID},
+		t.Spec.WorkloadIdentity = &mirrorv1.WorkloadIdentity{
+			Azure: &mirrorv1.AzureIdentity{ClientID: zeroGUID, TenantID: zeroGUID},
 		}
 		Expect(k8sClient.Create(ctx, t)).To(Succeed())
 		DeferCleanup(k8sClient.Delete, ctx, t)
@@ -264,13 +264,13 @@ var _ = Describe("Workload identity in a sync CronJob", func() {
 
 	It("mounts the GCP token only in pods of Artifact Registry sources", func() {
 		const name = "tgt-gcp-source"
-		t := createReadyTarget(name, func(t *mirrorv1alpha1.ClusterMirrorTarget) {
+		t := createReadyTarget(name, func(t *mirrorv1.ClusterMirrorTarget) {
 			t.Spec.AllowedSources = append(t.Spec.AllowedSources, garSource)
-			t.Spec.SourceCredentials = []mirrorv1alpha1.SourceCredential{
-				{Registry: garSource, GCPWorkloadIdentity: &mirrorv1alpha1.GCPWorkloadIdentityAuth{}},
+			t.Spec.SourceCredentials = []mirrorv1.SourceCredential{
+				{Registry: garSource, GCPWorkloadIdentity: &mirrorv1.GCPWorkloadIdentityAuth{}},
 			}
-			t.Spec.WorkloadIdentity = &mirrorv1alpha1.WorkloadIdentity{
-				GCP: &mirrorv1alpha1.GCPIdentity{Audience: exampleGCPAudience},
+			t.Spec.WorkloadIdentity = &mirrorv1.WorkloadIdentity{
+				GCP: &mirrorv1.GCPIdentity{Audience: exampleGCPAudience},
 			}
 		})
 		DeferCleanup(k8sClient.Delete, ctx, t)
@@ -298,16 +298,16 @@ var _ = Describe("Workload identity in a sync CronJob", func() {
 	It("mounts one token per provider when a target uses all three", func() {
 		const name = "tgt-gcp-all"
 		const email = "tagwarden-sync@example-project.iam.gserviceaccount.com"
-		t := createReadyTarget(name, func(t *mirrorv1alpha1.ClusterMirrorTarget) {
+		t := createReadyTarget(name, func(t *mirrorv1.ClusterMirrorTarget) {
 			useGCP(t)
 			t.Spec.WorkloadIdentity.GCP.ServiceAccountEmail = email
 			t.Spec.AllowedSources = append(t.Spec.AllowedSources, azureSource, ecrSource)
-			t.Spec.SourceCredentials = []mirrorv1alpha1.SourceCredential{
-				{Registry: azureSource, AzureWorkloadIdentity: &mirrorv1alpha1.AzureWorkloadIdentityAuth{}},
-				{Registry: ecrSource, AWSWorkloadIdentity: &mirrorv1alpha1.AWSWorkloadIdentityAuth{}},
+			t.Spec.SourceCredentials = []mirrorv1.SourceCredential{
+				{Registry: azureSource, AzureWorkloadIdentity: &mirrorv1.AzureWorkloadIdentityAuth{}},
+				{Registry: ecrSource, AWSWorkloadIdentity: &mirrorv1.AWSWorkloadIdentityAuth{}},
 			}
-			t.Spec.WorkloadIdentity.Azure = &mirrorv1alpha1.AzureIdentity{ClientID: zeroGUID, TenantID: zeroGUID}
-			t.Spec.WorkloadIdentity.AWS = &mirrorv1alpha1.AWSIdentity{RoleARN: exampleRoleARN, Region: exampleRegion}
+			t.Spec.WorkloadIdentity.Azure = &mirrorv1.AzureIdentity{ClientID: zeroGUID, TenantID: zeroGUID}
+			t.Spec.WorkloadIdentity.AWS = &mirrorv1.AWSIdentity{RoleARN: exampleRoleARN, Region: exampleRegion}
 		})
 		DeferCleanup(k8sClient.Delete, ctx, t)
 		fromAzure := mirrorOf(name, "all-azure", azureSource)
@@ -345,11 +345,11 @@ var _ = Describe("Workload identity in a sync CronJob", func() {
 			Expect(k8sClient.Create(ctx, s)).To(Succeed())
 		}
 		t := newTarget(name)
-		t.Spec.SourceCredentials = []mirrorv1alpha1.SourceCredential{
-			{Registry: garSource, GCPWorkloadIdentity: &mirrorv1alpha1.GCPWorkloadIdentityAuth{}},
+		t.Spec.SourceCredentials = []mirrorv1.SourceCredential{
+			{Registry: garSource, GCPWorkloadIdentity: &mirrorv1.GCPWorkloadIdentityAuth{}},
 		}
-		t.Spec.WorkloadIdentity = &mirrorv1alpha1.WorkloadIdentity{
-			AWS: &mirrorv1alpha1.AWSIdentity{RoleARN: exampleRoleARN, Region: exampleRegion},
+		t.Spec.WorkloadIdentity = &mirrorv1.WorkloadIdentity{
+			AWS: &mirrorv1.AWSIdentity{RoleARN: exampleRoleARN, Region: exampleRegion},
 		}
 		Expect(k8sClient.Create(ctx, t)).To(Succeed())
 		DeferCleanup(k8sClient.Delete, ctx, t)

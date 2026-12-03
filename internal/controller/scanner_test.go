@@ -42,7 +42,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/util/retry"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 )
 
 const (
@@ -60,24 +60,24 @@ func TestEffectiveScanner(t *testing.T) {
 	flags := ScannerConfig{URL: "http://trivy.tagwarden-system.svc:4954", Image: trivyImage, Version: trivyVersion}
 	tests := []struct {
 		name    string
-		spec    *mirrorv1alpha1.ScannerSpec
+		spec    *mirrorv1.ScannerSpec
 		flags   ScannerConfig
 		want    ScannerConfig
 		problem string
 	}{
 		{name: "flags only", flags: flags, want: flags},
-		{name: "empty spec keeps flags", spec: &mirrorv1alpha1.ScannerSpec{}, flags: flags, want: flags},
+		{name: "empty spec keeps flags", spec: &mirrorv1.ScannerSpec{}, flags: flags, want: flags},
 		{name: "url overrides the flag", flags: flags,
-			spec: &mirrorv1alpha1.ScannerSpec{URL: extURL + ":4954"},
+			spec: &mirrorv1.ScannerSpec{URL: extURL + ":4954"},
 			want: ScannerConfig{URL: extURL + ":4954", Image: trivyImage, Version: trivyVersion}},
 		{name: "image and version override the flags", flags: flags,
-			spec: &mirrorv1alpha1.ScannerSpec{Image: trivyImage2, Version: nextVersion},
+			spec: &mirrorv1.ScannerSpec{Image: trivyImage2, Version: nextVersion},
 			want: ScannerConfig{URL: flags.URL, Image: trivyImage2, Version: nextVersion}},
 		{name: "everything from the target without flags",
-			spec: &mirrorv1alpha1.ScannerSpec{URL: extURL, Image: trivyImage2, Version: nextVersion},
+			spec: &mirrorv1.ScannerSpec{URL: extURL, Image: trivyImage2, Version: nextVersion},
 			want: ScannerConfig{URL: extURL, Image: trivyImage2, Version: nextVersion}},
 		{name: "neither", problem: "not configured: set scanner.url"},
-		{name: "url without a client", spec: &mirrorv1alpha1.ScannerSpec{URL: extURL},
+		{name: "url without a client", spec: &mirrorv1.ScannerSpec{URL: extURL},
 			want: ScannerConfig{URL: extURL}, problem: "not configured: set scanner.image and scanner.version"},
 	}
 	for _, tt := range tests {
@@ -299,19 +299,19 @@ func (f *fakeTrivy) caPEM() []byte {
 
 // createGatedTarget creates a Ready target with the gate on and the scanner
 // at scannerURL, trusting ca when set.
-func createGatedTarget(name, scannerURL string, ca []byte, mutate ...func(*mirrorv1alpha1.ClusterMirrorTarget)) *mirrorv1alpha1.ClusterMirrorTarget {
-	scanner := &mirrorv1alpha1.ScannerSpec{URL: scannerURL, Image: trivyImage, Version: trivyVersion,
-		TokenSecretRef: &mirrorv1alpha1.TokenSecretKeyRef{Name: name + "-token-never-read"}}
+func createGatedTarget(name, scannerURL string, ca []byte, mutate ...func(*mirrorv1.ClusterMirrorTarget)) *mirrorv1.ClusterMirrorTarget {
+	scanner := &mirrorv1.ScannerSpec{URL: scannerURL, Image: trivyImage, Version: trivyVersion,
+		TokenSecretRef: &mirrorv1.TokenSecretKeyRef{Name: name + "-token-never-read"}}
 	if ca != nil {
 		s := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name + "-trivy-ca", Namespace: operatorNamespace},
 			Data: map[string][]byte{caKey: ca}}
 		Expect(k8sClient.Create(ctx, s)).To(Succeed())
 		DeferCleanup(k8sClient.Delete, ctx, s)
-		scanner.CABundleSecretRef = &mirrorv1alpha1.SecretKeyRef{Name: s.Name, Key: caKey}
+		scanner.CABundleSecretRef = &mirrorv1.SecretKeyRef{Name: s.Name, Key: caKey}
 	}
-	t := createReadyTarget(name, append([]func(*mirrorv1alpha1.ClusterMirrorTarget){func(t *mirrorv1alpha1.ClusterMirrorTarget) {
-		t.Spec.AutoMirror = &mirrorv1alpha1.AutoMirror{Enabled: true, Project: teamA,
-			VulnerabilityGate: &mirrorv1alpha1.VulnerabilityGate{Enabled: true, Scanner: scanner}}
+	t := createReadyTarget(name, append([]func(*mirrorv1.ClusterMirrorTarget){func(t *mirrorv1.ClusterMirrorTarget) {
+		t.Spec.AutoMirror = &mirrorv1.AutoMirror{Enabled: true, Project: teamA,
+			VulnerabilityGate: &mirrorv1.VulnerabilityGate{Enabled: true, Scanner: scanner}}
 	}}, mutate...)...)
 	DeferCleanup(k8sClient.Delete, ctx, t)
 	return t
@@ -319,7 +319,7 @@ func createGatedTarget(name, scannerURL string, ca []byte, mutate ...func(*mirro
 
 func targetCondition(name, typ string) func() *metav1.Condition {
 	return func() *metav1.Condition {
-		var t mirrorv1alpha1.ClusterMirrorTarget
+		var t mirrorv1.ClusterMirrorTarget
 		if k8sClient.Get(ctx, types.NamespacedName{Name: name}, &t) != nil {
 			return nil
 		}
@@ -351,7 +351,7 @@ var _ = Describe("Scanner readiness", func() {
 			if err := k8sClient.Get(ctx, types.NamespacedName{Name: t.Name}, t); err != nil {
 				return err
 			}
-			t.Spec.AutoMirror.VulnerabilityGate.Severity = mirrorv1alpha1.SeverityThresholdHigh
+			t.Spec.AutoMirror.VulnerabilityGate.Severity = mirrorv1.SeverityThresholdHigh
 			return k8sClient.Update(ctx, t)
 		})).To(Succeed())
 		Consistently(f.requests.Load, 2*time.Second).Should(BeNumerically("==", 1))
@@ -413,17 +413,17 @@ var _ = Describe("Scanner readiness", func() {
 	})
 
 	It("reports a missing CA Secret on ScannerReady only", func() {
-		t := createGatedTarget("scan-ca-missing", extURL, nil, func(t *mirrorv1alpha1.ClusterMirrorTarget) {
-			t.Spec.AutoMirror.VulnerabilityGate.Scanner.CABundleSecretRef = &mirrorv1alpha1.SecretKeyRef{Name: "scan-ca-missing-none", Key: caKey}
+		t := createGatedTarget("scan-ca-missing", extURL, nil, func(t *mirrorv1.ClusterMirrorTarget) {
+			t.Spec.AutoMirror.VulnerabilityGate.Scanner.CABundleSecretRef = &mirrorv1.SecretKeyRef{Name: "scan-ca-missing-none", Key: caKey}
 		})
 		Eventually(targetCondition(t.Name, ConditionScannerReady)).Should(cond(metav1.ConditionFalse, ReasonScannerUnavailable, "Secret scan-ca-missing-none not found"))
 		Expect(targetReady(t.Name)).To(HaveField("Status", metav1.ConditionTrue))
 	})
 
 	It("reports a gate without a scanner as not configured", func() {
-		t := createReadyTarget("scan-unset", func(t *mirrorv1alpha1.ClusterMirrorTarget) {
-			t.Spec.AutoMirror = &mirrorv1alpha1.AutoMirror{Enabled: true, Project: teamA,
-				VulnerabilityGate: &mirrorv1alpha1.VulnerabilityGate{Enabled: true}}
+		t := createReadyTarget("scan-unset", func(t *mirrorv1.ClusterMirrorTarget) {
+			t.Spec.AutoMirror = &mirrorv1.AutoMirror{Enabled: true, Project: teamA,
+				VulnerabilityGate: &mirrorv1.VulnerabilityGate{Enabled: true}}
 		})
 		DeferCleanup(k8sClient.Delete, ctx, t)
 		Eventually(targetCondition(t.Name, ConditionScannerReady)).Should(cond(metav1.ConditionFalse, ReasonNotConfigured, "not configured"))
