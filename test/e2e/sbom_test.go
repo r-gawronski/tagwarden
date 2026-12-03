@@ -19,8 +19,12 @@ limitations under the License.
 package e2e
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"io"
 	"os/exec"
 	"strings"
@@ -37,10 +41,12 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/types"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/r-gawronski/tagwarden/internal/sbom"
+	"github.com/r-gawronski/tagwarden/internal/verify"
 	"github.com/r-gawronski/tagwarden/test/utils"
 )
 
@@ -73,11 +79,19 @@ var _ = Describe("SBOM generation", Ordered, Label("sbom"), func() {
 		app, appChildren = pushSBOMIndex(srcHost+"/e2e/sbom-app", srcOpts, false)
 		pushSBOMIndex(srcHost+"/e2e/sbom-broken", srcOpts, true)
 
+		By("creating the SBOM signing key, an unencrypted PKCS#8 ECDSA P-256 key")
+		signKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		Expect(err).NotTo(HaveOccurred())
+		der, err := x509.MarshalPKCS8PrivateKey(signKey)
+		Expect(err).NotTo(HaveOccurred())
+		applySecret(namespace, "sbom-signing", corev1.SecretTypeOpaque,
+			map[string][]byte{"key.pem": pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})})
+
 		By("pulling the pinned Trivy image on the kind nodes")
 		pullOnNodes(trivyRepository + "@" + trivyDigest)
 
 		By("adding the SBOM targets and mirrors, with the chart's Trivy image as generator")
-		_, err := utils.Run(exec.Command("helm", "upgrade", helmRelease, "dist/chart", "--namespace", namespace,
+		_, err = utils.Run(exec.Command("helm", "upgrade", helmRelease, "dist/chart", "--namespace", namespace,
 			"--reuse-values", "-f", "test/e2e/testdata/values-sbom.yaml",
 			"--set", "trivy.enabled=false",
 			"--set", "trivy.image.repository="+trivyRepository,
@@ -133,6 +147,77 @@ var _ = Describe("SBOM generation", Ordered, Label("sbom"), func() {
 
 		Eventually(sbomCondition("sbom-app")).Should(And(
 			HaveField("Status", metav1.ConditionTrue), HaveField("Reason", "Attached")))
+	})
+
+	It("attests each SBOM for the child and the index-level copy, with the key the target publishes", func() {
+		repo := dstHost + "/sbom/e2e/sbom-app"
+		var pub, fp string
+		Eventually(func(g Gomega) {
+			out, err := utils.Run(exec.Command("kubectl", "get", "clustermirrortarget", "e2e-sbom", "-o",
+				"jsonpath={.status.sbom.signingKeyFingerprint}|{.status.sbom.signingPublicKey}"))
+			g.Expect(err).NotTo(HaveOccurred())
+			fp, pub, _ = strings.Cut(out, "|")
+			g.Expect(pub).To(HavePrefix("-----BEGIN PUBLIC KEY-----"))
+			g.Expect(fp).To(HavePrefix("sha256:"))
+		}).Should(Succeed())
+		policy, err := verify.New(verify.Config{Keys: []string{pub}})
+		Expect(err).NotTo(HaveOccurred())
+		predicate := sbom.PredicateType(sbom.CycloneDX)
+
+		// One attestation per child, and one per platform on the index, which
+		// is the digest an admission policy resolves a pod image to.
+		for subject, platforms := range map[v1.Hash][]string{
+			appChildren[0]: {""}, appChildren[1]: {""}, app: {"linux/amd64", "linux/arm64"},
+		} {
+			atts := attestationReferrers(repo, subject, dstOpts)
+			Expect(atts).To(HaveLen(len(platforms)), "attestations of %s", subject)
+			got := make([]string, 0, len(atts))
+			for _, a := range atts {
+				Expect(a.Annotations).To(And(
+					HaveKeyWithValue(sbom.AnnotationAttestation, sbom.AttestationSBOM),
+					HaveKeyWithValue(sbom.AnnotationSigningKey, fp)))
+				got = append(got, a.Annotations[sbom.AnnotationPlatform])
+				r := policy.VerifyAttestation(subject, []verify.Candidate{{Bundle: a.Bundle}}, predicate, time.Now())
+				Expect(r.Reason).To(BeEmpty(), "attestation %s of %s", a.Digest, subject)
+				Expect(r.Signer).To(Equal("key " + fp))
+				// It does not verify for another subject, and not as a signature.
+				cand := []verify.Candidate{{Bundle: a.Bundle}}
+				elsewhere := other(subject, app, appChildren)
+				Expect(policy.VerifyAttestation(elsewhere, cand, predicate, time.Now()).Reason).NotTo(BeEmpty())
+				Expect(policy.Verify(subject, cand, time.Now()).Reason).NotTo(BeEmpty())
+			}
+			Expect(got).To(ConsistOf(platforms))
+		}
+
+		By("refusing an attestation signed by another key")
+		stranger, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		Expect(err).NotTo(HaveOccurred())
+		der, err := x509.MarshalPKCS8PrivateKey(stranger)
+		Expect(err).NotTo(HaveOccurred())
+		bad, err := sbom.LoadSigner(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), nil)
+		Expect(err).NotTo(HaveOccurred())
+		desc, err := remote.Head(mustRepo(repo).Digest(app.String()), dstOpts...)
+		Expect(err).NotTo(HaveOccurred())
+		doc := []byte(`{"bomFormat":"CycloneDX","specVersion":"1.6"}`)
+		img, err := bad.Image(sbom.Attestation{Format: sbom.CycloneDX, Document: doc,
+			Subject: *desc, Platform: "linux/amd64", Created: time.Now()})
+		Expect(err).NotTo(HaveOccurred())
+		d, err := img.Digest()
+		Expect(err).NotTo(HaveOccurred())
+		Expect(remote.Write(mustRepo(repo).Digest(d.String()), img, dstOpts...)).To(Succeed())
+		var forged *attestationReferrer
+		for _, a := range attestationReferrers(repo, app, dstOpts) {
+			if a.Digest == d {
+				forged = &a
+			}
+		}
+		Expect(forged).NotTo(BeNil())
+		cand := []verify.Candidate{{Bundle: forged.Bundle}}
+		Expect(policy.VerifyAttestation(app, cand, predicate, time.Now()).Reason).NotTo(BeEmpty())
+
+		By("not signing again on the next run")
+		runSync("sbom-app", "sbom-app-resync", "Complete")
+		Expect(attestationReferrers(repo, app, dstOpts)).To(HaveLen(3), "two by Tagwarden and the forged one")
 	})
 
 	It("publishes nothing when the generator fails under required: true, and says why", func() {
@@ -301,4 +386,59 @@ func sbomDocument(repo string, ref sbomReferrer, opts []remote.Option) map[strin
 	var doc map[string]any
 	ExpectWithOffset(1, json.Unmarshal(b, &doc)).To(Succeed())
 	return doc
+}
+
+func mustRepo(repo string) name.Repository {
+	r, err := name.NewRepository(repo)
+	ExpectWithOffset(1, err).NotTo(HaveOccurred())
+	return r
+}
+
+// other returns a digest of the image that is not subject.
+func other(subject, app v1.Hash, children []v1.Hash) v1.Hash {
+	for _, d := range append([]v1.Hash{app}, children...) {
+		if d != subject {
+			return d
+		}
+	}
+	return v1.Hash{}
+}
+
+// attestationReferrer is a sigstore bundle referrer: the annotations of its
+// manifest and the bundle JSON of its layer.
+type attestationReferrer struct {
+	Digest      v1.Hash
+	Annotations map[string]string
+	Bundle      []byte
+}
+
+// attestationReferrers lists the sigstore bundle referrers of a digest.
+func attestationReferrers(repo string, subject v1.Hash, opts []remote.Option) []attestationReferrer {
+	r := mustRepo(repo)
+	idx, err := remote.Referrers(r.Digest(subject.String()), opts...)
+	ExpectWithOffset(1, err).NotTo(HaveOccurred())
+	im, err := idx.IndexManifest()
+	ExpectWithOffset(1, err).NotTo(HaveOccurred())
+	var out []attestationReferrer
+	for _, d := range im.Manifests {
+		if d.ArtifactType != string(sbom.BundleMediaType) {
+			continue
+		}
+		img, err := remote.Image(r.Digest(d.Digest.String()), opts...)
+		ExpectWithOffset(1, err).NotTo(HaveOccurred())
+		m, err := img.Manifest()
+		ExpectWithOffset(1, err).NotTo(HaveOccurred())
+		ExpectWithOffset(1, m.Subject).NotTo(BeNil())
+		ExpectWithOffset(1, m.Subject.Digest).To(Equal(subject))
+		ExpectWithOffset(1, m.Layers).To(HaveLen(1))
+		l, err := img.LayerByDigest(m.Layers[0].Digest)
+		ExpectWithOffset(1, err).NotTo(HaveOccurred())
+		rc, err := l.Compressed()
+		ExpectWithOffset(1, err).NotTo(HaveOccurred())
+		b, err := io.ReadAll(rc)
+		_ = rc.Close()
+		ExpectWithOffset(1, err).NotTo(HaveOccurred())
+		out = append(out, attestationReferrer{Digest: d.Digest, Annotations: m.Annotations, Bundle: b})
+	}
+	return out
 }

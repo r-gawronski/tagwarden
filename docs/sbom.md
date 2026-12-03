@@ -248,7 +248,114 @@ Reasons, causes and fixes are in
 
 ## Signed SBOM attestations
 
-Planned (step 8). Today the SBOMs are unsigned referrers. They serve audits
-and tools such as `oras` and `trivy sbom`, but admission controllers such as
-Kyverno or the Sigstore policy-controller verify signed attestations, so they
-cannot require them yet.
+An unsigned SBOM helps audits and tools such as `oras` and `trivy sbom`. An
+admission controller cannot trust it: anyone who can push to the registry
+can attach one. With `spec.sbom.signing` on the target, Tagwarden also signs
+each SBOM it generates, so that a policy can require the signature.
+
+Setup of the key and the checks of the target:
+[features.md, Sign the SBOMs](features.md#sign-the-sboms).
+
+### What is signed
+
+- Each generated SBOM gets an attestation for its platform child, and, on a
+  multi-arch image, one for each index-level copy. A pod image resolves to
+  the index digest, so the index-level attestations are what an admission
+  policy finds. A single-platform image gets one.
+- SBOMs copied from upstream under `PreferUpstream` are not signed:
+  Tagwarden did not generate them.
+- An attestation is an [in-toto](https://in-toto.io) Statement v1 with the
+  digest it is attached to as subject, the SBOM document as predicate and
+  the predicate type `https://cyclonedx.org/bom` (CycloneDX) or
+  `https://spdx.dev/Document` (SPDX). It is signed with the key as a DSSE
+  envelope and stored in a
+  sigstore bundle v0.3 as an OCI 1.1 referrer with `artifactType`
+  `application/vnd.dev.sigstore.bundle.v0.3+json`. This is the layout that
+  `cosign attest` v3 writes. There is no legacy `sha256-<hex>.att` tag.
+- The referrer carries `dev.tagwarden.attestation: sbom`,
+  `dev.tagwarden.signing.key: sha256:<fingerprint>` and, on an index,
+  `dev.tagwarden.sbom.platform`. Upstream referrers with `dev.tagwarden.*`
+  annotations are never copied, so a publisher cannot plant one.
+- Signing is offline with a key you hold: no Fulcio, no transparency log.
+  Consumers pin the public key, which the target publishes in
+  `status.sbom.signingPublicKey`. An attestation says Tagwarden generated
+  this SBOM for this digest. It does not say the SBOM is true.
+
+A tag already on the target gets its attestations on the next run, without
+generating again. After a key change, the new key adds its attestations and
+the old ones stay, so a consumer can accept both keys until it has moved.
+
+### Check an attestation
+
+```sh
+IMG=registry.example.internal/shared/docker.io/library/nginx
+kubectl get clustermirrortarget registry -o jsonpath='{.status.sbom.signingPublicKey}' > sbom.pub
+oras discover --format tree --artifact-type application/vnd.dev.sigstore.bundle.v0.3+json $IMG@sha256:<index digest>
+cosign verify-attestation --key sbom.pub --type cyclonedx --insecure-ignore-tlog=true $IMG@sha256:<index digest>
+```
+
+Use `--type spdxjson` for SPDX. `--insecure-ignore-tlog` is needed because
+there is no log entry; the signature is still checked against the key.
+
+### What reads them
+
+Checked on 2026-12-03 with cosign v3.1.4, Kyverno v1.19.2 and v1.20.0 and
+policy-controller v0.13.1 and v0.15.1
+([spike 8a](design/spikes.md#sbom-attestations-key-signed-in-toto-statements-as-bundle-referrers-tw-3-step-8a----works-with-cosign-and-kyverno-not-with-policy-controller)).
+
+| Consumer | Reads them | Use |
+|----------|-----------|-----|
+| cosign v3 `verify-attestation` | yes | The command above. |
+| Kyverno 1.19 or later, `ImageValidatingPolicy` | yes | The admission policy below. |
+| Kyverno `ClusterPolicy` with `verifyImages` | no | Kyverno 1.19 cannot read the layout and 1.20 removed the policy type. Use `ImageValidatingPolicy`. |
+| Sigstore policy-controller (up to v0.15.1) | no | It does not read sigstore bundles in referrers, [upstream issue 1958](https://github.com/sigstore/policy-controller/issues/1958). Verify with cosign in CI, or use Kyverno. |
+
+A Kyverno policy that admits pods only when each image has a valid
+CycloneDX attestation by the key (use `policies.kyverno.io/v1beta1` on
+Kyverno 1.19):
+
+```yaml
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata: {name: require-sbom-attestation}
+spec:
+  validationActions: [Deny]
+  matchConstraints:
+    resourceRules:
+      - {apiGroups: [""], apiVersions: [v1], operations: [CREATE], resources: [pods]}
+  matchImageReferences:
+    - glob: "registry.example.internal/*"
+  attestors:
+    - name: key
+      cosign:
+        key:
+          data: |
+            -----BEGIN PUBLIC KEY-----
+            <status.sbom.signingPublicKey>
+            -----END PUBLIC KEY-----
+        ctlog: {insecureIgnoreTlog: true, insecureIgnoreSCT: true}
+  attestations:
+    - name: cdx
+      intoto: {type: https://cyclonedx.org/bom}
+  validations:
+    - expression: >-
+        images.containers.map(image, verifyAttestationSignatures(image, attestations.cdx, [attestors.key])).all(e, e > 0)
+      message: no valid signed CycloneDX attestation
+```
+
+Use `intoto`, not `referrer`, as the attestation type, and
+`https://spdx.dev/Document` for SPDX. The policy needs the pod image as a
+digest or a tag that Kyverno can resolve; the registry must be reachable
+from the Kyverno admission controller. During a key rotation list both
+public keys as attestors.
+
+### When signing fails
+
+- The key cannot be read: `SBOMReady=False` on the target, reasons
+  `SecretNotFound` or `InvalidSecret`. See
+  [troubleshooting.md](troubleshooting.md#target-sbomready).
+- The Job cannot load the key or the attestation cannot be pushed: reason
+  `SigningFailed` on the mirror's `SBOM` condition. With `required: true`
+  the new tag is not published, and a key the Job cannot load fails the Job
+  as a config error. Without `required` the tag is published and the
+  failure is reported.

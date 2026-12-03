@@ -64,6 +64,13 @@ func TestApplySBOM(t *testing.T) {
 		t.Fatalf("attached: %+v", c)
 	}
 
+	signed := sbomReport(2)
+	signed.SBOMSigned = 4
+	applySBOM(m, signed, true, nil, &ev)
+	if c := sbomCond(m); c == nil || !strings.HasSuffix(c.Message, "attached 2 generated and 0 upstream and signed 4 attestations") {
+		t.Fatalf("signed: %+v", c)
+	}
+
 	counter := func(reason, published string) float64 {
 		var pb dto.Metric
 		if err := sbomFailures.WithLabelValues(sbomStatusTarget, reason, published).Write(&pb); err != nil {

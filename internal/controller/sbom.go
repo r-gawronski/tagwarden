@@ -377,6 +377,9 @@ func applySBOM(m *mirrorv1alpha1.ArtifactMirror, rep syncspec.Report, ok bool, s
 			cond.Status, cond.Reason = metav1.ConditionTrue, ReasonSBOMAttached
 			cond.Message = fmt.Sprintf("every selected tag on the target has an SBOM; this run attached %d generated and %d upstream",
 				rep.SBOMGenerated, rep.SBOMUpstream)
+			if rep.SBOMSigned > 0 {
+				cond.Message += fmt.Sprintf(" and signed %d attestations", rep.SBOMSigned)
+			}
 			meta.SetStatusCondition(&m.Status.Conditions, cond)
 		}
 		return next

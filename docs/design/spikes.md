@@ -679,3 +679,25 @@ project and two project-level robot accounts, all deleted afterwards.
 Not run: a project named with digits only (the account cannot create
 one). The `X-Is-Resource-Name` header is asserted in the unit tests.
 Test repositories were removed with the project.
+
+### Kyverno against what Tagwarden writes (TW-3, step 8, 2026-12-03)
+
+The spike above used attestations built by a scratch program. This run uses
+the real output of a sync Job, from the e2e of step 8 on a kind cluster:
+
+- A target with `sbom {mode: Generate, required: true, signing}` mirrored a
+  two-platform index. The index holds one attestation per platform child
+  and, on the index digest, one per platform (annotation
+  `dev.tagwarden.sbom.platform`). The e2e also pushed one attestation signed
+  by another key onto the index.
+- The index and all its referrers were copied (by digest, with a small
+  program that follows referrers) to a plain HTTP registry in the cluster,
+  next to a copy of a multi-arch `alpine:3.20` index with no attestation.
+- Kyverno v1.20.0 (chart 3.10.0) with the `ImageValidatingPolicy` of
+  [sbom.md](../sbom.md#signed-sbom-attestations), its key set to
+  `status.sbom.signingPublicKey` of the target.
+
+| Pod image | Result |
+|-----------|--------|
+| The mirrored index, by its index digest | Admitted. Only the index-level attestations are about this digest, so Kyverno finds them. The attestation of the other key next to them does not matter. |
+| The multi-arch `alpine:3.20` index without an attestation | Refused: `no valid signed CycloneDX attestation`. |

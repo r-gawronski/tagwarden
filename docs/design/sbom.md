@@ -373,25 +373,48 @@ possible later improvement.
 
 ### Signing (step 8)
 
-Optional `signing.keySecretRef` names a Secret in the operator namespace
-with a private key. The sync container, not the sidecar, signs: the
-generator never sees the key.
+Optional `signing.keySecretRef` (and `passwordKey`) names a Secret in the
+operator namespace with a private key. The sync container, not the sidecar,
+signs: the generator never sees the key. Decisions, with the interop spike
+in [spikes.md](spikes.md#sbom-attestations-key-signed-in-toto-statements-as-bundle-referrers-tw-3-step-8a----works-with-cosign-and-kyverno-not-with-policy-controller):
 
-- The Job wraps each SBOM in an in-toto statement (predicate type
+- Key only. Keyless needs an OIDC identity, Fulcio and Rekor, which an
+  air-gapped cluster does not have, so there is no transparency log either:
+  the key is the trust anchor and consumers pin its public key. The key is an
+  unencrypted PKCS#8 ECDSA P-256 key or the cosign encrypted key (`cosign
+  generate-key-pair`). KMS and OpenBao transit are later work, shared with
+  re-signing.
+- Each generated SBOM gets an in-toto Statement v1 (predicate type
   `https://cyclonedx.org/bom` or `https://spdx.dev/Document`, subject the
-  child digest), signs it as a DSSE envelope and pushes it in the format
-  that cosign `verify-attestation --key`, Kyverno and policy-controller
-  accept (spike).
-- No new dependency: ECDSA P-256 and DSSE are standard library code. The
-  cosign encrypted key format needs scrypt and secretbox from
-  `golang.org/x/crypto`; the spike checks whether it is already in the
-  module graph, otherwise the Secret holds an unencrypted PKCS#8 key and
-  the encryption at rest is the Secret store's.
+  digest it is attached to, predicate the SBOM), signed as a DSSE envelope
+  and stored as a sigstore bundle v0.3 in an OCI 1.1 referrer, the layout
+  `cosign attest` v3 writes. One attestation per platform child, and one per
+  index-level copy, because admission policies resolve a pod image to the
+  index digest. Upstream SBOMs under `PreferUpstream` are not attested.
+- No `sha256-<hex>.att` tag: Tagwarden copies the upstream `.att` tag and
+  would overwrite its own attestations, and one tag per digest forces
+  read-modify-write. The cost: Sigstore policy-controller (up to v0.15.1)
+  cannot read the layout, and neither can Kyverno `ClusterPolicy`; Kyverno
+  `ImageValidatingPolicy` (1.19 or later) and cosign can.
+- The signing code builds the bundle from the `protobuf-specs` types that
+  `internal/verify` already uses, not with sigstore-go `sign.Bundle`: that
+  package links the Fulcio, OIDC and Rekor clients, which brings
+  `govulncheck` findings and `go-jose` into the image for nothing. The
+  encrypted key format needs `go-securesystemslib/encrypted`, already in the
+  module graph through sigstore-go.
+- A present tag whose generated SBOM has no attestation by the current key
+  fingerprint (`dev.tagwarden.signing.key`) gets one on the next run, without
+  generating again. After a key change the new key adds its attestations and
+  the old ones stay.
+- A signing or push failure is `SigningFailed`. Under `required: true` the
+  new tag is not published; a key the Job cannot load fails the Job as a
+  config error. Otherwise the failure is reported and the tag moves.
+- The controller reads the Secret only to check that the key parses and
+  publishes the public key and its fingerprint in `status.sbom`. A key it
+  cannot use is `SBOMReady=False` (`SecretNotFound` or `InvalidSecret`); a
+  required policy then gets no CronJob, as with a missing generator.
 - The key is mounted only in the sync container, never logged, never in
-  status, Events, errors or the termination message (tests).
-- Under `required: true` a signing failure is an SBOM failure.
-- KMS and OpenBao transit are later work, shared with the re-sign feature
-  of phase 3.
+  status, Events, errors, the report or the audit line (tests). T41.
 
 ### Result, status, Events, metrics, audit
 
@@ -620,7 +643,8 @@ Each step is a PR with tests first.
    threat model T11, T12, T34 and T40. A longer platform guide and
    `trivy sbom` examples remain.
 8. **Signing.** Key from a Secret, signed attestation, consumer examples
-   for Kyverno and policy-controller.
+   for cosign and Kyverno. policy-controller cannot read the layout yet
+   (see Signing above).
 
 Later: KMS and OpenBao transit keys; a judged-style status list to skip
 referrer lookups; buildkit SBOM attestations under `PreferUpstream`.

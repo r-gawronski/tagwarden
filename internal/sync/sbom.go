@@ -63,6 +63,14 @@ type SBOM struct {
 	// JavaDB is pulled from the target registry before the first
 	// generation. Nil means JAR files are skipped.
 	JavaDB *name.Tag
+	// Signer signs an attestation of each generated SBOM, pushed as a
+	// referrer of the same subject. Nil signs nothing. Upstream SBOMs are
+	// never signed: Tagwarden did not generate them.
+	Signer *sbom.Signer
+	// SigningError is set when the policy signs but the key could not be
+	// loaded. Every generated SBOM then fails with SigningFailed. It never
+	// holds key material.
+	SigningError string
 	// Now and Poll are for tests: the clock and the sidecar poll interval.
 	Now  func() time.Time
 	Poll time.Duration
@@ -79,6 +87,11 @@ const (
 // SBOMResult is the SBOM outcome of one tag.
 type SBOMResult struct {
 	Platforms []SBOMPlatform
+	// Signed counts the attestations pushed by this run, child and index
+	// level. SigningKey is the fingerprint of the key that signs, empty
+	// without signing.
+	Signed     int
+	SigningKey string
 	// Reason is the first failure, a syncspec SBOM reason; empty when every
 	// image child has an SBOM. Detail explains it in a few words.
 	Reason, Detail string
@@ -98,6 +111,9 @@ type SBOMPlatform struct {
 	Referrer    string
 	Size        int64
 	JavaScanned bool
+	// Attested means the target holds an attestation of this SBOM by the
+	// current key, for the child and, with an index, for its copy.
+	Attested bool
 }
 
 // sbomError fails a tag that is not published because of Required.
@@ -177,10 +193,11 @@ type sbomItem struct {
 	doc       []byte
 	generator string
 	java      bool
-	// childDone means the child-level referrer is on the target already.
-	childDone bool
-	childRef  string
-	up        *remote.Descriptor
+	// childDone means the child-level referrer is on the target already,
+	// indexDone the index-level copy.
+	childDone, indexDone bool
+	childRef             string
+	up                   *remote.Descriptor
 }
 
 // newSBOMs prepares the SBOMs of a new tag from the layout of desc.
@@ -378,6 +395,9 @@ func (s *syncer) generateSBOM(ctx context.Context, d v1.Hash, budget *int64) ([]
 // referrer is copied as it is.
 func (s *syncer) attachSBOMs(ctx context.Context, top *v1.Descriptor, items []sbomItem, r *SBOMResult) {
 	created := s.sbom.now()
+	if s.sbom.Signer != nil {
+		r.SigningKey = s.sbom.Signer.Fingerprint()
+	}
 	for _, it := range items {
 		p := SBOMPlatform{Platform: it.c.platform, Digest: it.c.digest.String()}
 		if it.up != nil {
@@ -407,15 +427,69 @@ func (s *syncer) attachSBOMs(ctx context.Context, top *v1.Descriptor, items []sb
 			}
 			p.Referrer = d.String()
 		}
-		if top != nil {
+		if top != nil && !it.indexDone {
 			ref.Subject, ref.Platform = *top, indexPlatform(it.c)
 			if _, err := s.pushReferrer(ctx, ref); err != nil {
 				r.fail(syncspec.SBOMAttachFailed, short(err))
 				continue
 			}
 		}
+		p.Attested = s.attest(ctx, top, it, created, r)
 		r.Platforms = append(r.Platforms, p)
 	}
+}
+
+// attest signs the generated SBOM of item it for its child and, when top is
+// an index, for the index-level copy, so that a policy that resolves the
+// index digest finds it. An attestation of the current key that the target
+// holds already is kept: a signature differs on every call, so repeating it
+// would only add referrers. Older attestations of other keys stay, so
+// consumers can accept the old and the new key during a rotation. It
+// reports whether every attestation is on the target; a failure is a
+// SigningFailed of the SBOM result. Without signing it reports false.
+func (s *syncer) attest(ctx context.Context, top *v1.Descriptor, it sbomItem, created time.Time, r *SBOMResult) bool {
+	b := s.sbom
+	switch {
+	case b.Signer == nil && b.SigningError == "":
+		return false
+	case b.Signer == nil:
+		r.fail(syncspec.SBOMSigningFailed, b.SigningError)
+		return false
+	}
+	ok := s.attestOne(ctx, it, it.c.desc, "", created, r)
+	if top != nil {
+		ok = s.attestOne(ctx, it, *top, indexPlatform(it.c), created, r) && ok
+	}
+	return ok
+}
+
+func (s *syncer) attestOne(ctx context.Context, it sbomItem, subject v1.Descriptor, platform string, created time.Time, r *SBOMResult) bool {
+	fp := s.sbom.Signer.Fingerprint()
+	refs, err := s.targetReferrers(ctx, subject.Digest)
+	if err != nil {
+		r.fail(syncspec.SBOMSigningFailed, "list target referrers: "+short(err))
+		return false
+	}
+	if slices.ContainsFunc(refs, func(d v1.Descriptor) bool { return sbom.Attested(d, fp, platform) }) {
+		return true
+	}
+	img, err := s.sbom.Signer.Image(sbom.Attestation{
+		Format: s.sbom.Format, Document: it.doc, Subject: subject, Platform: platform, Created: created,
+	})
+	if err != nil {
+		r.fail(syncspec.SBOMSigningFailed, short(err))
+		return false
+	}
+	d, err := img.Digest()
+	if err == nil {
+		err = s.push(ctx, d, img)
+	}
+	if err != nil {
+		r.fail(syncspec.SBOMSigningFailed, short(err))
+		return false
+	}
+	r.Signed++
+	return true
 }
 
 func (s *syncer) pushReferrer(ctx context.Context, ref sbom.Referrer) (v1.Hash, error) {
@@ -495,15 +569,22 @@ func (s *syncer) presentSBOMs(ctx context.Context, p *remote.Puller, repo name.R
 		if i := slices.IndexFunc(refs, func(d v1.Descriptor) bool { return sbom.Generated(d, s.sbom.Format, "") }); i >= 0 {
 			gen := refs[i]
 			pl.Referrer, pl.Size, pl.JavaScanned = gen.Digest.String(), gen.Size, gen.Annotations[sbom.AnnotationJavaScanned] != "false"
-			if idx != nil && !slices.ContainsFunc(topRefs, func(d v1.Descriptor) bool { return sbom.Generated(d, s.sbom.Format, indexPlatform(c)) }) {
+			needCopy := idx != nil && !slices.ContainsFunc(topRefs, func(d v1.Descriptor) bool { return sbom.Generated(d, s.sbom.Format, indexPlatform(c)) })
+			needAtt := s.missingAttestation(refs, topRefs, idx != nil, c)
+			if s.sbom.Signer == nil && s.sbom.SigningError != "" {
+				r.fail(syncspec.SBOMSigningFailed, s.sbom.SigningError)
+			}
+			if needCopy || needAtt {
 				it, err := s.presentCopy(ctx, c, gen)
 				if err != nil {
 					r.fail(syncspec.SBOMMissing, short(err))
 					continue
 				}
+				it.indexDone = !needCopy
 				items = append(items, it)
 				continue
 			}
+			pl.Attested = s.sbom.Signer != nil
 			r.Platforms = append(r.Platforms, pl)
 			continue
 		}
@@ -524,6 +605,19 @@ func (s *syncer) presentSBOMs(ctx context.Context, p *remote.Puller, repo name.R
 	}
 	s.attachSBOMs(ctx, idx, items, r)
 	return r
+}
+
+// missingAttestation reports whether a signing policy lacks an attestation
+// by the current key for child c: its own, or its index-level copy.
+func (s *syncer) missingAttestation(refs, topRefs []v1.Descriptor, isIndex bool, c child) bool {
+	if s.sbom.Signer == nil {
+		return false
+	}
+	fp := s.sbom.Signer.Fingerprint()
+	has := func(list []v1.Descriptor, platform string) bool {
+		return slices.ContainsFunc(list, func(d v1.Descriptor) bool { return sbom.Attested(d, fp, platform) })
+	}
+	return !has(refs, "") || isIndex && !has(topRefs, indexPlatform(c))
 }
 
 // missingSBOMs fetches digest into the layout and prepares the SBOMs of

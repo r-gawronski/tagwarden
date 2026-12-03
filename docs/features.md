@@ -937,6 +937,15 @@ key). With `required: true` the image mirrors of the target get
 `Ready=False` (`SBOMNotConfigured`) and no CronJob, as for a missing
 generator. Without `required` the Jobs attach unsigned SBOMs.
 
+Each generated SBOM gets a signed in-toto attestation for its platform
+child, and on a multi-arch image for each index-level copy, stored as a
+sigstore bundle referrer (`application/vnd.dev.sigstore.bundle.v0.3+json`).
+A tag already on the target gets its attestations on the next run. After a
+key change the new key adds its own and the old ones stay. A signing or push
+failure is `SigningFailed`: with `required: true` the tag is not published.
+Layout, consumer policies (cosign, Kyverno) and what does not read them:
+[sbom.md](sbom.md#signed-sbom-attestations).
+
 Check: the target's `SBOMReady` condition.
 
 - `True`, reason `Ready`: the generator is configured and, with

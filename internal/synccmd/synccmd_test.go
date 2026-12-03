@@ -186,6 +186,8 @@ type env struct {
 	vars   map[string]string
 	spec   string
 	target string
+	// signing makes withSBOM ask for signed SBOMs.
+	signing bool
 }
 
 // newEnv writes a dockerconfigjson for target with pass and a spec.

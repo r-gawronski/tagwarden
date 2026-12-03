@@ -110,8 +110,8 @@ func TestDecodeSBOM(t *testing.T) {
 func TestParseReportSBOM(t *testing.T) {
 	digest := "sha256:" + strings.Repeat("a", 64)
 	failure := `{"tag":"v1","digest":"` + digest + `","reason":"GenerationFailed","published":true}`
-	r, err := ParseReport(`{"v":2,"synced":[],"javaScanned":false,"sbomGenerated":2,"sbomUpstream":1,"sbomFailed":1,"sbomFailures":[` + failure + `]}`)
-	if err != nil || r.SBOMGenerated != 2 || r.SBOMUpstream != 1 || r.SBOMFailed != 1 || len(r.SBOMFailures) != 1 ||
+	r, err := ParseReport(`{"v":2,"synced":[],"javaScanned":false,"sbomGenerated":2,"sbomSigned":3,"sbomUpstream":1,"sbomFailed":1,"sbomFailures":[` + failure + `]}`)
+	if err != nil || r.SBOMGenerated != 2 || r.SBOMSigned != 3 || r.SBOMUpstream != 1 || r.SBOMFailed != 1 || len(r.SBOMFailures) != 1 ||
 		!r.SBOMFailures[0].Published || r.SBOMFailures[0].Reason != SBOMGenerationFailed {
 		t.Fatalf("report %+v, err %v", r, err)
 	}
@@ -122,6 +122,8 @@ func TestParseReportSBOM(t *testing.T) {
 	}
 	bad := map[string]string{
 		"counts in v1":    `{"v":1,"sbomGenerated":1}`,
+		"signed in v1":    `{"v":1,"sbomSigned":1}`,
+		"negative signed": `{"v":2,"sbomSigned":-1}`,
 		"failures in v1":  `{"v":1,"sbomFailures":[` + failure + `]}`,
 		"negative failed": `{"v":2,"sbomFailed":-1}`,
 		"reason":          `{"v":2,"sbomFailures":[` + strings.Replace(failure, "GenerationFailed", "Oops", 1) + `]}`,

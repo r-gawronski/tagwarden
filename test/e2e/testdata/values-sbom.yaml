@@ -2,7 +2,7 @@
 # namespaces they reference exist before the upgrade. The generator is the
 # chart's trivy.image, set on the command line.
 targets:
-  # Generates and requires a CycloneDX SBOM for every image child.
+  # Generates, signs and requires a CycloneDX SBOM for every image child.
   - name: e2e-sbom
     spec:
       registry: target.e2e-infra.svc.cluster.local:5000
@@ -21,7 +21,11 @@ targets:
           namespaceSelector:
             matchLabels: {e2e.tagwarden.dev/team: "true"}
           allowRepositoryOverride: true
-      sbom: {mode: Generate, required: true}
+      # The key Secret is created by the test before the upgrade.
+      sbom:
+        mode: Generate
+        required: true
+        signing: {keySecretRef: {name: sbom-signing, key: key.pem}}
   # No policy until the backfill test turns it on. Another project, so
   # e2e-sbom does not report it as WeakerTargetOnRegistry.
   - name: e2e-sbom-later
