@@ -1,0 +1,48 @@
+# Second helm upgrade of the admission e2e test: one target that allows a
+# single running Job per registry, and three mirrors that use it.
+targets:
+  - name: e2e-capped
+    spec:
+      registry: target.e2e-infra.svc.cluster.local:5000
+      credentialsSecretRef: {name: target-push}
+      caBundleSecretRef: {name: e2e-ca}
+      proxy:
+        httpsProxy: http://proxy.e2e-infra.svc.cluster.local:3128
+        noProxy: [target.e2e-infra.svc.cluster.local]
+        credentialsSecretRef: {name: proxy-auth}
+      sourceCABundles:
+        - registry: source.example.internal:5000
+          secretRef: {name: e2e-ca}
+      allowedSources: [source.example.internal:5000]
+      limits:
+        maxRunningJobs: 1
+      projects:
+        - name: mirror
+          namespaceSelector:
+            matchLabels: {e2e.tagwarden.dev/team: "true"}
+          allowRepositoryOverride: true
+mirrors:
+  - name: cap-a
+    namespace: e2e-team
+    spec:
+      targetRef: e2e-capped
+      schedule: "0 0 1 1 *"
+      source: {registry: source.example.internal:5000, repository: e2e/app}
+      target: {project: mirror, repository: e2e/cap-a}
+      tags: {keepLatest: 1}
+  - name: cap-b
+    namespace: e2e-team
+    spec:
+      targetRef: e2e-capped
+      schedule: "0 0 1 1 *"
+      source: {registry: source.example.internal:5000, repository: e2e/app}
+      target: {project: mirror, repository: e2e/cap-b}
+      tags: {keepLatest: 1}
+  - name: cap-c
+    namespace: e2e-team
+    spec:
+      targetRef: e2e-capped
+      schedule: "0 0 1 1 *"
+      source: {registry: source.example.internal:5000, repository: e2e/app}
+      target: {project: mirror, repository: e2e/cap-c}
+      tags: {keepLatest: 1}

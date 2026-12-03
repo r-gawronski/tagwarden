@@ -73,6 +73,21 @@ fixed or the target is deleted. The histogram is removed with the target.
 The two counters appear with their first increment and stay until the manager
 restarts.
 
+## Sync Job admission
+
+Set by the admitter on the leader, per pass. Label `registry` is the target
+registry host, or `unknown` for a Job whose target is gone. They report
+without a cap too: `running` then counts every Job that runs.
+
+| Metric | Type | Meaning |
+|---|---|---|
+| `tagwarden_sync_jobs_running` | gauge | Sync Jobs that hold a slot: not finished, not suspended. |
+| `tagwarden_sync_jobs_waiting` | gauge | Sync Jobs that wait for a free slot under a concurrency cap ([features](features.md#sync-job-concurrency-limit)). |
+| `tagwarden_sync_queue_wait_seconds` | histogram | Creation of a Job to its admission, by the leader that admitted it. Buckets: 1, 10, 30, 60, 300, 900, 1800, 3600, 7200, 21600 s. Start to finish is `tagwarden_sync_duration_seconds`: waiting is not part of it. |
+
+The gauges exist only on the leader. Aggregate them with `max`, not `sum`,
+so a leader change does not double count.
+
 ## Cardinality
 
 - Per mirror: 14 series. That is 8 `sync_runs_total` results, plus
@@ -80,6 +95,7 @@ restarts.
   `max_gap` and `selected_tags`. `last_result` holds one series at a time.
 - Per target: 13 histogram series (10 buckets, `+Inf`, sum and count), plus
   the failure counters for the reasons that occurred.
+- Per registry: 2 gauge series and 13 histogram series.
 - 1,000 mirrors give about 14,000 series. No label comes from user input
   other than the namespace, the mirror name and the target name. Source
   registries, tags and digests are never labels.

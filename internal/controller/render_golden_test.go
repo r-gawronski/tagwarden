@@ -117,7 +117,7 @@ func renderUngated(t *testing.T, tg *mirrorv1alpha1.ClusterMirrorTarget, m *mirr
 	renderConfigMap(cm, m, spec)
 	cj := &batchv1.CronJob{}
 	cj.Name = objectName(m)
-	renderCronJob(cj, tg, m, syncImage, spec, nil, nil, nil, JobRetention{})
+	renderCronJob(cj, tg, m, syncImage, spec, nil, nil, nil, JobRetention{}, false)
 	return cj, cm
 }
 
@@ -192,7 +192,7 @@ func TestRenderCronJobRetention(t *testing.T) {
 	if g := got(cj); g != [3]int32{86400, 3, 3} {
 		t.Fatalf("defaults = %v", g)
 	}
-	renderCronJob(cj, tg, m, syncImage, []byte("{}"), nil, nil, nil, JobRetention{TTLSeconds: 7200, SuccessfulHistory: 2, FailedHistory: 5})
+	renderCronJob(cj, tg, m, syncImage, []byte("{}"), nil, nil, nil, JobRetention{TTLSeconds: 7200, SuccessfulHistory: 2, FailedHistory: 5}, false)
 	if g := got(cj); g != [3]int32{7200, 2, 5} {
 		t.Fatalf("custom = %v", g)
 	}

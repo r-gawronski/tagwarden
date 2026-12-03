@@ -192,6 +192,34 @@ If the upgrade failed halfway (`helm status` says `failed`), run
 `helm rollback` to the last good revision, then read the failed release's
 notes and try again after fixing the cause.
 
+### Jobs that wait during an upgrade
+
+With a Job cap, a scheduled Job that waits during an upgrade is replaced
+by the next tick. A sync-now or re-scan Job is kept and runs the old sync
+image, so it may fail once as `ConfigRejected`. Request it again.
+
+### Downgrade with a Job cap
+
+A release without the Job cap has no admitter. Jobs that wait under a cap
+stay suspended, and the CronJob policy `Forbid` then blocks the mirror's
+next runs. Before you roll back to such a release:
+
+1. Remove the caps: `manager.maxRunningJobs: 0` and `limits.maxRunningJobs`
+   on every target.
+2. Wait until no Job waits: `tagwarden_sync_jobs_waiting` is 0, or
+   `kubectl -n tagwarden-system get jobs -l tagwarden.dev/mirror -o jsonpath='{range .items[?(@.spec.suspend==true)]}{.metadata.name}{"\n"}{end}'`
+   prints nothing.
+3. Roll back.
+
+If Jobs are still suspended after the rollback, delete them. The next
+schedule tick creates new ones:
+
+```sh
+kubectl -n tagwarden-system get jobs -l tagwarden.dev/mirror -o json \
+  | jq -r '.items[] | select(.spec.suspend==true) | .metadata.name' \
+  | xargs -r kubectl -n tagwarden-system delete job
+```
+
 ## Uninstall and reinstall
 
 `helm uninstall` keeps the CRDs, targets and mirrors

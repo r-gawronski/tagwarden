@@ -92,7 +92,12 @@ func newTarget(name string) *mirrorv1alpha1.ClusterMirrorTarget {
 
 // createReadyTarget creates a target with valid Secrets and waits for Ready.
 func createReadyTarget(name string, mutate ...func(*mirrorv1alpha1.ClusterMirrorTarget)) *mirrorv1alpha1.ClusterMirrorTarget {
-	for _, s := range targetSecrets(name) {
+	return createReadyTargetWith(name, targetSecrets(name), mutate...)
+}
+
+// createReadyTargetWith is createReadyTarget with the given Secrets.
+func createReadyTargetWith(name string, secrets []*corev1.Secret, mutate ...func(*mirrorv1alpha1.ClusterMirrorTarget)) *mirrorv1alpha1.ClusterMirrorTarget {
+	for _, s := range secrets {
 		Expect(k8sClient.Create(ctx, s)).To(Succeed())
 	}
 	t := newTarget(name)

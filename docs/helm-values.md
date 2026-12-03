@@ -26,6 +26,7 @@ The controller manager Deployment.
 | `manager.podDisruptionBudget.enabled` | bool | `false` | Renders a PodDisruptionBudget for the manager. Use with `manager.replicas` 2 or more. |
 | `manager.podDisruptionBudget.maxUnavailable` | int | `1` | Minimum 1. Only `maxUnavailable` is exposed: `minAvailable: 1` on one replica would block node drains forever. |
 | `manager.maxConcurrentReconciles` | int | `1` | Minimum 1. ArtifactMirrors reconciled at once; the other controllers always run one. Rendered as `--max-concurrent-reconciles`. See [sizing](sizing.md). |
+| `manager.maxRunningJobs` | int | `0` | Minimum 0. Most sync Jobs that run at once; 0 means no cap. Jobs over the cap wait. With a cap the manager is on the sync path: Jobs wait while it has no leader. Rendered as `--max-running-jobs`. Per-registry caps are set on the target, `spec.limits.maxRunningJobs`. See [features](features.md#sync-job-concurrency-limit). |
 | `manager.image.repository` | string | `registry.example.internal/tagwarden/tagwarden` | Required, not empty. |
 | `manager.image.tag` | string | `""` | Empty means the chart `appVersion`. |
 | `manager.image.digest` | string | `""` | `sha256:<64 hex>` or empty. When set, the image is pulled as `repo:tag@sha256:...`. |
@@ -62,6 +63,7 @@ manager:
     - --denied-cidrs={{ join "," .Values.deniedCIDRs }}
     - --cluster-domain={{ .Values.clusterDomain }}
     - --max-concurrent-reconciles={{ .Values.manager.maxConcurrentReconciles }}
+    - --max-running-jobs={{ .Values.manager.maxRunningJobs }}
     - --argocd-tracking={{ .Values.argocd.tracking }}
     - --argocd-instance-label={{ .Values.argocd.instanceLabel }}
     - --job-ttl-seconds={{ .Values.syncJob.ttlSecondsAfterFinished }}

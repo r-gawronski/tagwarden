@@ -203,6 +203,26 @@ mirror metrics), the CronJob's `LAST SCHEDULE`, and whether a previous Job
 still runs (`concurrencyPolicy: Forbid`). Start a run by hand with
 [sync now](#sync-now).
 
+### Job stays suspended (SyncQueued)
+
+A mirror with condition `SyncQueued=True`, reason `ConcurrencyLimit`, has a
+Job that waits for a free slot under a cap
+([Sync Job concurrency limit](features.md#sync-job-concurrency-limit)). The
+message names the Job and the caps. The Job is suspended until the manager
+resumes it, oldest first.
+
+```sh
+kubectl -n tagwarden-system get jobs -l tagwarden.dev/mirror \
+  -o custom-columns=NAME:.metadata.name,SUSPENDED:.spec.suspend,ADMITTED:.metadata.annotations.tagwarden\.dev/admitted
+```
+
+| Seen | Meaning | What to do |
+|---|---|---|
+| Suspended, no `admitted` annotation, `tagwarden_sync_jobs_waiting` above 0 | Waiting for a slot. | Nothing. Raise the cap if the wait is too long (`tagwarden_sync_queue_wait_seconds`). |
+| Suspended and nothing runs | The manager has no leader (down, or between leader terms), so no Job is resumed. | Restore the manager. Run two replicas. |
+| Suspended, has `admitted` | Somebody suspended the Job after admission. The manager does not resume it. | Resume it by hand or delete it. |
+| Job deleted, new one appears at the next tick | The mirror was suspended or the operator image changed while the Job waited. | Nothing. |
+
 ## Sync now
 
 Set `tagwarden.dev/sync-now` to a new value to start one run
@@ -216,7 +236,7 @@ kubectl -n <ns> get artifactmirror <name> -o jsonpath='{.status.lastSyncRequest}
 | Result and Event | Meaning | What to do |
 |---|---|---|
 | `Started`, Event `SyncRequested` (Normal) | A Job was created. The message names it. | Follow its log. |
-| `Deferred`, Event `SyncDeferred` (Normal) | A Job of the mirror runs, or `limits.minSyncInterval` of the target has not passed since the last start. The message gives the time. | Nothing. The request is retried when the Job ends or the interval is over. |
+| `Deferred`, Event `SyncDeferred` (Normal) | A Job of the mirror runs or [waits for a free slot](#job-stays-suspended-syncqueued), or `limits.minSyncInterval` of the target has not passed since the last start. The message gives the time. | Nothing. The request is retried when the Job ends or the interval is over. |
 | `Refused`, Event `SyncRefused` (Warning), `ArtifactMirror is suspended` | The mirror is suspended. | Resume it and set a new value. |
 | `Refused`, `ArtifactMirror is not Ready: <reason>` | Ready is False. | Fix the reason above, then set a new value. |
 | `Refused`, `value already used by Job ...` | The same value was used before. One value is one request. | Set a new value, for example a timestamp. |
@@ -515,6 +535,7 @@ Events use the `events.k8s.io/v1` API; a note is cut at 1024 bytes.
 | ArtifactMirror | any `Ready=False` reason, once per change | Warning | [Ready=False](#readyfalse-on-a-mirror) |
 | ArtifactMirror | `Created` | Normal | [Created](#event-created) |
 | ArtifactMirror | `SyncRequested`, `SyncDeferred`, `SyncRefused` | Normal, Normal, Warning | [Sync now](#sync-now) |
+| ArtifactMirror | `SyncQueued` | Normal | [Job stays suspended](#job-stays-suspended-syncqueued) |
 | ArtifactMirror | `Synced`, `Truncated`, `Rescanned` | Normal | [Synced](#synced-and-truncated-syncedtrue) |
 | ArtifactMirror | `NoTagsSelected`, `SyncFailed`, `ConfigRejected`, `Crashed`, `DBStale`, `VersionMismatch`, `RescanFailed` | Warning | [Synced=False](#syncedfalse) |
 | ArtifactMirror | `TagNotFound` | Warning | [TagNotFound](#tagnotfound-event-only) |

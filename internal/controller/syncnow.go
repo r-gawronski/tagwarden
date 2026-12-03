@@ -124,7 +124,11 @@ func (r *ArtifactMirrorReconciler) syncNow(ctx context.Context, t *mirrorv1alpha
 			return ctrl.Result{}, nil
 		}
 		if finished(j) == nil && j.DeletionTimestamp.IsZero() {
-			recordRequest(m, ev, value, mirrorv1alpha1.SyncRequestDeferred, fmt.Sprintf("Job %s/%s is running", j.Namespace, j.Name))
+			state := "is running"
+			if jobWaits(j) {
+				state = "is waiting for a free slot"
+			}
+			recordRequest(m, ev, value, mirrorv1alpha1.SyncRequestDeferred, fmt.Sprintf("Job %s/%s %s", j.Namespace, j.Name, state))
 			return ctrl.Result{}, nil
 		}
 		start := j.CreationTimestamp

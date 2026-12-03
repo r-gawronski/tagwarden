@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"sigs.k8s.io/controller-runtime/pkg/metrics"
 
@@ -115,6 +116,64 @@ var (
 	}, mirrorLabels)
 )
 
+// Admission metrics, set by the admitter on the leader (threat model T10).
+var (
+	jobsRunning = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "tagwarden_sync_jobs_running",
+		Help: "Sync Jobs that hold a slot (not finished, not suspended) per target registry; unknown for a Job whose target is gone. Set by the leader only: aggregate with max.",
+	}, []string{labelRegistry})
+	jobsWaiting = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "tagwarden_sync_jobs_waiting",
+		Help: "Sync Jobs that wait for a free slot under a concurrency cap (--max-running-jobs or limits.maxRunningJobs) per target registry. Set by the leader only: aggregate with max.",
+	}, []string{labelRegistry})
+	queueWait = prometheus.NewHistogramVec(prometheus.HistogramOpts{
+		Name:    "tagwarden_sync_queue_wait_seconds",
+		Help:    "Seconds a sync Job waited from its creation to its admission, per target registry. Observed by the leader that admits it.",
+		Buckets: []float64{1, 10, 30, 60, 300, 900, 1800, 3600, 7200, 21600},
+	}, []string{labelRegistry})
+)
+
+// labelRegistry is the target registry label of the admission metrics.
+const labelRegistry = "registry"
+
+// registryLabel is the registry label value of a queued Job.
+func registryLabel(registry string) string {
+	if registry == "" {
+		return "unknown"
+	}
+	return registry
+}
+
+// setQueueGauges sets the running and waiting gauges from one admission
+// pass. admitted are the waiting Jobs the pass resumed: they run now. A
+// registry with no Job loses its series.
+func setQueueGauges(queue []queuedJob, admitted []string) {
+	running, waiting := map[string]float64{}, map[string]float64{}
+	for _, j := range queue {
+		k := registryLabel(j.registry)
+		running[k] += 0
+		waiting[k] += 0
+		if j.running || slices.Contains(admitted, j.name) {
+			running[k]++
+		} else {
+			waiting[k]++
+		}
+	}
+	// Set first, then drop the registries that left the queue, so a scrape
+	// in between never sees a gap.
+	for k, v := range running {
+		jobsRunning.WithLabelValues(k).Set(v)
+		jobsWaiting.WithLabelValues(k).Set(waiting[k])
+	}
+	for _, g := range []*prometheus.GaugeVec{jobsRunning, jobsWaiting} {
+		for _, k := range seenRegistries(g) {
+			if _, ok := running[k]; !ok {
+				g.DeleteLabelValues(k)
+			}
+		}
+	}
+}
+
 // trackMirror creates the series of a mirror at 0 and sets its schedule
 // max gap; a suspended mirror loses its time based series so they cannot
 // alert.
@@ -162,5 +221,24 @@ func forgetMirror(ns, name string) {
 
 func init() {
 	metrics.Registry.MustRegister(gateUnscanned, sbomNotConfigured, sbomFailures, scannerStartFailures, selectedTags,
-		syncRuns, syncDuration, lastDuration, syncTagsCopied, lastSuccess, scheduleMaxGap, lastResult)
+		syncRuns, syncDuration, lastDuration, syncTagsCopied, lastSuccess, scheduleMaxGap, lastResult,
+		jobsRunning, jobsWaiting, queueWait)
+}
+
+// seenRegistries lists the registry label values a gauge holds.
+func seenRegistries(g *prometheus.GaugeVec) []string {
+	ch := make(chan prometheus.Metric, 64)
+	go func() { g.Collect(ch); close(ch) }()
+	var out []string
+	for m := range ch {
+		var d dto.Metric
+		if m.Write(&d) == nil {
+			for _, l := range d.Label {
+				if l.GetName() == labelRegistry {
+					out = append(out, l.GetValue())
+				}
+			}
+		}
+	}
+	return out
 }

@@ -361,6 +361,16 @@ type TargetLimits struct {
 	// +optional
 	MaxListedTags *int32 `json:"maxListedTags,omitempty"`
 
+	// maxRunningJobs caps the sync Jobs that run at once against this
+	// target's registry, counting the Jobs of every target on it. Jobs over
+	// the cap wait, and their mirrors get the SyncQueued condition. When
+	// several targets of a registry set it, the smallest value applies.
+	// Absent means no per-registry cap; the manager flag --max-running-jobs
+	// still applies.
+	// +kubebuilder:validation:Minimum=1
+	// +optional
+	MaxRunningJobs *int32 `json:"maxRunningJobs,omitempty"`
+
 	// maxArtifactSize caps the size of one artifact: config and layers of
 	// the manifest, or of every manifest in an index. The referrers copied
 	// for an artifact in one run, such as signatures and SBOMs, share a

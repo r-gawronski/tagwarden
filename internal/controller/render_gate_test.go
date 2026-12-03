@@ -104,7 +104,7 @@ func renderGated(t *testing.T, r *ArtifactMirrorReconciler, tg *mirrorv1alpha1.C
 	}
 	cj := &batchv1.CronJob{}
 	cj.Name = objectName(m)
-	renderCronJob(cj, tg, m, syncImage, spec, sc, nil, nil, JobRetention{})
+	renderCronJob(cj, tg, m, syncImage, spec, sc, nil, nil, JobRetention{}, false)
 	return cj, decoded
 }
 

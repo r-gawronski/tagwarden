@@ -52,6 +52,7 @@ feature; the other lines are the minimum the object needs.
 | [Metrics](#metrics) | platform | on | chart `metrics`, `prometheus` |
 | [Registry throttling](#registry-throttling) | - | always on | - |
 | [Reconcile concurrency](#reconcile-concurrency) | platform | `1` | chart `manager.maxConcurrentReconciles` |
+| [Sync Job concurrency limit](#sync-job-concurrency-limit) | platform | off (no cap) | chart `manager.maxRunningJobs`, ClusterMirrorTarget `spec.limits.maxRunningJobs` |
 | [Audit log](#audit-log) | - | always on | sync Job stdout |
 | [Argo CD integration](#argo-cd-integration) | platform | off | `argocd-cm`, chart `argocd` |
 | [RBAC helper roles](#rbac-helper-roles) | platform | off | chart `rbac.helpers.enabled` |
@@ -241,7 +242,7 @@ kubectl -n team-a annotate artifactmirror ingress-nginx --overwrite \
 ```
 
 Check: `status.lastSyncRequest.result` is `Started`, `Deferred` (a sync
-runs, or `minSyncInterval` has not passed) or `Refused` (mirror not Ready
+runs or waits for a free slot, or `minSyncInterval` has not passed) or `Refused` (mirror not Ready
 or suspended). More: [README, Sync now](../README.md#sync-now).
 
 ### Custom target path
@@ -332,6 +333,7 @@ Owner: platform. On with defaults; `spec.limits` overrides them.
 | `maxExplicitTags` | 50 | up to 100 |
 | `maxListedTags` | 10000 | up to 100000 |
 | `maxArtifactSize` | no limit | |
+| `maxRunningJobs` | no cap | at least 1; see [Sync Job concurrency limit](#sync-job-concurrency-limit) |
 
 ```yaml
 apiVersion: mirror.tagwarden.dev/v1alpha1
@@ -907,6 +909,65 @@ controllers always run one worker. Measurements and memory sizing:
 manager:
   maxConcurrentReconciles: 4        # <- ArtifactMirrors reconciled at once
 ```
+
+### Sync Job concurrency limit
+
+Owner: platform. Off: every sync Job starts when its CronJob fires, so
+mirrors with the same schedule start together. A cap bounds the Jobs that
+run at once, to protect the proxy, upstream rate limits and the target
+registry. Two caps exist, both optional. When both are set, both apply.
+
+- Global: chart `manager.maxRunningJobs`, rendered as `--max-running-jobs`.
+  A good start is 20.
+- Per registry: ClusterMirrorTarget `spec.limits.maxRunningJobs`. It counts
+  the Jobs of every target on the same registry. When several targets of a
+  registry set it, the smallest value applies.
+
+```yaml
+# Helm chart values.yaml
+manager:
+  maxRunningJobs: 20                # <- global cap, 0 means no cap
+```
+
+```yaml
+apiVersion: mirror.tagwarden.dev/v1alpha1
+kind: ClusterMirrorTarget
+metadata: {name: registry}
+spec:
+  registry: registry.example.internal
+  credentialsSecretRef: {name: registry-push}
+  allowedSources: [docker.io]
+  projects:
+    - {name: mirror, namespaceSelector: {}}
+  limits:
+    maxRunningJobs: 5               # <- at most 5 Jobs at once on this registry
+```
+
+A Job over a cap is created suspended and waits. The manager resumes the
+oldest waiting Job first as soon as a slot is free, and a registry at its
+cap does not hold back Jobs of other registries. Waiting does not count
+against the one hour Job deadline. The mirror shows condition
+`SyncQueued=True` with reason `ConcurrencyLimit` and records a `SyncQueued`
+Event; a [sync-now](#sync-now) request says that its Job is waiting.
+
+With a cap, the manager is on the sync path: while it has no leader, waiting
+Jobs do not start. Run two replicas ([High availability](#high-availability))
+when you set one. Without a cap the sync Jobs do not depend on the manager.
+
+Check:
+
+```sh
+kubectl -n tagwarden-system get jobs -l tagwarden.dev/mirror \
+  -o custom-columns=NAME:.metadata.name,SUSPENDED:.spec.suspend,ADMITTED:.metadata.annotations.tagwarden\.dev/admitted
+kubectl -n team-a get artifactmirror ingress-nginx -o jsonpath='{.status.conditions[?(@.type=="SyncQueued")].message}'
+```
+
+Metrics: `tagwarden_sync_jobs_running`, `tagwarden_sync_jobs_waiting` and
+`tagwarden_sync_queue_wait_seconds` ([metrics.md](metrics.md)). Sizing:
+[sizing.md](sizing.md). Removing a cap re-renders the CronJobs without
+suspend, and Jobs that already wait are resumed. Downgrading with caps set:
+[upgrade.md](upgrade.md#downgrade-with-a-job-cap).
+Design: [design/sync-job-admission.md](design/sync-job-admission.md).
 
 ### Argo CD integration
 

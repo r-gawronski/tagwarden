@@ -148,6 +148,7 @@ func main() {
 	var scannerStartTimeout time.Duration
 	var jobRetention controller.JobRetention
 	var maxConcurrentReconciles int
+	var maxRunningJobs int32
 	flag.StringVar(&operatorNamespace, "operator-namespace", os.Getenv("POD_NAMESPACE"),
 		"The namespace that holds sync CronJobs, Jobs and target Secrets. Defaults to $POD_NAMESPACE.")
 	flag.StringVar(&syncImage, "sync-image", os.Getenv("SYNC_IMAGE"),
@@ -174,6 +175,9 @@ func main() {
 		intFlag(&jobRetention.SuccessfulHistory, controller.DefaultJobHistoryLimit, controller.MinJobHistoryLimit))
 	flag.Func("job-failed-history", "Failed sync Jobs kept per mirror (default 3, min 2).",
 		intFlag(&jobRetention.FailedHistory, controller.DefaultJobHistoryLimit, controller.MinJobHistoryLimit))
+	flag.Func("max-running-jobs", "Most sync Jobs that run at once; the others wait. 0 (default) means no cap. "+
+		"With a cap the manager is on the sync path: Jobs wait while it has no leader.",
+		intFlag(&maxRunningJobs, 0, 0))
 	flag.IntVar(&maxConcurrentReconciles, "max-concurrent-reconciles", 1,
 		"Number of ArtifactMirrors reconciled at once. Applies to the ArtifactMirror controller only; must be at least 1.")
 	flag.StringVar(&clusterDomain, "cluster-domain", controller.DefaultClusterDomain,
@@ -330,8 +334,18 @@ func main() {
 		ScannerStartTimeout: scannerStartTimeout,
 
 		MaxConcurrentReconciles: maxConcurrentReconciles,
+		MaxRunningJobs:          maxRunningJobs,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "artifactmirror")
+		os.Exit(1)
+	}
+	if err := (&controller.AdmissionReconciler{
+		Client:         mgr.GetClient(),
+		APIReader:      mgr.GetAPIReader(),
+		Namespace:      operatorNamespace,
+		MaxRunningJobs: maxRunningJobs,
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "jobadmission")
 		os.Exit(1)
 	}
 	if err := (&controller.ClusterMirrorTargetReconciler{
