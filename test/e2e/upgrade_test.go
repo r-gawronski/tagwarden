@@ -233,6 +233,13 @@ var _ = Describe("Upgrade from the last release", Ordered, Label(upgradeLabel), 
 			e2eTeam, time.Now().Add(24*time.Hour).UTC().Format(time.RFC3339))))
 	})
 
+	AfterAll(func() {
+		if cache := os.Getenv("KUBECACHEDIR"); cache != "" {
+			_ = os.RemoveAll(cache)
+			_ = os.Unsetenv("KUBECACHEDIR")
+		}
+	})
+
 	AfterEach(func() {
 		if CurrentSpecReport().Failed() {
 			dumpDiagnostics()
@@ -276,9 +283,7 @@ var _ = Describe("Upgrade from the last release", Ordered, Label(upgradeLabel), 
 		// v1alpha1. A fresh cache makes it pick v1 like a user's next call.
 		cache, err := os.MkdirTemp("", "kubecache")
 		Expect(err).NotTo(HaveOccurred())
-		DeferCleanup(os.RemoveAll, cache)
 		Expect(os.Setenv("KUBECACHEDIR", cache)).To(Succeed())
-		DeferCleanup(os.Unsetenv, "KUBECACHEDIR")
 	})
 
 	It("upgrades the CRDs", func() {
