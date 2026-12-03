@@ -36,7 +36,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/yaml"
 
-	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/test/utils"
 )
 
@@ -112,10 +112,8 @@ func removeRelease() {
 // sync, upgrades to the chart and image of this checkout and checks that the
 // stored objects survive and keep syncing.
 //
-// TODO(TW-18), step 5 after the upgrade: read every object also as v1
-// (kubectl get <kind>.v1.mirror.tagwarden.dev) and compare it with the
-// v1alpha1 spec, expect storedVersions == [v1] once the storage migration
-// ran, and a deprecation warning on v1alpha1 reads.
+// TODO(TW-18, PR F): expect storedVersions == [v1] once the storage
+// migration ran.
 var _ = Describe("Upgrade from the last release", Ordered, Label(upgradeLabel), func() {
 	var (
 		srcRepo, dstRepo, chartSrc, chartDst name.Repository
@@ -136,24 +134,24 @@ var _ = Describe("Upgrade from the last release", Ordered, Label(upgradeLabel), 
 	// specs returns the spec of every object the test created, by kind/name.
 	specs := func(g Gomega) map[string]string {
 		return map[string]string{
-			"target":  specJSON(getObj[mirrorv1alpha1.ClusterMirrorTarget](g, "clustermirrortarget", "e2e-upgrade").Spec),
+			"target":  specJSON(getObj[mirrorv1.ClusterMirrorTarget](g, "clustermirrortarget", "e2e-upgrade").Spec),
 			"app":     specJSON(getMirror(g, e2eTeam, "app").Spec),
 			"chart":   specJSON(getMirror(g, e2eTeam, "chart").Spec),
 			"kubectl": specJSON(getMirror(g, e2eTeam, "kubectl-app").Spec),
 			"exception": specJSON(
-				getObj[mirrorv1alpha1.VulnerabilityException](g, "vulnerabilityexception", "e2e-upgrade").Spec),
+				getObj[mirrorv1.VulnerabilityException](g, "vulnerabilityexception", "e2e-upgrade").Spec),
 		}
 	}
 
 	expectAllReady := func() {
 		EventuallyWithOffset(1, func(g Gomega) {
-			t := getObj[mirrorv1alpha1.ClusterMirrorTarget](g, "clustermirrortarget", "e2e-upgrade")
+			t := getObj[mirrorv1.ClusterMirrorTarget](g, "clustermirrortarget", "e2e-upgrade")
 			g.Expect(meta.IsStatusConditionTrue(t.Status.Conditions, "Ready")).To(BeTrue(), "target Ready")
 			for _, m := range []string{"app", "chart", "kubectl-app"} {
 				g.Expect(meta.IsStatusConditionTrue(getMirror(g, e2eTeam, m).Status.Conditions, "Ready")).
 					To(BeTrue(), "mirror %s Ready", m)
 			}
-			e := getObj[mirrorv1alpha1.VulnerabilityException](g, "vulnerabilityexception", "e2e-upgrade")
+			e := getObj[mirrorv1.VulnerabilityException](g, "vulnerabilityexception", "e2e-upgrade")
 			g.Expect(meta.IsStatusConditionTrue(e.Status.Conditions, "Active")).To(BeTrue(), "exception Active")
 		}).Should(Succeed())
 	}
@@ -309,6 +307,43 @@ var _ = Describe("Upgrade from the last release", Ordered, Label(upgradeLabel), 
 	It("keeps the objects readable, unchanged and Ready", func() {
 		expectAllReady()
 		Eventually(func(g Gomega) { g.Expect(specs(g)).To(Equal(before)) }).Should(Succeed())
+	})
+
+	It("reads every object the same through v1 and v1alpha1, and warns on v1alpha1", func() {
+		const group = ".mirror.tagwarden.dev"
+		for _, o := range []struct {
+			kind, name, ns string
+		}{
+			{"clustermirrortarget", "e2e-upgrade", ""},
+			{"vulnerabilityexception", "e2e-upgrade", ""},
+			{"artifactmirror", "app", e2eTeam},
+			{"artifactmirror", "kubectl-app", e2eTeam},
+		} {
+			args := func(version string) []string {
+				a := []string{"get", o.kind + "." + version + group, o.name}
+				if o.ns != "" {
+					a = append(a, "-n", o.ns)
+				}
+				return a
+			}
+			spec := func(version string) string {
+				out, err := utils.Run(exec.Command("kubectl", append(args(version), "-o", "jsonpath={.spec}")...))
+				Expect(err).NotTo(HaveOccurred())
+				// The deprecation warning goes to stderr, which Run merges.
+				if i := strings.Index(out, "{"); i >= 0 {
+					out = out[i:]
+				}
+				return out
+			}
+			Expect(spec("v1alpha1")).To(Equal(spec("v1")), "%s/%s", o.kind, o.name)
+
+			out, err := utils.Run(exec.Command("kubectl", append(args("v1alpha1"), "-o", "name")...))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(out).To(ContainSubstring("mirror.tagwarden.dev/v1alpha1 is deprecated, use mirror.tagwarden.dev/v1"))
+			out, err = utils.Run(exec.Command("kubectl", append(args("v1"), "-o", "name")...))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(out).NotTo(ContainSubstring("deprecated"))
+		}
 	})
 
 	It("keeps syncing after the upgrade", func() {

@@ -36,7 +36,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/partial"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 
-	"github.com/r-gawronski/tagwarden/api/v1alpha1"
+	mirrorv1 "github.com/r-gawronski/tagwarden/api/v1"
 	"github.com/r-gawronski/tagwarden/internal/sbom"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 	"github.com/r-gawronski/tagwarden/internal/verify"
@@ -246,7 +246,7 @@ func TestSBOMAttestUpstreamNotSigned(t *testing.T) {
 	upstreamSBOM(t, src.repo, *must(partial.Descriptor(img)), cdxDoc, nil)
 	s, _ := testSigner(t)
 	b, g := signedSBOM(t, s, canned(cdxDoc, "0"))
-	b.Mode = v1alpha1.SBOMModePreferUpstream
+	b.Mode = mirrorv1.SBOMModePreferUpstream
 	for range 2 {
 		res, err := Run(context.Background(), sbomRequest(src, dst, b))
 		if err != nil {
