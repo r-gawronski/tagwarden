@@ -23,8 +23,8 @@ manager:
   maxConcurrentReconciles: 1
 
   image:
-    ## No image is published yet. Set the registry the operator image was
-    ## built or mirrored into.
+    ## Released images are on ghcr.io/r-gawronski/tagwarden. Set another
+    ## registry when you mirror the image or build it yourself.
     repository: registry.example.internal/tagwarden/tagwarden
     ## Defaults to the chart appVersion.
     tag: ""
