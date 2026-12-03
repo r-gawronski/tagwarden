@@ -90,6 +90,24 @@ spec:
         summary: {{ `Target {{ $labels.target }} has an SBOM policy but no generator image` | quote }}
         description: Set spec.sbom.generator on the target or enable trivy in the chart.
         runbook_url: {{ printf "%s#tagwardensbomnotconfigured" $r.runbookUrl | quote }}
+    - alert: TagwardenMirrorNotReady
+      expr: max by (namespace, mirror, reason) (tagwarden_mirror_ready) == 0
+      for: 30m
+      labels:
+        severity: warning
+      annotations:
+        summary: {{ `Mirror {{ $labels.namespace }}/{{ $labels.mirror }} is not Ready ({{ $labels.reason }})` | quote }}
+        description: {{ `ArtifactMirror {{ $labels.namespace }}/{{ $labels.mirror }} has had Ready=False with reason {{ $labels.reason }} for 30 minutes. No sync Job runs for it, so the sync alerts stay silent.` | quote }}
+        runbook_url: {{ printf "%s#tagwardenmirrornotready" $r.runbookUrl | quote }}
+    - alert: TagwardenSyncJobsQueued
+      expr: max by (registry) (tagwarden_sync_jobs_waiting) > 0
+      for: 1h
+      labels:
+        severity: warning
+      annotations:
+        summary: {{ `Sync Jobs for registry {{ $labels.registry }} have been queued for 1 hour` | quote }}
+        description: {{ `At least one sync Job of registry {{ $labels.registry }} has been waiting for a free slot under the concurrency cap without a break for an hour. The cap is too low for the schedules, or the admitter is stuck.` | quote }}
+        runbook_url: {{ printf "%s#tagwardensyncjobsqueued" $r.runbookUrl | quote }}
 {{- if $.Values.prometheus.enabled }}
     - alert: TagwardenOperatorDown
       expr: absent(max(leader_election_master_status{namespace={{ .Release.Namespace | quote }}, name="7cfdf066.tagwarden.dev"}) == 1)

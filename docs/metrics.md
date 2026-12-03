@@ -39,6 +39,7 @@ Series are removed when the ArtifactMirror is deleted.
 | `tagwarden_mirror_selected_tags` | gauge | | Tags the last sync selected. 0 means the filters matched nothing (`NoTagsSelected`). |
 | `tagwarden_mirror_last_success_timestamp_seconds` | gauge | | `status.lastSuccessfulSyncTime` as Unix time. |
 | `tagwarden_mirror_last_result` | gauge | `result` | 1 on the one series whose `result` is the reason of the `Synced` condition of the last sync. A new result replaces the old series. Alerts match on this state instead of counter changes. |
+| `tagwarden_mirror_ready` | gauge | `reason` | 1 while the `Ready` condition is True, 0 otherwise. `reason` is the reason of that condition. One series per mirror: a new reason replaces the old series. Unlike the sync series it exists for a mirror that never syncs, so an alert can cover `LimitExceeded` or `TargetConflict`. |
 | `tagwarden_mirror_schedule_max_gap_seconds` | gauge | | Longest gap between two runs of the cron schedule in the next 400 days. Use it to scale a "no success for N runs" alert. |
 
 When each series appears and goes away:
@@ -50,6 +51,7 @@ When each series appears and goes away:
 | `tagwarden_mirror_selected_tags` | after the first finished sync that reported a selection, and again only after the next sync following a restart | mirror deleted |
 | `tagwarden_mirror_last_success_timestamp_seconds` | after the first success | mirror suspended, deleted |
 | `tagwarden_mirror_last_result` | after the first finished sync, and on every reconcile after a restart | mirror suspended, deleted, or the last reason is not one of the results above |
+| `tagwarden_mirror_ready` | after the first reconcile that sets the `Ready` condition | mirror deleted. Kept while suspended |
 | `tagwarden_mirror_schedule_max_gap_seconds` | after the first reconcile | mirror suspended, deleted, an invalid schedule, or a schedule that runs once in 400 days |
 
 A suspended mirror loses `last_success`, `last_result` and `max_gap` on

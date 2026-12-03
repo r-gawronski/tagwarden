@@ -976,7 +976,8 @@ prometheus:
 
 Every series, its labels, when it appears and its cardinality:
 [metrics.md](metrics.md). Failures show in `tagwarden_sync_runs_total{result}`
-and `tagwarden_mirror_last_result{result}`. Alert on a stalled mirror with
+and `tagwarden_mirror_last_result{result}`. A mirror that never becomes Ready shows in
+`tagwarden_mirror_ready{reason}` (0). Alert on a stalled mirror with
 `time() - tagwarden_mirror_last_success_timestamp_seconds > 3 * tagwarden_mirror_schedule_max_gap_seconds`.
 
 Alerts and dashboard: with `prometheus.rules.enabled` the chart ships a

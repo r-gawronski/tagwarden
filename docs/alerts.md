@@ -87,6 +87,35 @@ the policy requires an SBOM.
 A target has an SBOM policy (`PreferUpstream` or `Generate`) but no generator
 image. Set `spec.sbom.generator` on the target or enable `trivy` in the chart.
 
+### TagwardenMirrorNotReady
+
+The `Ready` condition of a mirror has been False for 30 minutes
+(`tagwarden_mirror_ready` is 0). The `reason` label is the reason of that
+condition. Such a mirror creates no sync Job, so it has no sync series and the
+other alerts do not see it. Suspended mirrors are reported too, by their
+condition.
+
+Run `kubectl describe artifactmirror <name>`: the message of `Ready` says what
+to change. Common reasons: `LimitExceeded` (the spec is over a limit of the
+target), `TargetConflict` (another mirror writes the same repository),
+`TargetNotReady` (see the target's conditions), `SecretNotFound`,
+`InvalidSpec`, `ProjectNotAllowed`, `SourceNotAllowed`. The alert clears when
+the mirror is Ready again or is deleted. A change of reason starts the 30
+minutes again, because `reason` is a label of the alert.
+
+### TagwardenSyncJobsQueued
+
+At least one sync Job of a target registry has been queued for a free slot
+without a break for an hour (`tagwarden_sync_jobs_waiting` above 0 the whole
+time). It does not mean every Job waited an hour: Jobs may come and go, as
+long as the queue never empties. Either the concurrency cap
+(`--max-running-jobs`, `limits.maxRunningJobs`) is too low for the schedules,
+or the admitter is stuck. Compare `tagwarden_sync_jobs_running` with the cap.
+If the running Jobs sit at the cap, raise it or spread the schedules. If
+fewer Jobs run than the cap allows, check the leader's logs and that exactly
+one pod holds the Lease. See [sync-job-admission](design/sync-job-admission.md)
+and the `SyncQueued` condition of the waiting mirrors.
+
 ### TagwardenOperatorDown
 
 No Tagwarden pod is scraped, or none holds the leader lease

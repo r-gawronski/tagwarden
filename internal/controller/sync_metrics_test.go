@@ -282,3 +282,60 @@ func TestLastResultSeries(t *testing.T) {
 		t.Error("series kept after delete")
 	}
 }
+
+func TestReadySeries(t *testing.T) {
+	const ns, name = "ready-ns", "ready-m"
+	t.Cleanup(func() { forgetMirror(ns, name) })
+	m := &mirrorv1alpha1.ArtifactMirror{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name}}
+	m.Spec.Schedule = "0 6 * * *"
+	set := func(s metav1.ConditionStatus, reason string) {
+		meta.SetStatusCondition(&m.Status.Conditions, metav1.Condition{Type: ConditionReady, Status: s, Reason: reason})
+		trackMirror(m)
+	}
+	// series returns reason->value of this mirror's series.
+	series := func() map[string]float64 {
+		ch := make(chan prometheus.Metric, 64)
+		readyGauge.Collect(ch)
+		close(ch)
+		out := map[string]float64{}
+		for mt := range ch {
+			var d dto.Metric
+			_ = mt.Write(&d)
+			l := map[string]string{}
+			for _, p := range d.Label {
+				l[p.GetName()] = p.GetValue()
+			}
+			if l["namespace"] == ns && l["mirror"] == name {
+				out[l["reason"]] = d.Gauge.GetValue()
+			}
+		}
+		return out
+	}
+	one := func(reason string, v float64) {
+		t.Helper()
+		if got := series(); len(got) != 1 || got[reason] != v {
+			t.Errorf("series %v, want only %s=%v", got, reason, v)
+		}
+	}
+
+	trackMirror(m)
+	if len(series()) != 0 {
+		t.Fatal("series before any Ready condition")
+	}
+	set(metav1.ConditionFalse, ReasonLimitExceeded)
+	one(ReasonLimitExceeded, 0)
+	set(metav1.ConditionFalse, ReasonTargetConflict)
+	one(ReasonTargetConflict, 0)
+	set(metav1.ConditionTrue, ReasonReady)
+	one(ReasonReady, 1)
+	m.Spec.Suspend = true
+	trackMirror(m)
+	one(ReasonReady, 1)
+	forgetMirror(ns, name)
+	if len(series()) != 0 {
+		t.Error("series kept after delete")
+	}
+	// A forgotten mirror must not leave a stale reason behind.
+	set(metav1.ConditionFalse, ReasonInvalidSpec)
+	one(ReasonInvalidSpec, 0)
+}
