@@ -293,17 +293,10 @@ func main() {
 		LeaderElection:         enableLeaderElection,
 		LeaderElectionID:       "7cfdf066.tagwarden.dev",
 		Cache:                  controller.CacheOptions(operatorNamespace),
-		// LeaderElectionReleaseOnCancel defines if the leader should step down voluntarily
-		// when the Manager ends. This requires the binary to immediately end when the
-		// Manager is stopped, otherwise, this setting is unsafe. Setting this significantly
-		// speeds up voluntary leader transitions as the new leader don't have to wait
-		// LeaseDuration time first.
-		//
-		// In the default scaffold provided, the program ends immediately after
-		// the manager stops, so would be fine to enable this option. However,
-		// if you are doing or is intended to do any operation such as perform cleanups
-		// after the manager stops then its usage might be unsafe.
-		// LeaderElectionReleaseOnCancel: true,
+		// Step down on shutdown so a second replica takes over in seconds,
+		// not after LeaseDuration. Safe: main exits right after mgr.Start
+		// returns and does no cleanup.
+		LeaderElectionReleaseOnCancel: true,
 	})
 	if err != nil {
 		setupLog.Error(err, "Failed to start manager")
