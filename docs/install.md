@@ -883,8 +883,8 @@ An SBOM policy on a `ClusterMirrorTarget` makes sync Jobs attach an SBOM to
 every image they mirror. The generator is a Trivy sidecar that reads the
 local copy of the image. It needs no Trivy server, no vulnerability DB, no
 Secret and no network. Reference and checks:
-[features.md, SBOM policy](features.md#sbom-policy). Design:
-[sbom.md](design/sbom.md).
+[features.md, SBOM policy](features.md#sbom-policy). Guide:
+[sbom.md](sbom.md). Design: [design/sbom.md](design/sbom.md).
 
 1. Mirror the Trivy image into your registry, pinned by digest (step 1 of
    the gate above, the image only).

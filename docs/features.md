@@ -795,8 +795,8 @@ exception, and `status.gate.accepted` lists the uses. More:
 
 ### SBOM policy
 
-Owner: platform. `Disabled`. Preview. Design and plan:
-[design/sbom.md](design/sbom.md), issue #69.
+Owner: platform. `Disabled`. Preview. Guide: [sbom.md](sbom.md). Design and
+plan: [design/sbom.md](design/sbom.md), issue #69.
 
 The policy covers every `Image` mirror of the target, user-defined and
 generated. Helm mirrors on the same target are not affected.

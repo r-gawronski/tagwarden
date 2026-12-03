@@ -476,7 +476,8 @@ Reason on the exception, and the Warning Event beside it:
 
 ## SBOM
 
-Applies to targets with `spec.sbom` (see [SBOM policy](features.md#sbom-policy)).
+Applies to targets with `spec.sbom` (see [SBOM policy](features.md#sbom-policy)
+and the [SBOM guide](sbom.md)).
 
 ### Target: SBOMReady
 
