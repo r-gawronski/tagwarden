@@ -496,11 +496,22 @@ func (r *ArtifactMirrorReconciler) conflict(ctx context.Context, t *mirrorv1alph
 			owner = o
 		}
 	}
-	if src := canonicalSource(owner.Spec.Source); src != canonicalSource(m.Spec.Source) {
+	if src := conflictSource(owner); src != conflictSource(m) {
 		return ReasonTargetConflict, fmt.Sprintf("target %s is claimed by %s/%s with source %s",
 			targetRepo(t, m), owner.Namespace, owner.Name, src), nil
 	}
 	return "", "", nil
+}
+
+// conflictSource is the source of m for the collision check: Image and
+// HelmOCI copy the same OCI bytes by digest and share a class, a classic Helm
+// repository on the same host and path is another source.
+func conflictSource(m *mirrorv1alpha1.ArtifactMirror) string {
+	src := canonicalSource(m.Spec.Source)
+	if m.Spec.Type == mirrorv1alpha1.ArtifactTypeHelmRepo {
+		src += " (HelmRepo)"
+	}
+	return src
 }
 
 // older orders mirrors by creation time, then namespace and name.

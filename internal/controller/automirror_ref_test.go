@@ -75,3 +75,23 @@ func TestGeneratedNameMatchesIsGenerated(t *testing.T) {
 		}
 	}
 }
+
+// TestConflictSourceByType checks the T17 comparison: Image and HelmOCI copy
+// the same OCI bytes and share a source, a classic Helm repository is a
+// different source even on the same host and path.
+func TestConflictSourceByType(t *testing.T) {
+	mirror := func(typ mirrorv1alpha1.ArtifactType) *mirrorv1alpha1.ArtifactMirror {
+		m := &mirrorv1alpha1.ArtifactMirror{}
+		m.Spec.Type = typ
+		m.Spec.Source = mirrorv1alpha1.Source{Registry: "charts.example.com", Repository: "stable/app"}
+		return m
+	}
+	image, empty := conflictSource(mirror(mirrorv1alpha1.ArtifactTypeImage)), conflictSource(mirror(""))
+	oci, repo := conflictSource(mirror(mirrorv1alpha1.ArtifactTypeHelmOCI)), conflictSource(mirror(mirrorv1alpha1.ArtifactTypeHelmRepo))
+	if image != empty || image != oci {
+		t.Errorf("Image, default and HelmOCI differ: %q %q %q", image, empty, oci)
+	}
+	if repo == image {
+		t.Errorf("HelmRepo and Image share the source %q", repo)
+	}
+}
