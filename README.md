@@ -635,8 +635,9 @@ You need Kubernetes 1.30 or newer and a registry you can push to.
      --set 'deniedCIDRs={10.244.0.0/16,10.96.0.0/12}'
    ```
 
-   The first release is v0.1.0. Until it's out, install from source as
-   described in [docs/install.md](docs/install.md).
+   Releases are listed on the
+   [releases page](https://github.com/r-gawronski/tagwarden/releases). To
+   install from source instead, see [docs/install.md](docs/install.md).
 
 2. Give the operator a push credential for your registry:
 
@@ -663,6 +664,9 @@ You need Kubernetes 1.30 or newer and a registry you can push to.
 - [Features](docs/features.md): how to enable each feature, defaults and checks.
 - [Install](docs/install.md): Helm, Kustomize, uninstall, vulnerability gate.
 - [Helm values](docs/helm-values.md): every chart value with type, default and constraints.
+- [Troubleshooting](docs/troubleshooting.md): condition reasons and Events, with cause and fix.
+- [Upgrade](docs/upgrade.md): chart and CRD upgrades, rollback, checks afterwards.
+- [Metrics](docs/metrics.md): every metric the operator exports.
 - [Network policies](docs/network-policies.md): sync pod labels and
   example egress policies.
 - [Argo CD](docs/argocd.md): a Sync now button, health checks and sync Jobs in the app tree.
