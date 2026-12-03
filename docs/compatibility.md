@@ -91,15 +91,15 @@ reasons for the same situation; both are stable.
 
 ## Deprecation
 
-A deprecated API version, field or flag stays for at least two minor releases
-and six months, whichever is longer. During that time:
+A deprecated API version, field or flag is still present in the next two minor
+releases after the one that deprecates it, and for at least six months. During that time:
 
 - the release notes name it and say what replaces it,
 - you get a warning where you use it: the API server deprecation warning for
   an API version, an Event or a log line otherwise.
 
-`v1alpha1` is deprecated in 1.0.0. The window starts at that release, so the
-earliest removal is the later of 1.2.0 and six months after 1.0.0.
+`v1alpha1` is deprecated in 1.0.0. The earliest removal is the later of 1.3.0 and
+six months after 1.0.0.
 
 The controller will not start against a CRD whose `status.storedVersions` still
 lists `v1alpha1` once it is removed, and the message points to the upgrade
@@ -125,7 +125,7 @@ guide. See [Storage version](upgrade.md#storage-version).
 From 1.0.0, supported Kubernetes versions run from 1.33 up to the newest minor
 the project tests. Before 1.0.0 the floor is the one in the
 [install guide](install.md), which also gives the tested range once 1.0.0 is
-out. The chart declares the floor in `kubeVersion`, so Helm refuses to
+out. From 1.0.0 the chart declares the floor in `kubeVersion`, so Helm refuses to
 install on an older cluster.
 
 1.33 is the floor because CRD validation ratcheting is generally available
@@ -140,7 +140,8 @@ cluster below the floor can stay on a 0.x release, which has no support after
 - Upgrade within 1.x is supported from any earlier 1.x release, skipping minor
   versions included. The upgrade test covers the previous release to the new
   one, so a longer jump is supported but tested less.
-- Upgrading from 0.x to 1.0.0 is supported. On the first start the manager
+- Upgrading to 1.0.0 is supported from the latest 0.x release. Upgrade an
+  older 0.x release to that one first. On the first start the manager
   rewrites every stored object in the `v1` version and then records that in the
   CRD status ([Storage version](upgrade.md#storage-version)).
 - Rollback within 1.x works, because every 1.x CRD carries both versions.
@@ -153,7 +154,7 @@ cluster below the floor can stay on a 0.x release, which has no support after
 
 A change that the rules above forbid is a breaking change. It ships only in a
 new API version, `v2`, which would be served next to `v1`. `v1` then follows
-the [deprecation](#deprecation) rule: two minor releases and six months, with a
+the [deprecation](#deprecation) rule: the next two minor releases and six months, with a
 warning. A `v2` with a different schema also needs a conversion webhook, which
 the `None` strategy cannot replace. That is added when the case arises, not in
 advance.
