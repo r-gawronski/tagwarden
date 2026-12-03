@@ -401,3 +401,151 @@ Harbor 2.15.4 serves `/v2/<repo>/referrers/<digest>` (401 without auth, so
 the route exists). The in-process go-containerregistry registry is tested
 with and without the referrers API. Other registries of the design list
 and the signing questions of step 0 are left for steps 6 and 8.
+
+## Cosign signature verification (TW-2) -- WORKS, with one toolchain caveat
+
+Checked on 2026-12-03 with a throwaway module (a copy of the repo plus
+sigstore-go), the cosign CLI 3.1.4 and read-only requests to public
+registries. Nothing was pushed anywhere.
+
+### sigstore-go, size, vulnerabilities
+
+| Item | Result |
+|------|--------|
+| Version | v1.3.0 (go directive 1.25.8, builds with the pinned `go1.26.11`). v1.4.0 and v1.4.1 require go 1.27.0, so they need a toolchain bump first. Pin v1.3.0 until then. |
+| Added to go.mod | 41 lines: sigstore-go, sigstore, protobuf-specs, rekor, rekor-tiles/v2, timestamp-authority/v2, go-tuf/v2, transparency-dev formats and merkle, certificate-transparency-go, digitorus timestamp and pkcs7. Existing requirements only moved for `go.uber.org/zap` and a few `go-openapi/swag` patch levels. |
+| Binary (linux/amd64, `-trimpath -s -w`, `cmd/main.go`) | 56,758,434 B before, 59,768,994 B after, +2.87 MiB (+5.3%). The sync Job runs the same binary, so both images grow by that. |
+| `govulncheck ./...` | 0 affected. Two findings are not called: GO-2026-6094 (cel-go 0.29.2, fixed in 0.30.0) and GO-2026-5932 (x/crypto openpgp). Neither is new with this change; rerun with the real code in PR 2. |
+| NOTICE | Only go-tuf has a NOTICE file; `make notice` picks it up. |
+
+### Public-good trusted root and its expiry
+
+`cosign initialize` with `TUF_ROOT=<dir>` writes
+`<dir>/tuf-repo-cdn.sigstore.dev/targets/trusted_root.json` (6.8 KB; the
+default `TUF_ROOT` is `~/.sigstore/root`, so the file is at
+`~/.sigstore/root/tuf-repo-cdn.sigstore.dev/targets/trusted_root.json`).
+It has `mediaType` `application/vnd.dev.sigstore.trustedroot+json;version=0.1`
+and loads with `root.NewTrustedRootFromPath`. Verification never touches
+TUF or the network (go-tuf is linked in but not called).
+
+Signed TUF expiry of the public-good repository, which the rejected
+alternative in the design would have followed:
+
+| Role | Expires |
+|------|---------|
+| root.json (v16) | 2027-04-22 |
+| targets.json | 2036-05-09 |
+| snapshot.json | 2036-10-04 |
+| timestamp.json | one week ahead, renewed continuously |
+
+A verifier following those dates would have to refresh at least yearly
+(root) and could not run offline at all against the timestamp role. This
+supports the decision for a platform-set `trustedRoot.notAfter`.
+
+### Real signatures found
+
+| Image | Format | Result |
+|-------|--------|--------|
+| registry.k8s.io/pause:3.10 (index sha256:ee6521f2...) | legacy `sha256-<hex>.sig` tag, one layer, keyless: certificate, chain and Rekor bundle in layer annotations. No OCI referrers (empty list). Signer `krel-trust@k8s-releng-prod.iam.gserviceaccount.com`, issuer `https://accounts.google.com`. | verified offline, see below |
+| ghcr.io/sigstore/cosign/cosign:v2.4.1 | legacy `.sig` tag, two layers; layer 0 key-signed (cosign release key, no certificate) with a Rekor bundle, layer 1 signed by another signer | layer 0 verified with the key, layer 1 correctly fails against that key |
+| ghcr.io/sigstore/cosign/cosign:v3.1.4 (index sha256:0f061548...) | 2 OCI referrers, `artifactType` `application/vnd.dev.sigstore.bundle.v0.3+json`: one key-signed, one keyless | both verified offline |
+
+ghcr.io has no referrers API (404 `MANIFEST_UNKNOWN`). go-containerregistry
+falls back to the `sha256-<hex>` tag; the existing code already filters
+that tag's entries (sync.go:654).
+
+### cosign v3 bundle as referrer (images)
+
+- Referrer manifest: `artifactType` the bundle media type, one layer with
+  the same media type (4.5 KB key-signed, 6.9 KB keyless),
+  `subject` the signed digest.
+- The layer is the sigstore bundle JSON. Content is a DSSE envelope with
+  payload type `application/vnd.in-toto+json`: an in-toto Statement v1,
+  `predicateType` `https://sigstore.dev/cosign/sign/v1`, one subject whose
+  `sha256` digest is the signed image or index digest. No simplesigning
+  payload.
+- `verify.WithArtifactDigest("sha256", d)` checks the subject digest of the
+  statement. The signed digest is the one that must equal d; it is bound
+  by the signature itself, not by the referrer's `subject` field, so the
+  referrer filter at sync.go:660 is only a pre-selection.
+- A key-signed bundle has no certificate. A policy that lists identities
+  rejects it with "transparency log certificate does not match"; with
+  `WithKey()` and a key it verifies. A bundle with a certificate fails a
+  key policy with "expected key signature, not certificate". So a
+  candidate is verified once per policy kind.
+
+### Legacy `.sig` adapter
+
+sigstore-go has no reader for the legacy layout; cosign's own conversion
+is not importable as a small package. An adapter of about 60 lines works:
+
+1. Read the layer (the simplesigning payload JSON, at most 1 MiB) and its
+   annotations.
+2. Check `critical.image.docker-manifest-digest` equals the digest d.
+3. Build a `protobundle.Bundle`: media type `...bundle+json;version=0.1`
+   (v0.1 is the only version that allows an inclusion promise without a
+   proof), `MessageSignature` with SHA-256 of the payload and the
+   `dev.cosignproject.cosign/signature` value, an `X509CertificateChain`
+   with the leaf from `dev.sigstore.cosign/certificate` (the trusted root
+   supplies the chain), and a `TransparencyLogEntry` from the
+   `dev.sigstore.cosign/bundle` JSON: `SignedEntryTimestamp`,
+   `Payload.body` as canonicalized body, `integratedTime`, `logIndex`,
+   `logID` (hex) as key id, kind `hashedrekord`, version `0.0.1`.
+4. Verify with `verify.WithArtifact(bytes.NewReader(payload))`, not the
+   image digest: the signature covers the payload bytes. Step 2 binds the
+   payload to d.
+
+Results with the public-good root: pause:3.10 passes with the right issuer
+and SAN; a wrong SAN and a wrong issuer fail with "no matching
+CertificateIdentity" naming the expected and actual value; a payload with
+a changed digest fails ASN.1 signature verification. For key signatures
+the annotation set is just the signature; the verifier is a
+`root.NewTrustedPublicKeyMaterialFromMapping` entry with
+`verify.WithNoObserverTimestamps()` and `verify.WithKey()`, which needs no
+trusted root and no tlog. The Rekor bundle of a key-signed `.sig` is then
+ignored. The design already says key-only policies need no root; this
+confirms that it works with sigstore-go.
+
+`docker-reference` in the legacy payload is not stable: it is
+`gcr.io/projectsigstore/cosign` for an image now served from ghcr.io, and
+`registry.k8s.io/pause` for pause. Not checking it, as the design says, is
+required.
+
+### Offline fixtures
+
+- `pkg/testing/ca.VirtualSigstore` produces a `TestEntity` that implements
+  `verify.SignedEntity` and a matching trusted root (CAs, Rekor and CT log
+  keys, TSA) in memory. It is a regular package, so importing it from
+  tests adds modules to go.mod but nothing to the binary. Its log
+  validity windows are now minus one hour to now plus one hour, so a
+  committed fixture would expire within hours. Use it at run time only.
+- `TestEntity` cannot be serialized. For an e2e keyless fixture the test
+  builds a `protobundle.Bundle` from its accessors (certificate, message
+  signature, `tlog.Entry`, timestamps) and writes the trusted root with
+  `root.NewTrustedRoot(...).MarshalJSON()`. If that conversion is not
+  worth it, keyless e2e cases can sign the `.sig` payload through the same
+  adapter, and the e2e can stay key-based plus run-time keyless.
+- Committed fixtures from real data do not expire: the public-good
+  `trusted_root.json` (6.8 KB) plus the pause:3.10 `.sig` layer payload
+  and annotations (about 5 KB) verify offline whatever the date, because
+  the root's `validFor` windows and the certificate's integrated time are
+  fixed. The unit tests use them for the legacy keyless path and the
+  v3 bundle JSON captured from cosign:v3.1.4 for the bundle path. Their
+  content is public. They are never used for e2e, since the signature is
+  bound to the real pause digest.
+- Key-based fixtures need no library: ECDSA P-256 from the standard
+  library signs the simplesigning payload, and ggcr writes the `.sig`
+  artifact, as the design says.
+
+### Consequences for the design
+
+1. Pin sigstore-go v1.3.0 and record that 1.4+ needs go 1.27.
+2. A candidate is either a legacy `.sig` layer or a bundle layer. Both
+   are verified through sigstore-go; the legacy path is the adapter above
+   and verifies the payload, then compares the digest in it with d.
+3. Key candidates and identity candidates use two verifier configurations
+   (`WithNoObserverTimestamps` plus `WithKey`, or timestamps plus a
+   certificate identity); a policy with both lists is tried with both.
+4. Trusted root path for the refresh docs:
+   `~/.sigstore/root/tuf-repo-cdn.sigstore.dev/targets/trusted_root.json`
+   after `cosign initialize`.
