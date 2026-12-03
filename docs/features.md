@@ -24,6 +24,7 @@ feature; the other lines are the minimum the object needs.
 | --- | --- | --- | --- |
 | [Image mirror](#image-mirror) | team | on | `ArtifactMirror` |
 | [Helm OCI chart mirror](#helm-oci-chart-mirror) | team | off | ArtifactMirror `spec.type: HelmOCI` |
+| [Helm repository mirror](#helm-repository-mirror) | team | off | ArtifactMirror `spec.type: HelmRepo` |
 | [Tag selection](#tag-selection) | team | required | ArtifactMirror `spec.tags` |
 | [Prune](#prune) | team | off | ArtifactMirror `spec.tags.prune` |
 | [Prereleases](#prereleases) | team | off | ArtifactMirror `spec.tags.allowPrerelease` |
@@ -39,6 +40,7 @@ feature; the other lines are the minimum the object needs.
 | [Target CA and mTLS](#target-ca-and-mtls) | platform | off | ClusterMirrorTarget `caBundleSecretRef`, `clientCertSecretRef` |
 | [Push credentials](#push-credentials) | platform | required | ClusterMirrorTarget `credentialsSecretRef` or `auth` |
 | [Private sources](#private-sources) | platform | anonymous | ClusterMirrorTarget `sourceCredentials`, `sourceCABundles` |
+| [Chart provenance](#chart-provenance) | platform | off | ClusterMirrorTarget `spec.sourceVerification` |
 | [Cloud workload identity](#cloud-workload-identity) | platform | off | ClusterMirrorTarget `auth`, `workloadIdentity` |
 | [Harbor tag delete](#harbor-tag-delete) | platform | off | ClusterMirrorTarget `spec.registryFlavor: Harbor` |
 | [Denied CIDRs](#denied-cidrs) | platform | empty | chart `deniedCIDRs` |
@@ -104,7 +106,60 @@ spec:
   tags: {semverRange: ">=75.0.0", keepLatest: 5}
 ```
 
-Classic Helm repositories (`HelmRepo`) are not supported yet.
+### Helm repository mirror
+
+Owner: team. Off; set `spec.type: HelmRepo`. The chart lands in the target
+registry as an OCI chart, so consumers run `helm install oci://...`.
+
+```yaml
+apiVersion: mirror.tagwarden.dev/v1alpha1
+kind: ArtifactMirror
+metadata: {name: cert-manager, namespace: team-obs}
+spec:
+  targetRef: registry
+  schedule: "@daily"
+  type: HelmRepo                    # <- classic repository with an index.yaml
+  source:
+    registry: charts.example.com    # <- repository host, HTTPS is implied
+    repository: stable/cert-manager # <- <repository path>/<chart name>
+  target: {project: mirror}
+  tags: {semverRange: ">=1.20.0", keepLatest: 3}
+```
+
+- The index is `https://<registry>/<path>/index.yaml`, the URL that
+  `helm repo add` takes plus `/index.yaml`. The last segment of
+  `source.repository` is the chart name. A repository at the host root has
+  no path: `repository: cert-manager`. Upper case letters in the path are
+  not supported.
+- Tags are chart versions, selected as for images. In the target tag, `+`
+  becomes `_`, as `helm push` does: version `1.2.3+build.5` is tag
+  `1.2.3_build.5`, and `tags.tags` names it that way.
+- The repository host must be in `allowedSources`. Chart files may come
+  from any other https host (GitHub-hosted repositories need this); every
+  request, redirect and connection passes the same address checks as the
+  index. Credentials go only to the repository host.
+- Every index entry needs its `digest`; the downloaded chart must match it,
+  and its `Chart.yaml` must name the chart and version of the entry.
+  `index.yaml` is capped at 16 MiB, a chart at `limits.maxArtifactSize` or
+  32 MiB.
+- A version that is already on the target with the same chart bytes is
+  skipped without a download. A target tag with other content is a moving
+  tag: see [Moving tags](#moving-tags).
+- The result is deterministic: the same chart gives the same manifest
+  digest on every cluster. It differs from a manual `helm push`, which adds a
+  creation time. Compare charts by the `.tgz` digest, which the audit line
+  shows as `chartDigest`. A `.prov` file next to the chart is pushed as a
+  second layer, so `helm pull --verify` works on the mirror.
+- Pull credentials: a `sourceCredentials` entry for the repository host
+  with a `kubernetes.io/dockerconfigjson` Secret that has a username and
+  password (HTTP basic auth). Token entries and cloud identities are
+  refused. `sourceCABundles` applies as for registries.
+- `requiredPlatforms` does not apply, and the vulnerability gate and SBOM
+  policy do not cover classic charts.
+- Two mirrors for one host and path collide when one is `HelmRepo` and the
+  other `Image` or `HelmOCI`: see
+  [TargetConflict](troubleshooting.md#targetconflict).
+
 
 ### Tag selection
 
@@ -498,6 +553,41 @@ spec:
 
 A sync Job gets only the entry of its own source. More:
 [install, Private sources](install.md#private-sources).
+
+### Chart provenance
+
+Owner: platform. Off. Without it the chart is mirrored as the index host
+serves it and a `.prov` file is pushed unchecked.
+
+```yaml
+apiVersion: mirror.tagwarden.dev/v1alpha1
+kind: ClusterMirrorTarget
+metadata: {name: registry}
+spec:
+  registry: registry.example.internal
+  credentialsSecretRef: {name: registry-push}
+  allowedSources: [charts.example.com]
+  projects:
+    - {name: mirror, namespaceSelector: {}}
+  sourceVerification:               # <- signature policy per source
+    - registry: charts.example.com
+      repositoryPrefix: stable      # <- optional, whole path segments
+      helmProvenance:
+        keyringSecretRef: {name: charts-keyring, key: pubring.gpg}
+```
+
+- The Secret holds an OpenPGP public keyring, binary or armored. A keyring
+  that does not parse sets the target `Ready=False` (`InvalidSecret`).
+- With a matching entry a version is mirrored only if its `.prov` exists, is
+  signed by a key of the keyring that is not expired or revoked, and names
+  the sha256 of the `.tgz`. Otherwise the tag fails and nothing is pushed.
+- The longest `repositoryPrefix` that matches the source repository wins, so
+  an entry for one chart overrides the entry for its host. An empty prefix
+  covers the whole host. At most one entry per host and prefix.
+- Only the sync pod of a matching source mounts the Secret.
+- A keyring added later does not re-check versions that are already mirrored.
+  To re-check one, delete its tag on the target and run
+  [sync now](#sync-now).
 
 ### Cloud workload identity
 
