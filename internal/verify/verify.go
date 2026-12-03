@@ -277,6 +277,7 @@ func (p *Policy) verifyCandidate(d v1.Hash, c Candidate, now time.Time) (string,
 // an image moves and which cosign does not check either.
 type payload struct {
 	Critical struct {
+		Type  string `json:"type"`
 		Image struct {
 			Digest string `json:"docker-manifest-digest"`
 		} `json:"image"`
@@ -302,7 +303,7 @@ func (p *Policy) verifyLegacy(d v1.Hash, c Candidate, now time.Time) (string, Re
 		return "", InvalidSignature
 	}
 	got, err := v1.NewHash(pl.Critical.Image.Digest)
-	if err != nil || got != d {
+	if pl.Critical.Type != "cosign container image signature" || err != nil || got != d {
 		return "", InvalidSignature
 	}
 	return signer, ""

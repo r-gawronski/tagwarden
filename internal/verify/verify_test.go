@@ -577,3 +577,21 @@ func TestKeylessNeedsASignedCertificateTimestamp(t *testing.T) {
 		t.Fatalf("a certificate without a verifiable SCT passed as %q", signer)
 	}
 }
+
+func TestLegacyPayloadOfAnotherType(t *testing.T) {
+	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	d := "sha256:" + strings.Repeat("c", 64)
+	c := signLegacy(t, k, d)
+	// Same key, same digest, but not a "cosign container image signature".
+	pl := []byte(strings.Replace(string(c.Payload), "cosign container image signature", "cosign attestation", 1))
+	sum := sha256.Sum256(pl)
+	sig, err := ecdsa.SignASN1(rand.Reader, k, sum[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	c = Candidate{Payload: pl, Annotations: map[string]string{"dev.cosignproject.cosign/signature": base64.StdEncoding.EncodeToString(sig)}}
+	p := mustNew(t, Config{Keys: []string{pubPEM(t, k)}})
+	if r := p.Verify(hash(t, d), []Candidate{c}, someTime); r.Reason != InvalidSignature {
+		t.Fatalf("reason %q", r.Reason)
+	}
+}
