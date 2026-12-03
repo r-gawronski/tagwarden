@@ -55,6 +55,7 @@ feature; the other lines are the minimum the object needs.
 | [Argo CD integration](#argo-cd-integration) | platform | off | `argocd-cm`, chart `argocd` |
 | [RBAC helper roles](#rbac-helper-roles) | platform | off | chart `rbac.helpers.enabled` |
 | [Sync Job retention](#sync-job-retention) | platform | 1 day, 3 + 3 Jobs | chart `syncJob` |
+| [High availability](#high-availability) | platform | off (1 replica) | chart `manager.replicas`, `manager.podDisruptionBudget` |
 
 ## Mirroring
 
@@ -921,3 +922,20 @@ The Job `backoffLimit` (2) stays fixed: the status messages quote it.
 Owner: platform. Off. Chart `rbac.helpers.enabled: true` installs admin, editor and viewer
 ClusterRoles for the Tagwarden CRDs. They never grant the exception
 approver role.
+
+### High availability
+
+Owner: platform. Off: one replica, leader election on. With two replicas one
+pod is the leader and the other takes over when the leader stops.
+
+```yaml
+# Helm chart values.yaml
+manager:
+  replicas: 2                       # <- second replica waits as follower
+  podDisruptionBudget:
+    enabled: true                   # <- keeps one pod during node drains
+```
+
+Check: `kubectl -n tagwarden-system get lease 7cfdf066.tagwarden.dev`
+names the leader. The Trivy server has no budget: it runs one replica.
+More: [install.md, Run two replicas](install.md#run-two-replicas).

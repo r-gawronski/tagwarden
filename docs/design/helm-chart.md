@@ -46,6 +46,7 @@ values.
 | `templates/sync/serviceaccount.yaml` | hand |
 | `templates/trivy/*` | hand; rendered only with `trivy.enabled` |
 | `templates/mirror/resources.yaml` | hand |
+| `templates/ha/*` | hand; manager PodDisruptionBudget |
 | `templates/vulnerability-exceptions/*` | hand; approver ClusterRole and the `approvedBy` admission policy |
 | `templates/crd/*`, `templates/rbac/*`, `templates/manager/*`, `templates/metrics/*` | generated on every `make helm` |
 

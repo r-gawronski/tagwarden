@@ -11,6 +11,13 @@
 manager:
   replicas: 1
 
+  ## PodDisruptionBudget for the manager. Useful with replicas >= 2: a
+  ## budget on one replica blocks node drains or does nothing. The Trivy
+  ## server (one replica) has none for the same reason.
+  podDisruptionBudget:
+    enabled: false
+    maxUnavailable: 1
+
   image:
     ## No image is published yet. Set the registry the operator image was
     ## built or mirrored into.

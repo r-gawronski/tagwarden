@@ -977,6 +977,54 @@ Upgrading from a release without limits: the defaults refuse mirrors with
 schedules more frequent than hourly or `keepLatest` above 20. Set `limits`
 on the target before upgrading if you need more.
 
+## Run two replicas
+
+One replica is the default. Two replicas shorten the gap when a node drains
+or the manager pod restarts. Leader election is on, so one pod works and the
+other waits.
+
+```yaml
+# Helm chart values.yaml
+manager:
+  replicas: 2                  # <-
+  podDisruptionBudget:
+    enabled: true              # <-
+    maxUnavailable: 1
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: tagwarden
+                control-plane: controller-manager
+```
+
+Use a preferred rule, not a required one. With a required rule and the
+budget, a cluster of one schedulable node leaves the second pod Pending, so
+no disruption is allowed and node drains block. On two nodes, a drain
+evicts one pod and its replacement has nowhere to go until the node returns.
+
+What to expect:
+
+- Only the leader reconciles, creates Jobs and serves custom metrics
+  (`tagwarden_*`). The follower is Ready and idle, so scrape both pods and
+  aggregate with `max by` or `sum by`. Counters restart from 0 on a failover.
+- Both pods keep the same caches, so memory and watch load double.
+- A graceful stop releases the Lease. The follower takes over in a few
+  seconds. After a crash or node loss it waits for the Lease to expire
+  (about 15 seconds).
+- The in-memory Event dedupe is lost on a failover. You may see one repeated
+  Event per mirror.
+- Find the leader: `kubectl -n tagwarden-system get lease 7cfdf066.tagwarden.dev -o jsonpath='{.spec.holderIdentity}'`.
+
+The Trivy server runs one replica (the scan cache is local) and has no
+PodDisruptionBudget. A budget with `maxUnavailable: 1` would do nothing, and
+one with `minAvailable: 1` would block node drains. While Trivy restarts,
+gated runs follow `onScanError`: `Report` copies unscanned, `Block` waits.
+
 ## Changing the operator namespace
 
 The controller only manages objects in the current operator namespace.

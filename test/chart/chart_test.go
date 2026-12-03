@@ -329,3 +329,59 @@ func TestValuesDocumented(t *testing.T) {
 	}
 	walk(&schema.node, "")
 }
+
+func TestManagerPodDisruptionBudget(t *testing.T) {
+	out, err := render(t, "-f", "example-values.yaml")
+	if err != nil {
+		t.Fatalf("helm template: %v\n%s", err, out)
+	}
+	if strings.Contains(out, "kind: PodDisruptionBudget") {
+		t.Error("a PodDisruptionBudget is rendered by default")
+	}
+
+	out, err = render(t, "-f", "example-values.yaml", "--set", "manager.replicas=2",
+		"--set", "manager.podDisruptionBudget.enabled=true", "--set", "manager.podDisruptionBudget.maxUnavailable=1")
+	if err != nil {
+		t.Fatalf("helm template: %v\n%s", err, out)
+	}
+	var found bool
+	for doc := range strings.SplitSeq(out, "\n---\n") {
+		if !strings.Contains(doc, "kind: PodDisruptionBudget\n") {
+			continue
+		}
+		found = true
+		var pdb struct {
+			Spec struct {
+				MaxUnavailable int `json:"maxUnavailable"`
+				MinAvailable   any `json:"minAvailable"`
+				Selector       struct {
+					MatchLabels map[string]string `json:"matchLabels"`
+				} `json:"selector"`
+			} `json:"spec"`
+		}
+		if err := yaml.Unmarshal([]byte(doc), &pdb); err != nil {
+			t.Fatal(err)
+		}
+		if pdb.Spec.MaxUnavailable != 1 || pdb.Spec.MinAvailable != nil ||
+			pdb.Spec.Selector.MatchLabels["control-plane"] != "controller-manager" {
+			t.Errorf("unexpected PDB spec: %+v", pdb.Spec)
+		}
+		if strings.Contains(strings.ToLower(doc), "trivy") {
+			t.Error("the manager PDB selects Trivy")
+		}
+	}
+	if !found {
+		t.Error("podDisruptionBudget.enabled=true renders no PodDisruptionBudget")
+	}
+
+	if _, err := render(t, "-f", "example-values.yaml", "--set", "manager.podDisruptionBudget.minAvailable=1"); err == nil {
+		t.Error("schema accepts minAvailable")
+	}
+	out, err = render(t, "-f", "trivy-values.yaml", "--set", "manager.podDisruptionBudget.enabled=true")
+	if err != nil {
+		t.Fatalf("helm template: %v\n%s", err, out)
+	}
+	if strings.Count(out, "kind: PodDisruptionBudget") != 1 {
+		t.Error("Trivy renders a PodDisruptionBudget")
+	}
+}

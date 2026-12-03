@@ -23,6 +23,8 @@ The controller manager Deployment.
 | Key | Type | Default | Notes |
 |-----|------|---------|-------|
 | `manager.replicas` | int | `1` | Minimum 0. More than one needs `leaderElection.enabled`. |
+| `manager.podDisruptionBudget.enabled` | bool | `false` | Renders a PodDisruptionBudget for the manager. Use with `manager.replicas` 2 or more. |
+| `manager.podDisruptionBudget.maxUnavailable` | int | `1` | Minimum 1. Only `maxUnavailable` is exposed: `minAvailable: 1` on one replica would block node drains forever. |
 | `manager.image.repository` | string | `registry.example.internal/tagwarden/tagwarden` | Required, not empty. |
 | `manager.image.tag` | string | `""` | Empty means the chart `appVersion`. |
 | `manager.image.digest` | string | `""` | `sha256:<64 hex>` or empty. When set, the image is pulled as `repo:tag@sha256:...`. |
