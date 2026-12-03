@@ -228,7 +228,7 @@ func TestSyncStatusAppliesEachJobOnce(t *testing.T) {
 	events := make([]event, 0, 8)
 	for range 2 {
 		var ev pending
-		var applied []*batchv1.Job
+		var applied []appliedJob
 		if err := r.syncStatus(context.Background(), m, true, false, &ev, &applied); err != nil {
 			t.Fatal(err)
 		}
@@ -583,7 +583,7 @@ func TestSyncStatusPodCacheLag(t *testing.T) {
 			}
 			r := &ArtifactMirrorReconciler{Client: cache, APIReader: api, Namespace: opsNS}
 			var ev pending
-			var applied []*batchv1.Job
+			var applied []appliedJob
 			if err := r.syncStatus(context.Background(), m, false, false, &ev, &applied); err != nil {
 				t.Fatal(err)
 			}

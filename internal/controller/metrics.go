@@ -57,8 +57,42 @@ var sbomFailures = prometheus.NewCounterVec(prometheus.CounterOpts{
 var selectedTags = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 	Name: "tagwarden_mirror_selected_tags",
 	Help: "Tags the last sync of an ArtifactMirror selected; 0 means the filters matched nothing (condition Synced, reason NoTagsSelected).",
-}, []string{"namespace", "mirror"})
+}, mirrorLabels)
+
+var mirrorLabels = []string{"namespace", "mirror"}
+
+// Sync outcome metrics. Series per mirror: runs (one per result seen, at
+// most 6), tags copied, last success, and one histogram (12 series).
+var (
+	syncRuns = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "tagwarden_sync_runs_total",
+		Help: "Finished sync Jobs of an ArtifactMirror by result: the Synced condition reason (Synced, NoTagsSelected, SyncFailed, ConfigRejected, Crashed, or a gate reason). Re-scans are not counted.",
+	}, append(mirrorLabels[:2:2], "result"))
+	syncDuration = prometheus.NewHistogramVec(prometheus.HistogramOpts{
+		Name:    "tagwarden_sync_duration_seconds",
+		Help:    "Seconds from start to finish of a sync Job that started, of every result.",
+		Buckets: prometheus.ExponentialBuckets(5, 2, 10),
+	}, mirrorLabels)
+	syncTagsCopied = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "tagwarden_sync_tags_copied_total",
+		Help: "Tags a sync Job copied to the target, from its report (tags that were already current are not counted).",
+	}, mirrorLabels)
+	lastSuccess = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "tagwarden_mirror_last_success_timestamp_seconds",
+		Help: "Unix time the last successful sync Job of an ArtifactMirror finished (status.lastSuccessfulSyncTime). Absent until the first success. Alert on time() - this > N.",
+	}, mirrorLabels)
+)
+
+// forgetMirror drops every per-mirror series.
+func forgetMirror(ns, name string) {
+	selectedTags.DeleteLabelValues(ns, name)
+	lastSuccess.DeleteLabelValues(ns, name)
+	syncDuration.DeleteLabelValues(ns, name)
+	syncTagsCopied.DeleteLabelValues(ns, name)
+	syncRuns.DeletePartialMatch(prometheus.Labels{"namespace": ns, "mirror": name})
+}
 
 func init() {
-	metrics.Registry.MustRegister(gateUnscanned, sbomNotConfigured, sbomFailures, scannerStartFailures, selectedTags)
+	metrics.Registry.MustRegister(gateUnscanned, sbomNotConfigured, sbomFailures, scannerStartFailures, selectedTags,
+		syncRuns, syncDuration, syncTagsCopied, lastSuccess)
 }

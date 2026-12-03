@@ -122,7 +122,7 @@ func (r *ArtifactMirrorReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 	var m mirrorv1alpha1.ArtifactMirror
 	if err := r.Get(ctx, req.NamespacedName, &m); err != nil {
 		if apierrors.IsNotFound(err) {
-			selectedTags.DeleteLabelValues(req.Namespace, req.Name)
+			forgetMirror(req.Namespace, req.Name)
 		}
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
@@ -145,7 +145,7 @@ func (r *ArtifactMirrorReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 	old := m.Status.DeepCopy()
 	oldReady := meta.FindStatusCondition(old.Conditions, ConditionReady)
 	var ev pending
-	var applied []*batchv1.Job
+	var applied []appliedJob
 	res, err := r.reconcile(ctx, &m, &ev, &applied)
 	if err != nil {
 		return ctrl.Result{}, err
@@ -161,6 +161,9 @@ func (r *ArtifactMirrorReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 		}
 	}
 	r.markApplied(ctx, applied)
+	if t := m.Status.LastSuccessfulSyncTime; t != nil {
+		lastSuccess.WithLabelValues(m.Namespace, m.Name).Set(float64(t.Unix()))
+	}
 	// Events follow the status they describe, so a failed update does not
 	// leave an Event for a state that was never recorded.
 	for _, e := range ev {
@@ -205,7 +208,7 @@ func checkOwner(kind string, obj client.Object, m *mirrorv1alpha1.ArtifactMirror
 }
 
 // reconcile sets the Ready condition and renders or removes the CronJob.
-func (r *ArtifactMirrorReconciler) reconcile(ctx context.Context, m *mirrorv1alpha1.ArtifactMirror, ev *pending, applied *[]*batchv1.Job) (ctrl.Result, error) {
+func (r *ArtifactMirrorReconciler) reconcile(ctx context.Context, m *mirrorv1alpha1.ArtifactMirror, ev *pending, applied *[]appliedJob) (ctrl.Result, error) {
 	notReady := func(reason, msg string) (ctrl.Result, error) {
 		r.setReady(m, metav1.ConditionFalse, reason, msg)
 		if v := pendingRequest(m); v != "" {

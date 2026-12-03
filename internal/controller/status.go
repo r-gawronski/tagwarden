@@ -65,7 +65,7 @@ const AnnotationApplied = "tagwarden.dev/result-applied"
 // never used to decide what a mirror may do (threat model T12).
 // For a gated mirror it also records the gate fields of the report.
 // With sbom it also records the SBOM fields of Jobs that ran the generator.
-func (r *ArtifactMirrorReconciler) syncStatus(ctx context.Context, m *mirrorv1alpha1.ArtifactMirror, gated, sbom bool, ev *pending, applied *[]*batchv1.Job) error {
+func (r *ArtifactMirrorReconciler) syncStatus(ctx context.Context, m *mirrorv1alpha1.ArtifactMirror, gated, sbom bool, ev *pending, applied *[]appliedJob) error {
 	var jobs batchv1.JobList
 	if err := r.List(ctx, &jobs, client.InNamespace(r.Namespace),
 		client.MatchingLabels{LabelMirror: mirrorHash(m.Namespace, m.Name)}); err != nil {
@@ -78,7 +78,7 @@ func (r *ArtifactMirrorReconciler) syncStatus(ctx context.Context, m *mirrorv1al
 		}
 		// A sync that finished before the one recorded is stale.
 		if last := m.Status.LastSyncTime; rank(f.job) == 0 && last != nil && f.done.LastTransitionTime.Before(last) {
-			*applied = append(*applied, f.job)
+			*applied = append(*applied, appliedJob{job: f.job})
 			continue
 		}
 		term, err := r.termination(ctx, r, f.job)
@@ -97,15 +97,51 @@ func (r *ArtifactMirrorReconciler) syncStatus(ctx context.Context, m *mirrorv1al
 		if sbom {
 			r.recordSBOM(m, f.job, term, ev)
 		}
-		*applied = append(*applied, f.job)
+		*applied = append(*applied, appliedJob{f.job, syncMetrics(m, f.job, f.done, term)})
 	}
 	return nil
 }
 
+// appliedJob is a Job whose result was recorded on the status in memory.
+// saved, if set, runs once the status is saved: it counts the Job in the
+// sync metrics, so a conflicting status update never counts it twice.
+type appliedJob struct {
+	job   *batchv1.Job
+	saved func()
+}
+
+// syncMetrics returns the hook that counts a finished sync Job, nil for a
+// re-scan. It reads the result off the Synced condition recordJob just set.
+func syncMetrics(m *mirrorv1alpha1.ArtifactMirror, job *batchv1.Job, done *batchv1.JobCondition, term *corev1.ContainerStateTerminated) func() {
+	c := meta.FindStatusCondition(m.Status.Conditions, ConditionSynced)
+	if rank(job) != 0 || c == nil {
+		return nil
+	}
+	result := c.Reason
+	copied := 0
+	if term != nil {
+		if rep, err := syncspec.ParseReport(term.Message); err == nil {
+			copied = rep.Copied
+		}
+	}
+	ns, name := m.Namespace, m.Name
+	return func() {
+		syncRuns.WithLabelValues(ns, name, result).Inc()
+		if job.Status.StartTime != nil {
+			syncDuration.WithLabelValues(ns, name).Observe(done.LastTransitionTime.Sub(job.Status.StartTime.Time).Seconds())
+		}
+		syncTagsCopied.WithLabelValues(ns, name).Add(float64(copied))
+	}
+}
+
 // markApplied annotates Jobs whose result was saved. A failure only means
 // the Job is applied again, with the same outcome.
-func (r *ArtifactMirrorReconciler) markApplied(ctx context.Context, jobs []*batchv1.Job) {
-	for _, j := range jobs {
+func (r *ArtifactMirrorReconciler) markApplied(ctx context.Context, jobs []appliedJob) {
+	for _, a := range jobs {
+		j := a.job
+		if a.saved != nil {
+			a.saved()
+		}
 		patch := client.MergeFrom(j.DeepCopy())
 		if j.Annotations == nil {
 			j.Annotations = map[string]string{}
