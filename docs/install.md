@@ -812,12 +812,24 @@ Untag.
 - Harbor refuses tag DELETE on `/v2`. Set `registryFlavor: Harbor` on the
   `ClusterMirrorTarget` and the Jobs delete the tag through the Harbor API
   instead, scoped to the digest they resolved. It needs
-  `credentialsSecretRef` (no workload identity). The robot account needs
-  the "delete tag" permission on the mirror projects, besides push and
-  pull. A Harbor 404 (tag gone or moved to another digest) is reported as
-  `UntagRefused`; other failures as `UntagFailed`. Either way the tag
-  stays. Without `registryFlavor`, Untag on Harbor reports `UntagFailed`.
-  Prune on Harbor needs the same settings.
+  `credentialsSecretRef` (no workload identity). A Harbor 404 (tag gone
+  or moved to another digest) is reported as `UntagRefused`; other
+  failures as `UntagFailed`. Either way the tag stays. Without
+  `registryFlavor`, Untag on Harbor reports `UntagFailed`. Prune on
+  Harbor needs the same settings.
+- Robot account permissions. In the Harbor UI open the project, Robot
+  Accounts, New Robot Account, and grant exactly: Repository pull and
+  push, Artifact read, Tag create and Tag delete. Do not grant Artifact
+  delete: Tagwarden deletes a tag on one digest and never the artifact.
+  A system-level robot needs the same five on each mirror project.
+- Delete failures, all with the tag kept (the message carries the HTTP
+  status only, never Harbor's response body):
+  - HTTP 401, "credentials rejected": wrong or expired robot secret.
+  - HTTP 403, "lacks the delete tag permission": add Tag delete on the
+    project named in the message.
+  - HTTP 412, "refused by a tag immutability rule": the project has an
+    immutability rule that matches the tag. Exclude it from the rule or
+    leave the tag.
 - Use Harbor's own scanning as a second layer. It also covers
   hand-written mirrors and images mirrored under `Report`: scan on push, a
   daily "scan all" on the mirror projects, "prevent vulnerable images from
@@ -929,8 +941,8 @@ no longer selects, for example after `keepLatest` moved on.
   artifacts. Run it on Harbor with "Delete untagged artifacts" (Administration,
   Clean Up, Garbage Collection). Other registries have their own rules.
 - **Harbor.** Set `registryFlavor: Harbor` on the `ClusterMirrorTarget`, as
-  for Untag. The robot account needs the "delete tag" permission on the
-  mirror projects, besides push and pull.
+  for Untag. The robot account needs the permissions listed in
+  [Harbor](#7-harbor).
 - **Skipped runs.** A run prunes nothing when a copy failed or was blocked
   by the gate, when the selection is empty, or when the listing failed. If
   another mirror of the same target repository selects tags by pattern,

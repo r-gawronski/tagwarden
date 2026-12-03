@@ -637,8 +637,16 @@ spec:
 ```
 
 Used by [re-scan and untag](#re-scan-and-untag). The push credentials
-need Harbor's delete tag permission. More:
-[install, Harbor](install.md#7-harbor).
+need Harbor's delete tag permission, and not the artifact delete
+permission. More: [install, Harbor](install.md#7-harbor).
+
+Registries for Untag and prune:
+
+| Registry | Untag and prune | Setting |
+|----------|-----------------|---------|
+| distribution (registry:2, registry:3), zot | OCI tag delete | none |
+| Harbor | Harbor API, digest-scoped | `registryFlavor: Harbor` |
+| ACR, ECR, GAR, Quay | not verified | none |
 
 ### Denied CIDRs
 
