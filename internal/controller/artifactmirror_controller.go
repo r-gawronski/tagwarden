@@ -441,7 +441,11 @@ func (r *ArtifactMirrorReconciler) authorize(ctx context.Context, t *mirrorv1alp
 			m.Namespace, m.Name, want, t.Name, targetMutation(t), t.Spec.Policy.AllowedOnTagMutation, want), nil
 	}
 	if m.Spec.Type == mirrorv1alpha1.ArtifactTypeHelmRepo {
-		return ReasonInvalidSpec, "type HelmRepo is not supported yet", nil
+		// A classic repository takes basic auth only.
+		if cred, _ := sourceRefs(t, string(m.Spec.Source.Registry)); sourceAuth(cred) != "" {
+			return ReasonInvalidSpec, fmt.Sprintf("type HelmRepo cannot use the %s of sourceCredentials for %s, a classic Helm repository takes a dockerconfigjson with a username and password",
+				sourceAuth(cred), m.Spec.Source.Registry), nil
+		}
 	}
 	if err := tags.Validate(tagPolicy(m.Spec.Tags)); err != nil {
 		return ReasonInvalidSpec, "tags: " + err.Error(), nil

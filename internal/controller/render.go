@@ -227,6 +227,34 @@ func effectiveMutation(t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.
 	return cmp.Or(m.Spec.OnTagMutation, targetMutation(t))
 }
 
+// helmProvenanceFor returns the provenance policy that covers the source of a
+// HelmRepo mirror: the entry of sourceVerification for its host with the
+// longest repositoryPrefix that matches whole path segments of the source
+// repository. Other artifact types have none.
+func helmProvenanceFor(t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror) *mirrorv1alpha1.HelmProvenance {
+	if m.Spec.Type != mirrorv1alpha1.ArtifactTypeHelmRepo {
+		return nil
+	}
+	reg, repo := syncspec.CanonicalRegistry(string(m.Spec.Source.Registry)), m.Spec.Source.Repository
+	var best *mirrorv1alpha1.SourceVerification
+	for i := range t.Spec.SourceVerification {
+		e := &t.Spec.SourceVerification[i]
+		if e.HelmProvenance == nil || syncspec.CanonicalRegistry(string(e.Registry)) != reg {
+			continue
+		}
+		if p := e.RepositoryPrefix; p != "" && repo != p && !strings.HasPrefix(repo, p+"/") {
+			continue
+		}
+		if best == nil || len(e.RepositoryPrefix) > len(best.RepositoryPrefix) {
+			best = e
+		}
+	}
+	if best == nil {
+		return nil
+	}
+	return best.HelmProvenance
+}
+
 func syncSpec(t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror, denied []string) syncspec.Spec {
 	allowed := make([]string, 0, len(t.Spec.AllowedSources))
 	for _, a := range t.Spec.AllowedSources {
@@ -247,6 +275,10 @@ func syncSpec(t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactM
 		MaxArtifactSize:   maxSize,
 		AllowedSources:    allowed,
 		DeniedCIDRs:       denied,
+	}
+	if m.Spec.Type == mirrorv1alpha1.ArtifactTypeHelmRepo {
+		s.Type = syncspec.TypeHelmRepo
+		s.Provenance = helmProvenanceFor(t, m) != nil
 	}
 	s.TargetAuth, s.SourceAuth = cloudAuth(t, m)
 	s.TargetFlavor = string(t.Spec.RegistryFlavor)
@@ -407,6 +439,11 @@ func renderCronJob(cj *batchv1.CronJob, t *mirrorv1alpha1.ClusterMirrorTarget, m
 		mounts = append(mounts, readOnly("source-auth", filepath.Dir(syncspec.SourceAuthFile)))
 	}
 	addCA("source-ca", srcCA, syncspec.SourceCAFile)
+	if hp := helmProvenanceFor(t, m); hp != nil {
+		volumes = append(volumes, secretVolume("source-keyring", hp.KeyringSecretRef.Name,
+			corev1.KeyToPath{Key: hp.KeyringSecretRef.Key, Path: filepath.Base(syncspec.SourceKeyringFile)}))
+		mounts = append(mounts, readOnly("source-keyring", filepath.Dir(syncspec.SourceKeyringFile)))
+	}
 	// Cloud auth gets a projected token for the cloud audience only, never
 	// a Kubernetes API token.
 	serviceAccount := SyncServiceAccount

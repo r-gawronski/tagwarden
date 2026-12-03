@@ -54,6 +54,11 @@ func TestUngatedRenderGolden(t *testing.T) {
 		m.Name = generatedNameOf(canonicalSource(m.Spec.Source))
 		m.Labels = map[string]string{mirrorv1alpha1.LabelGenerated: trueValue, mirrorv1alpha1.LabelAutoTarget: m.Spec.TargetRef}
 	}
+	helmSource := func(m *mirrorv1alpha1.ArtifactMirror) {
+		m.Spec.Type = mirrorv1alpha1.ArtifactTypeHelmRepo
+		m.Spec.RequiredPlatforms = nil
+		m.Spec.Source = mirrorv1alpha1.Source{Registry: chartsHostA, Repository: chartRepo}
+	}
 	for _, tc := range []struct {
 		name   string
 		target func(*mirrorv1alpha1.ClusterMirrorTarget)
@@ -66,6 +71,11 @@ func TestUngatedRenderGolden(t *testing.T) {
 		{name: "generated-gate-off", target: gatedOff, mirror: generated},
 		// A user mirror on a gated target is never gated.
 		{name: "user-on-gated-target", target: gatedOn},
+		// A classic Helm repository without and with a provenance keyring.
+		{name: "helmrepo", mirror: helmSource},
+		{name: "helmrepo-keyring", mirror: helmSource, target: func(tg *mirrorv1alpha1.ClusterMirrorTarget) {
+			tg.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{provenance(chartsHostA, "stable", "charts-keyring")}
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := validMirror("render")

@@ -42,6 +42,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	"github.com/r-gawronski/tagwarden/internal/helmrepo"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 )
 
@@ -317,7 +318,19 @@ func duplicateSourceRegistries(t *mirrorv1alpha1.ClusterMirrorTarget) (string, s
 	if reason, msg := dup("sourceCredentials", creds); reason != "" {
 		return reason, msg
 	}
-	return dup("sourceCABundles", cas)
+	if reason, msg := dup("sourceCABundles", cas); reason != "" {
+		return reason, msg
+	}
+	// The CRD keys sourceVerification by the literal host and prefix.
+	seen := map[string]bool{}
+	for _, v := range t.Spec.SourceVerification {
+		k := syncspec.CanonicalRegistry(string(v.Registry)) + "/" + v.RepositoryPrefix
+		if seen[k] {
+			return ReasonInvalidSpec, fmt.Sprintf("sourceVerification has two entries for %s", k)
+		}
+		seen[k] = true
+	}
+	return "", ""
 }
 
 // missingIdentity refuses cloud workload identity auth without the
@@ -410,6 +423,18 @@ func (r *ClusterMirrorTargetReconciler) check(ctx context.Context, t *mirrorv1al
 			return ReasonInvalidSecret, fmt.Sprintf("Secret %s key %s holds no PEM certificate", s.Name, ref.Key), nil
 		}
 	}
+	for _, v := range t.Spec.SourceVerification {
+		if v.HelmProvenance == nil {
+			continue
+		}
+		ref := v.HelmProvenance.KeyringSecretRef
+		if s, reason, msg, err = r.secret(ctx, ref.Name); s == nil {
+			return reason, msg, err
+		}
+		if _, err := helmrepo.ParseKeyring(s.Data[ref.Key]); err != nil {
+			return ReasonInvalidSecret, fmt.Sprintf("Secret %s key %s is not an OpenPGP public keyring: %v", s.Name, ref.Key, err), nil
+		}
+	}
 	if ref := t.Spec.ClientCertSecretRef; ref != nil {
 		if s, reason, msg, err = r.secret(ctx, ref.Name); s == nil {
 			return reason, msg, err
@@ -481,6 +506,11 @@ func referencesSecret(t *mirrorv1alpha1.ClusterMirrorTarget, name string) bool {
 	}
 	for _, c := range t.Spec.SourceCABundles {
 		names = append(names, c.SecretRef.Name)
+	}
+	for _, v := range t.Spec.SourceVerification {
+		if v.HelmProvenance != nil {
+			names = append(names, v.HelmProvenance.KeyringSecretRef.Name)
+		}
 	}
 	if g := gateOf(t); g != nil && g.Scanner != nil && g.Scanner.CABundleSecretRef != nil {
 		names = append(names, g.Scanner.CABundleSecretRef.Name)
