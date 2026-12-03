@@ -516,6 +516,17 @@ spec:
                     format: int32
                     minimum: 1
                     type: integer
+                  maxRunningJobs:
+                    description: |-
+                      maxRunningJobs caps the sync Jobs that run at once against this
+                      target's registry, counting the Jobs of every target on it. Jobs over
+                      the cap wait, and their mirrors get the SyncQueued condition. When
+                      several targets of a registry set it, the smallest value applies.
+                      Absent means no per-registry cap; the manager flag --max-running-jobs
+                      still applies.
+                    format: int32
+                    minimum: 1
+                    type: integer
                   minSyncInterval:
                     description: |-
                       minSyncInterval is the smallest allowed gap between two runs of a

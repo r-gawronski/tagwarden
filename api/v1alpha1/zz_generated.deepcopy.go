@@ -897,6 +897,11 @@ func (in *TargetLimits) DeepCopyInto(out *TargetLimits) {
 		*out = new(int32)
 		**out = **in
 	}
+	if in.MaxRunningJobs != nil {
+		in, out := &in.MaxRunningJobs, &out.MaxRunningJobs
+		*out = new(int32)
+		**out = **in
+	}
 	if in.MaxArtifactSize != nil {
 		in, out := &in.MaxArtifactSize, &out.MaxArtifactSize
 		x := (*in).DeepCopy()

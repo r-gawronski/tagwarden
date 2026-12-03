@@ -179,6 +179,7 @@ var _ = Describe("API validation", func() {
 				MaxKeepLatest:          new(int32(100)),
 				MaxExplicitTags:        new(int32(100)),
 				MaxListedTags:          new(int32(100000)),
+				MaxRunningJobs:         new(int32(1)),
 				MaxArtifactSize:        &size,
 			}
 		}),
@@ -333,6 +334,9 @@ var _ = Describe("API validation", func() {
 		}),
 		Entry("maxExplicitTags 0", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
 			o.Spec.Limits = &mirrorv1alpha1.TargetLimits{MaxExplicitTags: new(int32(0))}
+		}),
+		Entry("maxRunningJobs 0", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
+			o.Spec.Limits = &mirrorv1alpha1.TargetLimits{MaxRunningJobs: new(int32(0))}
 		}),
 		Entry("maxListedTags 0", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
 			o.Spec.Limits = &mirrorv1alpha1.TargetLimits{MaxListedTags: new(int32(0))}
