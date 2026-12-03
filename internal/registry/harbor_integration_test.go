@@ -23,9 +23,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"os"
 	"strings"
@@ -183,24 +181,24 @@ func TestHarborIntegration(t *testing.T) {
 			`"scope_selectors":{"repository":[{"kind":"doublestar","decoration":"repoMatches","pattern":"**"}]},` +
 			`"tag_selectors":[{"kind":"doublestar","decoration":"matches","pattern":"keep"}]}`
 		resp, err := call(http.MethodPost, base, rule)
-		if err != nil || resp.StatusCode != http.StatusCreated {
-			t.Fatalf("create immutability rule: %v %v", err, resp)
+		if err != nil {
+			t.Fatalf("create immutability rule: %v", err)
 		}
 		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusCreated {
+			t.Fatalf("create immutability rule: HTTP %d", resp.StatusCode)
+		}
+		// Delete only the rule this test created, named by the Location header.
+		ruleURL := resp.Header.Get("Location")
+		if strings.HasPrefix(ruleURL, "/") {
+			ruleURL = "https://" + host + ruleURL
+		}
+		if !strings.Contains(resp.Header.Get("Location"), "/immutabletagrules/") {
+			t.Fatalf("no rule location in the response: %q", resp.Header.Get("Location"))
+		}
 		t.Cleanup(func() {
-			resp, err := call(http.MethodGet, base, "")
-			if err != nil {
-				return
-			}
-			var rules []struct {
-				ID int `json:"id"`
-			}
-			_ = json.NewDecoder(resp.Body).Decode(&rules)
-			_ = resp.Body.Close()
-			for _, r := range rules {
-				if resp, err := call(http.MethodDelete, fmt.Sprintf("%s/%d", base, r.ID), ""); err == nil {
-					_ = resp.Body.Close()
-				}
+			if resp, err := call(http.MethodDelete, ruleURL, ""); err == nil {
+				_ = resp.Body.Close()
 			}
 		})
 		err = del(ctx, "keep", d)
