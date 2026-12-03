@@ -1048,9 +1048,10 @@ spec:
                     action:
                       default: Block
                       description: |-
-                        action is what happens to a tag that fails the policy. Block copies
-                        nothing of it. Report copies it anyway and reports the failure. It
-                        applies to every method of the entry, helmProvenance included.
+                        action is what happens to a tag that fails the cosign policy. Block
+                        copies nothing of it. Report copies it anyway and reports the
+                        failure. helmProvenance always blocks, so Report needs no
+                        helmProvenance on the entry.
                       enum:
                       - Block
                       - Report
@@ -1186,6 +1187,10 @@ spec:
                   x-kubernetes-validations:
                   - message: set helmProvenance or cosign
                     rule: has(self.helmProvenance) || has(self.cosign)
+                  - message: action Report applies to cosign only; helmProvenance
+                      always blocks
+                    rule: '!has(self.helmProvenance) || !has(self.action) || self.action
+                      == ''Block'''
                 maxItems: 50
                 type: array
                 x-kubernetes-list-map-keys:

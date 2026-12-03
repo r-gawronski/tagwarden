@@ -448,6 +448,11 @@ var _ = Describe("API validation", func() {
 			o.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{cosignVerification(&mirrorv1alpha1.CosignPolicy{
 				Keys: []mirrorv1alpha1.CosignPublicKey{{PublicKey: "not a key"}}})}
 		}),
+		Entry("action Report with helmProvenance", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
+			v := verification(chartsHost, "")
+			v.Action = mirrorv1alpha1.VerificationActionReport
+			o.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{v}
+		}),
 		Entry("unknown verification action", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
 			v := cosignVerification(&mirrorv1alpha1.CosignPolicy{Keys: []mirrorv1alpha1.CosignPublicKey{{PublicKey: testPEMKey}}})
 			v.Action = "Warn"
