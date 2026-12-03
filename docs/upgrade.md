@@ -177,7 +177,8 @@ What to know:
   schema knows is not pruned, it is rejected: every write of that object
   fails validation. The old manager's status updates and finalizer removal
   then fail in a loop until you edit the object. The changelog's Breaking
-  changes name such fields; change them before you roll back.
+  changes name such fields; change them before you roll back. The value can also sit in
+  status; fix it there with `kubectl edit --subresource=status`.
 - Helm sends the CRDs first, so for a few seconds the old schema is served
   while the new manager pod still runs. Errors in its log during that time
   are expected.
