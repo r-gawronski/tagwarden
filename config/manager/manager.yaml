@@ -79,6 +79,9 @@ spec:
         - containerPort: 8081
           name: health
           protocol: TCP
+        - containerPort: 8443
+          name: metrics
+          protocol: TCP
         securityContext:
           readOnlyRootFilesystem: true
           allowPrivilegeEscalation: false

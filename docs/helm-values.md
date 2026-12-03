@@ -128,6 +128,14 @@ See [argocd.md](argocd.md).
 | `prometheus.tlsConfig` | object | `{}` | ServiceMonitor endpoint `tlsConfig` when `metrics.secure` is true, for example `ca: {secret: {name: <secret>, key: ca.crt}}`. The chart sets `serverName`. |
 | `prometheus.labels` | map | unset | Labels on the ServiceMonitor, for example the selector label of your Prometheus. |
 | `prometheus.annotations` | map | unset | |
+| `prometheus.rules.enabled` | bool | `false` | PrometheusRule with the Tagwarden alerts, independent of the ServiceMonitor. See [alerts.md](alerts.md). `TagwardenOperatorDown` is rendered only when `prometheus.enabled` is on too. |
+| `prometheus.rules.labels` | map | `{}` | Labels on the PrometheusRule, for example the rule selector label of your Prometheus. |
+| `prometheus.rules.runbookUrl` | string | repo `docs/alerts.md` | Base of the `runbook_url` annotation. The alert name in lower case is appended as anchor. |
+| `prometheus.rules.noSuccessRuns` | number | `3` | `TagwardenNoRecentSuccess` fires after this many times the longest gap of the mirror's schedule without a success. |
+| `prometheus.rules.for` | duration | `15m` | How long the failing, no-success, no-tags and unconfigured alerts must hold. `TagwardenOperatorDown` uses a fixed 10m. |
+| `prometheus.dashboard.enabled` | bool | `false` | Grafana dashboard in a ConfigMap. |
+| `prometheus.dashboard.labels` | map | `grafana_dashboard: "1"` | ConfigMap labels, the selector of the Grafana sidecar. |
+| `prometheus.dashboard.annotations` | map | `{}` | ConfigMap annotations, for example `grafana_folder` for the sidecar folder. |
 | `networkPolicy.enabled` | bool | `false` | NetworkPolicy that admits metrics traffic from namespaces labelled `metrics: enabled`. Also turns on the Trivy NetworkPolicy. |
 
 ## Vulnerability exceptions

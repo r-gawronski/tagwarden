@@ -178,6 +178,32 @@ prometheus:
   # labels: {}
   # annotations: {}
 
+  ## PrometheusRule with the Tagwarden alerts, for Prometheus Operator.
+  ## Independent of the ServiceMonitor. The rules use the metric label
+  ## `namespace` (the mirror's namespace), so the scrape must keep it: the
+  ## ServiceMonitor sets honorLabels: true; with annotation or pod scraping set
+  ## honor_labels yourself, or the label becomes exported_namespace.
+  ## Alerts and runbooks: docs/alerts.md.
+  rules:
+    enabled: false
+    ## Extra labels, for example the ruleSelector label of your Prometheus.
+    labels: {}
+    ## Base of the runbook_url annotation; the alert name is appended as anchor.
+    runbookUrl: https://github.com/r-gawronski/tagwarden/blob/main/docs/alerts.md
+    ## TagwardenNoRecentSuccess: alert when no sync succeeded for this many
+    ## times the longest gap of the mirror's schedule.
+    noSuccessRuns: 3
+    ## Failing, no-success and gauge alerts must hold this long before they fire.
+    for: 15m
+
+  ## Grafana dashboard in a ConfigMap, picked up by the Grafana sidecar.
+  dashboard:
+    enabled: false
+    ## Label the sidecar selects on (the grafana chart default).
+    labels:
+      grafana_dashboard: "1"
+    annotations: {}
+
 ## NetworkPolicy that allows metrics traffic from namespaces labelled
 ## metrics: enabled.
 networkPolicy:

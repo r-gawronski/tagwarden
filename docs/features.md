@@ -908,6 +908,13 @@ histogram series per target. The series of a deleted mirror or target are remove
 Alert on a stalled mirror with
 `time() - tagwarden_mirror_last_success_timestamp_seconds > 3 * tagwarden_mirror_schedule_max_gap_seconds`.
 
+Alerts and dashboard: with `prometheus.rules.enabled` the chart ships a
+PrometheusRule and with `prometheus.dashboard.enabled` a Grafana dashboard
+ConfigMap, see [alerts.md](alerts.md). The ServiceMonitor sets
+`honorLabels: true`: the metrics carry the mirror's namespace in the label
+`namespace`, which Prometheus would otherwise rename to `exported_namespace`.
+Annotation or pod scraping needs `honor_labels` too.
+
 ### Argo CD integration
 
 Owner: platform. Off. A **Sync now** button and health checks come from
