@@ -122,6 +122,29 @@ spec:
   `proxy.caBundleSecretRef`. Use `sourceCABundles` instead; the proxy CA
   is for the proxy.
 
+## Classic Helm repositories
+
+A `HelmRepo` mirror downloads `index.yaml` and the chart files over HTTPS,
+through the same proxy and checks as registries.
+
+- Add the repository host to `allowedSources`. Chart files may be on other
+  hosts, which do not need to be listed, but the proxy must let the sync
+  Jobs reach them. GitHub-hosted repositories (`<org>.github.io`) serve
+  charts from GitHub releases: allow `github.com`,
+  `release-assets.githubusercontent.com` and
+  `objects.githubusercontent.com` in the proxy.
+- For a repository with basic auth, list a `sourceCredentials` entry for the
+  host (see above) with a `dockerconfigjson` Secret that has a username and
+  password.
+- To require signed charts, add a `sourceVerification` entry with the
+  public keyring (see
+  [Chart provenance](features.md#chart-provenance)):
+
+  ```sh
+  kubectl -n tagwarden-system create secret generic charts-keyring \
+    --from-file=pubring.gpg=./pubring.gpg
+  ```
+
 ## Azure Container Registry with workload identity
 
 The sync Job can push to and pull from Azure Container Registry with a

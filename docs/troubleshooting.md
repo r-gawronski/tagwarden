@@ -109,8 +109,9 @@ Remove the field from the mirror, or add the value to
 
 The spec passed the CRD schema but a check the schema cannot express failed.
 The message says which: an invalid `tags` filter, a cron expression that does
-not parse, a target repository that is not a valid name, `HelmRepo` (not
-supported yet), or a CronJob the API server rejects. Fix the field named in
+not parse, a target repository that is not a valid name, a `HelmRepo` source
+with a cloud identity in `sourceCredentials`, or a CronJob the API server
+rejects. Fix the field named in
 the message.
 
 ### ScheduleTooFrequent
@@ -145,7 +146,9 @@ or raise the limit. See [Limits](features.md#limits).
 
 Another mirror already owns the target repository with a different source.
 The oldest authorized mirror of a repository wins. Mirrors with the same
-source may share it. The message names the owner as `namespace/name`.
+source may share it. The message names the owner as `namespace/name`. A
+`HelmRepo` source is a different source from an `Image` or `HelmOCI` source
+with the same host and path; `Image` and `HelmOCI` of one source share.
 
 ```sh
 kubectl get artifactmirror -A -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,SRC:.spec.source.repository,PROJECT:.spec.target.project,REPO:.spec.target.repository
@@ -306,6 +309,28 @@ Typical causes:
 
 Messages never contain Secret values. The next scheduled run, or a
 [sync now](#sync-now), tries again.
+
+### HelmRepo tag failures (SyncFailed)
+
+For a `HelmRepo` mirror the message of a failed tag says why:
+
+- `index entry <chart> <version> has no digest`: the repository's
+  `index.yaml` was not made by `helm repo index`. The chart cannot be
+  pinned, so it is not mirrored.
+- `chart digest mismatch`: the file at the chart URL is not the one the index
+  describes. Nothing is pushed.
+- `the chart says it is ... the index entry is ...`: `Chart.yaml` inside the
+  archive names another chart or version.
+- `index.yaml of <url> is larger than 16 MiB` or `is too complex`: the run
+  fails. The repository index is too large for the fixed caps.
+- `not an https URL`, `credentials in the URL`: the index or a redirect
+  names an `http` URL or one with userinfo. Fix the repository.
+- `ProvenanceMissing`, `ProvenanceInvalid`, `ProvenanceDigestMismatch`: the
+  target has a `sourceVerification` entry for the source and the `.prov`
+  does not pass. See [Chart provenance](features.md#chart-provenance). The
+  message never contains key material.
+- A refused connection or `not allowed` on a chart host: the proxy blocks
+  it. See [Classic Helm repositories](install.md#classic-helm-repositories).
 
 ### ConfigRejected
 

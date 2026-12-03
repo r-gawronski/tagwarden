@@ -1,0 +1,77 @@
+# A static classic Helm repository for the helmrepo e2e tests. The test
+# creates the TLS Secret charts-tls and the ConfigMap charts-files (index,
+# charts and .prov files) from a CA and keys it generates. The repository is
+# reachable as charts.example.internal:5000 only through the proxy, which the
+# test points at the fixed ClusterIP below.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: charts-nginx
+  namespace: e2e-infra
+data:
+  default.conf: |
+    server {
+      listen 8443 ssl;
+      ssl_certificate /tls/tls.crt;
+      ssl_certificate_key /tls/tls.key;
+      root /data;
+      # Absolute chart URLs in the index point here.
+      location /abs/ { alias /data/; }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: charts
+  namespace: e2e-infra
+spec:
+  selector:
+    matchLabels: {app: charts}
+  template:
+    metadata:
+      labels: {app: charts}
+    spec:
+      containers:
+        - name: nginx
+          image: nginxinc/nginx-unprivileged:1.29-alpine@sha256:0c79d56aee561a1d81c63f00eee5fb5fe29279560cdc55e91425133104c7fbe6
+          ports: [{containerPort: 8443}]
+          readinessProbe:
+            tcpSocket: {port: 8443}
+            periodSeconds: 2
+          volumeMounts:
+            - {name: nginx, mountPath: /etc/nginx/conf.d}
+            - {name: tls, mountPath: /tls}
+            - {name: files, mountPath: /data}
+      volumes:
+        - {name: nginx, configMap: {name: charts-nginx}}
+        - {name: tls, secret: {secretName: charts-tls}}
+        - {name: files, configMap: {name: charts-files}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: charts
+  namespace: e2e-infra
+spec:
+  # Fixed, so the proxy can map charts.example.internal to it. Inside the
+  # kind service CIDR 10.96.0.0/16.
+  clusterIP: 10.96.100.101
+  selector: {app: charts}
+  ports: [{port: 5000, targetPort: 8443}]
+---
+# The proxy may also reach the chart server, on top of proxy-egress.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: proxy-egress-charts
+  namespace: e2e-infra
+spec:
+  podSelector:
+    matchLabels: {app: proxy}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {app: charts}
+      ports:
+        - {port: 8443, protocol: TCP}

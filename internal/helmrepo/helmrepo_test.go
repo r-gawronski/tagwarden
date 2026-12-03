@@ -310,7 +310,6 @@ func TestAliasBomb(t *testing.T) {
 
 // A 16 MiB index must parse within the 512Mi limit of the sync container.
 func TestLargeIndexMemory(t *testing.T) {
-	f := newFake(t)
 	var b strings.Builder
 	b.WriteString("apiVersion: v1\nentries:\n")
 	d := strings.Repeat("a", 64)
@@ -324,7 +323,22 @@ func TestLargeIndexMemory(t *testing.T) {
 	if b.Len() > MaxIndexBytes {
 		t.Fatalf("test index is %d bytes", b.Len())
 	}
-	f.files["/index.yaml"] = []byte(b.String())
+	measureIndex(t, b.String())
+}
+
+// The densest index the node limit allows: a flow sequence of 1,500,000 nodes.
+func TestDenseIndexAtLimitMemory(t *testing.T) {
+	// "1," adds one separator; the header lines add a few.
+	body := "apiVersion: v1\nentries: {}\nx: [" + strings.Repeat("1,", MaxIndexNodes-10) + "1]\n"
+	measureIndex(t, body)
+}
+
+// measureIndex parses an index with one version of the chart and checks the
+// peak heap growth against the budget.
+func measureIndex(t *testing.T, index string) {
+	t.Helper()
+	f := newFake(t)
+	f.files["/index.yaml"] = []byte(index)
 	r := f.repo(t, "app")
 	runtime.GC()
 	var base runtime.MemStats
@@ -348,11 +362,11 @@ func TestLargeIndexMemory(t *testing.T) {
 	vs, err := r.Versions(context.Background(), 0)
 	close(stop)
 	top := <-peak
-	if err != nil || len(vs) != 1 {
+	if err != nil || len(vs) > 1 {
 		t.Fatalf("%v, %v", vs, err)
 	}
 	grown := (max(top, base.HeapInuse) - base.HeapInuse) >> 20
-	t.Logf("%d bytes of index: peak heap grew by %d MiB", b.Len(), grown)
+	t.Logf("%d bytes of index: peak heap grew by %d MiB", len(index), grown)
 	if grown > uint64(maxIndexHeapMiB) {
 		t.Errorf("parsing the index grew the heap by %d MiB, over the budget of %d MiB", grown, maxIndexHeapMiB)
 	}

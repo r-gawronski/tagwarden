@@ -497,10 +497,6 @@ var _ = Describe("ArtifactMirror Controller", func() {
 		Entry("tag pattern that does not compile", teamA, func(m *mirrorv1alpha1.ArtifactMirror) {
 			m.Spec.Tags.Include = []string{"("}
 		}, ReasonInvalidSpec, "include"),
-		Entry("classic Helm repository", teamA, func(m *mirrorv1alpha1.ArtifactMirror) {
-			m.Spec.Type = mirrorv1alpha1.ArtifactTypeHelmRepo
-			m.Spec.RequiredPlatforms = nil
-		}, ReasonInvalidSpec, "HelmRepo"),
 	)
 
 	It("lets the older mirror keep a target repository claimed by another source", func() {

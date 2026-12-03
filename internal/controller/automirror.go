@@ -416,7 +416,7 @@ func (r *AutoMirrorReconciler) userMirror(ctx context.Context, desired *mirrorv1
 	}
 	for i := range list.Items {
 		o := &list.Items[i]
-		if o.Labels[mirrorv1alpha1.LabelGenerated] != trueValue && o.DeletionTimestamp.IsZero() && canonicalSource(o.Spec.Source) == canonicalSource(desired.Spec.Source) {
+		if o.Labels[mirrorv1alpha1.LabelGenerated] != trueValue && o.DeletionTimestamp.IsZero() && conflictSource(o) == conflictSource(desired) {
 			return o, nil
 		}
 	}
