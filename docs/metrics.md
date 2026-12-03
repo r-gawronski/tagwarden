@@ -92,6 +92,16 @@ without a cap too: `running` then counts every Job that runs.
 The gauges exist only on the leader. Aggregate them with `max`, not `sum`,
 so a leader change does not double count.
 
+## Storage migration
+
+Set by the leader while it rewrites stored objects in API version `v1`
+([upgrade](upgrade.md#storage-version)). Label `kind` is `ArtifactMirror`,
+`ClusterMirrorTarget` or `VulnerabilityException`.
+
+| Metric | Type | Meaning |
+|---|---|---|
+| `tagwarden_storage_migration_done` | gauge | 1 when every stored object of the kind was rewritten and the CRD's `status.storedVersions` is `["v1"]`, 0 until then. Aggregate with `max`. |
+
 ## Cardinality
 
 - Per mirror: 14 series. That is 8 `sync_runs_total` results, plus

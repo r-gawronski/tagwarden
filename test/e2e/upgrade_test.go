@@ -111,9 +111,6 @@ func removeRelease() {
 // The upgrade test installs the last published release, lets its mirrors
 // sync, upgrades to the chart and image of this checkout and checks that the
 // stored objects survive and keep syncing.
-//
-// TODO(TW-18, PR F): expect storedVersions == [v1] once the storage
-// migration ran.
 var _ = Describe("Upgrade from the last release", Ordered, Label(upgradeLabel), func() {
 	var (
 		srcRepo, dstRepo, chartSrc, chartDst name.Repository
@@ -306,13 +303,11 @@ var _ = Describe("Upgrade from the last release", Ordered, Label(upgradeLabel), 
 				Spec struct {
 					Versions []any `json:"versions"`
 				} `json:"spec"`
-				Status struct {
-					StoredVersions []string `json:"storedVersions"`
-				} `json:"status"`
 			}
 			Expect(json.Unmarshal([]byte(out), &got)).To(Succeed())
 			Expect(got.Spec.Versions).To(Equal(want.Spec.Versions), "%s is not the CRD of this checkout", full)
-			Expect(got.Status.StoredVersions).To(ContainElement("v1alpha1"), full)
+			// storedVersions is checked below, once the manager has had time to
+			// rewrite the objects: it can already be [v1] here.
 		}
 	})
 
@@ -356,6 +351,24 @@ var _ = Describe("Upgrade from the last release", Ordered, Label(upgradeLabel), 
 			Expect(err).NotTo(HaveOccurred())
 			Expect(out).NotTo(ContainSubstring("deprecated"))
 		}
+	})
+
+	It("rewrites the stored objects in v1 and records it", func() {
+		for _, crd := range []string{"clustermirrortargets", "artifactmirrors", "vulnerabilityexceptions"} {
+			full := crd + ".mirror.tagwarden.dev"
+			Eventually(func(g Gomega) {
+				out, err := utils.Run(exec.Command("kubectl", "get", "crd", full, "-o", "jsonpath={.status.storedVersions}"))
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(out).To(Equal(`["v1"]`))
+			}, 5*time.Minute, 5*time.Second).Should(Succeed(), full)
+		}
+		out, err := utils.Run(exec.Command("kubectl", "logs", "-n", namespace, "-l", "control-plane=controller-manager",
+			"--since-time", upgradedAt.UTC().Format(time.RFC3339), "--tail=-1"))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(strings.Count(out, "Recorded storage version v1")).To(Equal(3), "manager log:\n%s", out)
+		// Only the RBAC resourceNames of the chart's ClusterRole are proven by a real API server.
+		Expect(strings.ToLower(out)).NotTo(ContainSubstring("forbidden"))
+		expectAllReady()
 	})
 
 	It("keeps syncing after the upgrade", func() {
