@@ -336,8 +336,9 @@ func sidecarResources(s *mirrorv1alpha1.ScannerSpec) corev1.ResourceRequirements
 // renderCronJob sets the CronJob spec. Only fixed paths, the sync image and
 // Secret references go into the pod; tenant fields reach the Job only
 // through the spec file. sc adds the scanner sidecar of a gated Job; nil
-// renders the Job without it.
-func renderCronJob(cj *batchv1.CronJob, t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror, image string, spec []byte, sc *sidecar, trackLabels, trackAnnotations map[string]string, ret JobRetention) {
+// renders the Job without it. waits makes its Jobs start suspended, for a
+// registry with a concurrency cap (see admission.go).
+func renderCronJob(cj *batchv1.CronJob, t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.ArtifactMirror, image string, spec []byte, sc *sidecar, trackLabels, trackAnnotations map[string]string, ret JobRetention, waits bool) {
 	labels, annotations := mirrorMeta(m)
 	labels[LabelTarget] = targetLabel(t.Name)
 	if sc != nil && sc.gate != nil {
@@ -470,6 +471,12 @@ func renderCronJob(cj *batchv1.CronJob, t *mirrorv1alpha1.ClusterMirrorTarget, m
 		initContainers = []corev1.Container{c}
 	}
 
+	// Jobs of a capped registry start suspended; the admitter resumes them.
+	// Without a cap the field stays unset, as before.
+	var suspend *bool
+	if waits {
+		suspend = new(true)
+	}
 	cj.Spec = batchv1.CronJobSpec{
 		Schedule:                   m.Spec.Schedule,
 		Suspend:                    new(m.Spec.Suspend),
@@ -480,6 +487,7 @@ func renderCronJob(cj *batchv1.CronJob, t *mirrorv1alpha1.ClusterMirrorTarget, m
 		JobTemplate: batchv1.JobTemplateSpec{
 			ObjectMeta: metav1.ObjectMeta{Labels: labels, Annotations: annotations},
 			Spec: batchv1.JobSpec{
+				Suspend:                 suspend,
 				BackoffLimit:            new(int32(jobBackoffLimit)),
 				ActiveDeadlineSeconds:   new(int64(jobDeadlineSeconds)),
 				TTLSecondsAfterFinished: new(ret.ttl()),

@@ -75,7 +75,7 @@ func renderSBOM(t *testing.T, r *ArtifactMirrorReconciler, tg *mirrorv1alpha1.Cl
 	renderConfigMap(cm, m, spec)
 	cj := &batchv1.CronJob{}
 	cj.Name = objectName(m)
-	renderCronJob(cj, tg, m, syncImage, spec, sc, nil, nil, JobRetention{})
+	renderCronJob(cj, tg, m, syncImage, spec, sc, nil, nil, JobRetention{}, false)
 	return cj, cm, decoded
 }
 

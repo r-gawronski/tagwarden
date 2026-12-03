@@ -105,6 +105,9 @@ type ArtifactMirrorReconciler struct {
 	// Zero means one. Every cross-mirror decision reads the cache, so more
 	// workers are safe; AutoMirror counts then creates and must stay at one.
 	MaxConcurrentReconciles int
+	// MaxRunningJobs is the global cap on running sync Jobs, from
+	// --max-running-jobs. Zero means no cap.
+	MaxRunningJobs int32
 
 	// trackingMismatch holds the tracking id last reported per mirror.
 	trackingMismatch sync.Map
@@ -290,12 +293,16 @@ func (r *ArtifactMirrorReconciler) reconcile(ctx context.Context, m *mirrorv1alp
 	})
 	var op controllerutil.OperationResult
 	var mismatch string
+	lim, limErr := r.jobLimits(ctx, &t)
+	if err == nil {
+		err = limErr
+	}
 	cj := &batchv1.CronJob{ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, Name: key.Name}}
 	if err == nil {
 		desired := cj.DeepCopy()
 		var trackLabels, trackAnnotations map[string]string
 		trackLabels, trackAnnotations, mismatch = argoTracking(r.ArgoCDTracking, r.ArgoCDInstanceLabel, m, key.Namespace, key.Name)
-		renderCronJob(desired, &t, m, r.SyncImage, spec, sc, trackLabels, trackAnnotations, r.JobRetention)
+		renderCronJob(desired, &t, m, r.SyncImage, spec, sc, trackLabels, trackAnnotations, r.JobRetention, lim.capped())
 		op, err = controllerutil.CreateOrUpdate(ctx, r.Client, cj, func() error {
 			if err := checkOwner("CronJob", cj, m); err != nil {
 				return err
@@ -303,9 +310,7 @@ func (r *ArtifactMirrorReconciler) reconcile(ctx context.Context, m *mirrorv1alp
 			// The server defaults fields the rendered spec leaves empty, so
 			// compare checksums instead of specs to avoid no-op updates, and
 			// restore hand edits of the pod labels and security-relevant fields.
-			if cj.Annotations[annotationCronJobChecksum] != desired.Annotations[annotationCronJobChecksum] ||
-				securityDrift(&cj.Spec.JobTemplate.Spec.Template, &desired.Spec.JobTemplate.Spec.Template) ||
-				trackingDrift(cj.Annotations, desired.Annotations, cj.Labels, desired.Labels, r.ArgoCDInstanceLabel) {
+			if r.cronJobDrift(cj, desired) {
 				cj.Labels, cj.Annotations, cj.Spec = desired.Labels, desired.Annotations, desired.Spec
 			}
 			return nil
@@ -354,6 +359,15 @@ func (r *ArtifactMirrorReconciler) syncRequestAndWatch(ctx context.Context, t *m
 	}
 	rres, err := r.rescan(ctx, t, m, cj, ev)
 	return sooner(res, rres), err
+}
+
+// cronJobDrift reports whether the live CronJob must be replaced by the
+// desired one.
+func (r *ArtifactMirrorReconciler) cronJobDrift(cj, desired *batchv1.CronJob) bool {
+	return cj.Annotations[annotationCronJobChecksum] != desired.Annotations[annotationCronJobChecksum] ||
+		securityDrift(&cj.Spec.JobTemplate.Spec.Template, &desired.Spec.JobTemplate.Spec.Template) ||
+		jobsWaitDrift(cj, desired) ||
+		trackingDrift(cj.Annotations, desired.Annotations, cj.Labels, desired.Labels, r.ArgoCDInstanceLabel)
 }
 
 // reportTrackingMismatch queues a Warning Event when the tracking id of a
