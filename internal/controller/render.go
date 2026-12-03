@@ -282,12 +282,12 @@ func tagPolicy(sel mirrorv1alpha1.TagSelector) tags.Policy {
 
 func mirrorMeta(m *mirrorv1alpha1.ArtifactMirror) (labels, annotations map[string]string) {
 	return map[string]string{
-		LabelMirror:                    mirrorHash(m.Namespace, m.Name),
-		"app.kubernetes.io/managed-by": "tagwarden",
-	}, map[string]string{
-		AnnotationMirrorNamespace: m.Namespace,
-		AnnotationMirrorName:      m.Name,
-	}
+			LabelMirror:                    mirrorHash(m.Namespace, m.Name),
+			"app.kubernetes.io/managed-by": "tagwarden",
+		}, map[string]string{
+			AnnotationMirrorNamespace: m.Namespace,
+			AnnotationMirrorName:      m.Name,
+		}
 }
 
 // renderConfigMap sets the spec ConfigMap content.
@@ -675,8 +675,8 @@ const (
 )
 
 // JobRetention sets how long finished sync Jobs stay. A zero field means
-// the default. The manager flags reject values below the minimums (MinJobTTLSeconds, MinJobHistoryLimit), because a Job that
-// is deleted before the controller applied its result loses that result.
+// the default. The manager flags reject values below the minimums, because
+// a Job that is deleted before the controller applied its result loses it.
 type JobRetention struct {
 	TTLSeconds, SuccessfulHistory, FailedHistory int32
 }

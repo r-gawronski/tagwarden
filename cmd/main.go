@@ -167,7 +167,7 @@ func main() {
 	flag.DurationVar(&scannerStartTimeout, "scanner-start-timeout", controller.DefaultScannerStartTimeout,
 		"How long the scanner sidecar of a gated sync Job may fail to start (pull error, crash loop) "+
 			"before the Job is deleted and the failure reported.")
-	flag.Func("job-ttl-seconds", "Seconds a finished sync Job is kept before it is deleted (min 60).",
+	flag.Func("job-ttl-seconds", "Seconds a finished sync Job is kept before it is deleted (default 86400, min 3600).",
 		intFlag(&jobRetention.TTLSeconds, controller.DefaultJobTTLSeconds, controller.MinJobTTLSeconds))
 	flag.Func("job-successful-history", "Successful sync Jobs kept per mirror (default 3, min 2).",
 		intFlag(&jobRetention.SuccessfulHistory, controller.DefaultJobHistoryLimit, controller.MinJobHistoryLimit))
