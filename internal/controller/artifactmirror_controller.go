@@ -330,7 +330,7 @@ func (r *ArtifactMirrorReconciler) reconcile(ctx context.Context, m *mirrorv1alp
 		ev.add(corev1.EventTypeNormal, "Created", "Reconcile", fmt.Sprintf("Created CronJob %s/%s", key.Namespace, key.Name))
 	}
 	r.setReady(m, metav1.ConditionTrue, ReasonReady, fmt.Sprintf("CronJob %s/%s mirrors to %s", key.Namespace, key.Name, targetRepo(&t, m)))
-	if err := r.syncStatus(ctx, m, gated, s.SBOM != nil, ev, applied); err != nil {
+	if err := r.syncStatus(ctx, m, gated, s.SBOM != nil, lim, ev, applied); err != nil {
 		return ctrl.Result{}, err
 	}
 	if pruneHeld {

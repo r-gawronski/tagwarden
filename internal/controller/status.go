@@ -65,13 +65,14 @@ const AnnotationApplied = "tagwarden.dev/result-applied"
 // never used to decide what a mirror may do (threat model T12).
 // For a gated mirror it also records the gate fields of the report.
 // With sbom it also records the SBOM fields of Jobs that ran the generator.
-func (r *ArtifactMirrorReconciler) syncStatus(ctx context.Context, m *mirrorv1alpha1.ArtifactMirror, gated, sbom bool, ev *pending, applied *[]appliedJob) error {
+func (r *ArtifactMirrorReconciler) syncStatus(ctx context.Context, m *mirrorv1alpha1.ArtifactMirror, gated, sbom bool, lim jobLimits, ev *pending, applied *[]appliedJob) error {
 	var jobs batchv1.JobList
 	if err := r.List(ctx, &jobs, client.InNamespace(r.Namespace),
 		client.MatchingLabels{LabelMirror: mirrorHash(m.Namespace, m.Name)}); err != nil {
 		return err
 	}
 	trackSyncStart(m, jobs.Items)
+	trackQueue(m, jobs.Items, lim, ev)
 	// last0 is the sync time already saved on the status. A sync Job that
 	// finished exactly then was recorded by an earlier reconcile whose
 	// "applied" mark the cache has not shown yet, or whose patch failed.
@@ -503,4 +504,39 @@ func missingList(sel *syncspec.Selection) string {
 		out += fmt.Sprintf(" and %d more", more)
 	}
 	return out
+}
+
+// trackQueue sets the SyncQueued condition while a sync Job of m waits for
+// a free slot, and removes it otherwise. The Event comes once, when the
+// condition turns True. A Job that is not owned by m, is finished or is
+// deleting does not count.
+func trackQueue(m *mirrorv1alpha1.ArtifactMirror, jobs []batchv1.Job, lim jobLimits, ev *pending) {
+	var waiting *batchv1.Job
+	for i := range jobs {
+		j := &jobs[i]
+		if ownedBy(j, m) && jobWaits(j) && finished(j) == nil && j.DeletionTimestamp.IsZero() && (waiting == nil || j.Name < waiting.Name) {
+			waiting = j
+		}
+	}
+	if waiting == nil {
+		meta.RemoveStatusCondition(&m.Status.Conditions, ConditionSyncQueued)
+		return
+	}
+	var caps []string
+	if lim.global > 0 {
+		caps = append(caps, fmt.Sprintf("global limit %d", lim.global))
+	}
+	if lim.perRegistry > 0 {
+		caps = append(caps, fmt.Sprintf("registry %s limit %d", lim.registry, lim.perRegistry))
+	}
+	msg := fmt.Sprintf("Job %s/%s waits for a free slot", waiting.Namespace, waiting.Name)
+	if len(caps) > 0 {
+		msg += " (" + strings.Join(caps, ", ") + ")"
+	}
+	if c := meta.FindStatusCondition(m.Status.Conditions, ConditionSyncQueued); c == nil || c.Status != metav1.ConditionTrue {
+		ev.add(corev1.EventTypeNormal, ReasonSyncQueued, "Queue", msg)
+	}
+	meta.SetStatusCondition(&m.Status.Conditions, metav1.Condition{
+		Type: ConditionSyncQueued, Status: metav1.ConditionTrue, Reason: ReasonConcurrencyLimit, Message: msg, ObservedGeneration: m.Generation,
+	})
 }

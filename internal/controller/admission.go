@@ -241,7 +241,9 @@ func (r *AdmissionReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ct
 		if err := r.Patch(ctx, j, client.RawPatch(types.MergePatchType, []byte(patch))); client.IgnoreNotFound(err) != nil {
 			return ctrl.Result{}, err
 		}
+		queueWait.WithLabelValues(registryLabel(registryOf[j.Labels[LabelTarget]])).Observe(now.Sub(j.CreationTimestamp.Time).Seconds())
 	}
+	setQueueGauges(queue, todo)
 	if len(queue)-countRunning(queue) > len(todo) {
 		return ctrl.Result{RequeueAfter: admissionRetry}, nil
 	}

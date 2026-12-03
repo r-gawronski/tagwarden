@@ -64,6 +64,9 @@ const (
 	// ConditionVulnerabilityDBReady reports on a gated target whether the
 	// server DB is younger than maxDBAge.
 	ConditionVulnerabilityDBReady = "VulnerabilityDBReady"
+	// ConditionSyncQueued is True on a mirror while one of its sync Jobs
+	// waits for a free slot under a concurrency cap.
+	ConditionSyncQueued = "SyncQueued"
 	// ConditionActive reports whether a VulnerabilityException applies.
 	ConditionActive = "Active"
 )
@@ -94,6 +97,10 @@ const (
 	ReasonLimitExceeded                = "LimitExceeded"
 	ReasonProjectReservedForAutoMirror = "ProjectReservedForAutoMirror"
 	ReasonTagMutationPolicyNotAllowed  = "TagMutationPolicyNotAllowed"
+	// ReasonConcurrencyLimit is the reason of the SyncQueued condition;
+	// ReasonSyncQueued is the Event reason.
+	ReasonConcurrencyLimit = "ConcurrencyLimit"
+	ReasonSyncQueued       = "SyncQueued"
 
 	// Vulnerability gate.
 	ReasonReported           = "Reported"

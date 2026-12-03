@@ -22,15 +22,41 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/config"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
+
+	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
 )
+
+// startAdmitter runs a fresh admitter in its own manager, as a new leader
+// would, and returns the function that stops it.
+func startAdmitter(ns string, global int32) func() {
+	GinkgoHelper()
+	mgr, err := ctrl.NewManager(cfg, ctrl.Options{
+		Scheme: scheme.Scheme, Metrics: metricsserver.Options{BindAddress: "0"}, Cache: CacheOptions(ns),
+		Controller: config.Controller{SkipNameValidation: new(true)},
+	})
+	Expect(err).NotTo(HaveOccurred())
+	Expect((&AdmissionReconciler{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Namespace: ns, MaxRunningJobs: global}).
+		SetupWithManager(mgr)).To(Succeed())
+	mctx, stop := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer GinkgoRecover()
+		defer close(done)
+		Expect(mgr.Start(mctx)).To(Succeed())
+	}()
+	return func() { stop(); <-done }
+}
 
 // The envtest API server has no Job or CronJob controller, so these specs
 // create Jobs directly and move their status by hand.
@@ -115,26 +141,6 @@ var _ = Describe("Job admission", Ordered, func() {
 		}
 		Expect(k8sClient.Status().Update(ctx, j)).To(Succeed())
 	}
-	// startAdmitter runs a fresh admitter in its own manager, as a new
-	// leader would, and returns the function that stops it.
-	startAdmitter := func(global int32) func() {
-		GinkgoHelper()
-		mgr, err := ctrl.NewManager(cfg, ctrl.Options{
-			Scheme: scheme.Scheme, Metrics: metricsserver.Options{BindAddress: "0"}, Cache: CacheOptions(ns),
-			Controller: config.Controller{SkipNameValidation: new(true)},
-		})
-		Expect(err).NotTo(HaveOccurred())
-		Expect((&AdmissionReconciler{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Namespace: ns, MaxRunningJobs: global}).
-			SetupWithManager(mgr)).To(Succeed())
-		mctx, stop := context.WithCancel(ctx)
-		done := make(chan struct{})
-		go func() {
-			defer GinkgoRecover()
-			defer close(done)
-			Expect(mgr.Start(mctx)).To(Succeed())
-		}()
-		return func() { stop(); <-done }
-	}
 	cleanup := func() {
 		Expect(k8sClient.DeleteAllOf(ctx, &batchv1.Job{}, client.InNamespace(ns), client.PropagationPolicy(metav1.DeletePropagationBackground))).To(Succeed())
 		Expect(k8sClient.DeleteAllOf(ctx, &batchv1.CronJob{}, client.InNamespace(ns))).To(Succeed())
@@ -155,7 +161,7 @@ var _ = Describe("Job admission", Ordered, func() {
 			waitingJob(n, cj, "adm-y")
 			time.Sleep(1100 * time.Millisecond)
 		}
-		stop := startAdmitter(2)
+		stop := startAdmitter(ns, 2)
 		DeferCleanup(stop)
 		Eventually(admitted(order...)).Should(Equal([]string{first, second}))
 		Consistently(admitted(order...), 2*time.Second).Should(Equal([]string{first, second}))
@@ -172,7 +178,7 @@ var _ = Describe("Job admission", Ordered, func() {
 		time.Sleep(1100 * time.Millisecond)
 		waitingJob("x-young", cj, "adm-x")
 		waitingJob("y-young", cj, "adm-y")
-		DeferCleanup(startAdmitter(0))
+		DeferCleanup(startAdmitter(ns, 0))
 		Eventually(admitted("x-old", "x-young", "y-young")).Should(Equal([]string{"x-old", "y-young"}))
 		Consistently(suspended("x-young"), 2*time.Second).Should(HaveValue(BeTrue()))
 
@@ -187,7 +193,7 @@ var _ = Describe("Job admission", Ordered, func() {
 			j.Annotations = map[string]string{AnnotationAdmitted: time.Now().UTC().Format(time.RFC3339)}
 		})
 		waitingJob("waits", cj, "adm-y")
-		DeferCleanup(startAdmitter(1))
+		DeferCleanup(startAdmitter(ns, 1))
 		Consistently(suspended("waits"), 3*time.Second).Should(HaveValue(BeTrue()))
 		Expect(get("paused").Spec.Suspend).To(HaveValue(BeTrue()))
 
@@ -208,7 +214,7 @@ var _ = Describe("Job admission", Ordered, func() {
 			j.Spec.Template = podTemplate(syncImage)
 			j.Annotations = map[string]string{AnnotationTrigger: TriggerManual}
 		})
-		DeferCleanup(startAdmitter(0))
+		DeferCleanup(startAdmitter(ns, 0))
 		for _, n := range []string{"of-gone", "of-paused", "of-upgraded"} {
 			Eventually(func() *batchv1.Job { return get(n) }).Should(BeNil(), n)
 		}
@@ -222,7 +228,7 @@ var _ = Describe("Job admission", Ordered, func() {
 		waitingJob("r1", cj, "adm-y")
 		time.Sleep(1100 * time.Millisecond)
 		waitingJob("r2", cj, "adm-y")
-		stop := startAdmitter(2)
+		stop := startAdmitter(ns, 2)
 		Eventually(admitted(names...)).Should(Equal([]string{"r1", "r2"}))
 		stop()
 
@@ -230,9 +236,61 @@ var _ = Describe("Job admission", Ordered, func() {
 		// two it finds running and admits nothing.
 		time.Sleep(1100 * time.Millisecond)
 		waitingJob("r3", cj, "adm-y")
-		DeferCleanup(startAdmitter(2))
+		DeferCleanup(startAdmitter(ns, 2))
 		Consistently(suspended("r3"), 3*time.Second).Should(HaveValue(BeTrue()))
 		finish("r2")
 		Eventually(admitted("r3")).Should(Equal([]string{"r3"}))
+	})
+})
+
+var _ = Describe("SyncQueued", func() {
+	const registry = "adm-q.example.internal:8443"
+
+	It("reports a waiting Job on the mirror until the admitter resumes it", func() {
+		createRegistryTarget("adm-q", registry, new(int32(1)))
+		m := newMirror(teamA, "queued")
+		m.Spec.TargetRef = "adm-q"
+		createMirror(m)
+		var cj batchv1.CronJob
+		Eventually(func() error { return k8sClient.Get(ctx, objectKey(m), &cj) }).Should(Succeed())
+		Expect(cj.Spec.JobTemplate.Spec.Suspend).To(HaveValue(BeTrue()))
+
+		labels, annotations := mirrorMeta(m)
+		labels[LabelTarget] = targetLabel("adm-q")
+		job := &batchv1.Job{
+			ObjectMeta: metav1.ObjectMeta{Name: objectName(m) + "-queued", Namespace: operatorNamespace, Labels: labels, Annotations: annotations,
+				OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(&cj, batchv1.SchemeGroupVersion.WithKind("CronJob"))}},
+			Spec: *cj.Spec.JobTemplate.Spec.DeepCopy(),
+		}
+		Expect(k8sClient.Create(ctx, job)).To(Succeed())
+		DeferCleanup(func() { _ = k8sClient.Delete(ctx, job, client.PropagationPolicy(metav1.DeletePropagationBackground)) })
+
+		queued := func() *metav1.Condition {
+			var got mirrorv1alpha1.ArtifactMirror
+			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(m), &got)).To(Succeed())
+			return meta.FindStatusCondition(got.Status.Conditions, ConditionSyncQueued)
+		}
+		Eventually(queued).Should(And(HaveField("Status", metav1.ConditionTrue), HaveField("Reason", ReasonConcurrencyLimit),
+			HaveField("Message", ContainSubstring("Job "+operatorNamespace+"/"+job.Name+" waits for a free slot (registry "+registry+" limit 1)"))))
+		Eventually(func() []string { return recorder.Events(teamA, m.Name) }).Should(ContainElement(ContainSubstring("Normal SyncQueued Job ")))
+
+		updateMirror(m, func(m *mirrorv1alpha1.ArtifactMirror) {
+			m.Annotations = map[string]string{mirrorv1alpha1.SyncNowAnnotation: "now"}
+		})
+		Eventually(func() string {
+			var got mirrorv1alpha1.ArtifactMirror
+			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(m), &got)).To(Succeed())
+			if r := got.Status.LastSyncRequest; r != nil {
+				return r.Message
+			}
+			return ""
+		}).Should(ContainSubstring("is waiting for a free slot"))
+
+		DeferCleanup(startAdmitter(operatorNamespace, 0))
+		Eventually(queued).Should(BeNil())
+		Eventually(func() float64 { return valueOf(jobsRunning.WithLabelValues(registry)) }).Should(BeNumerically("==", 1))
+		var d dto.Metric
+		Expect(queueWait.WithLabelValues(registry).(prometheus.Metric).Write(&d)).To(Succeed())
+		Expect(d.Histogram.GetSampleCount()).To(BeNumerically(">=", 1))
 	})
 })
