@@ -448,3 +448,29 @@ func TestDashboardJSON(t *testing.T) {
 		t.Fatalf("dashboard is not valid JSON with panels: %v", err)
 	}
 }
+
+// TestMetricsContainerPort checks that the manager declares a port named
+// metrics at metrics.port, and none when metrics are off.
+func TestMetricsContainerPort(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"default", nil, "containerPort: 8443\n          name: metrics"},
+		{"custom port", []string{"--set", "metrics.port=9000"}, "containerPort: 9000\n          name: metrics"},
+		{"disabled", []string{"--set", "metrics.enabled=false"}, ""},
+	} {
+		out, err := render(t, append(tc.args, "--show-only", "templates/manager/manager.yaml")...)
+		if err != nil {
+			t.Fatalf("%s: helm template: %v\n%s", tc.name, err, out)
+		}
+		if tc.want == "" {
+			if strings.Contains(out, "name: metrics") {
+				t.Errorf("%s: metrics port declared", tc.name)
+			}
+		} else if !strings.Contains(out, tc.want) {
+			t.Errorf("%s: want %q in\n%s", tc.name, tc.want, out)
+		}
+	}
+}

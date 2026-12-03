@@ -98,6 +98,10 @@ its pods and the Lease `7cfdf066.tagwarden.dev` in the release namespace.
 
 ## Series that appear on first use
 
+The per-mirror gauges (`selected_tags`, `last_success`, `last_result` and the
+gate and SBOM gauges) have no series after an operator restart until the
+mirror or target has reported once. Their alerts stay quiet until then.
+
 `tagwarden_scanner_start_failures_total` and `tagwarden_sbom_failures_total`
 get a series only on the first failure, and a restart starts it again. Their
 alerts therefore also fire for a series that did not exist an hour ago.

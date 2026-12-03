@@ -332,6 +332,9 @@ helm: manifests kustomize kubebuilder ## Regenerate the Helm chart in dist/chart
 	sed -i.bak 's#^        {{- range .Values.manager.args }}$$#        {{- with (include "tagwarden.trivyManagerArgs" .) }}{{ . | nindent 8 }}{{ end }}{{- range .Values.manager.args }}#' dist/chart/templates/manager/manager.yaml
 	rm dist/chart/templates/manager/manager.yaml.bak
 	grep -q 'include "tagwarden.trivyManagerArgs"' dist/chart/templates/manager/manager.yaml
+	@# Declare the metrics port only when metrics are on, at metrics.port (the Service targets it).
+	perl -0pi -e 's#        - containerPort: 8443\n          name: metrics\n          protocol: TCP\n#        {{- if .Values.metrics.enabled }}\n        - containerPort: {{ .Values.metrics.port }}\n          name: metrics\n          protocol: TCP\n        {{- end }}\n#' dist/chart/templates/manager/manager.yaml
+	grep -q 'containerPort: {{ .Values.metrics.port }}' dist/chart/templates/manager/manager.yaml
 
 # Kubernetes schemas kubeconform validates against. Tagwarden kinds are
 # checked by test/chart, CRDs come from controller-gen.
