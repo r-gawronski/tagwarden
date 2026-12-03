@@ -499,6 +499,7 @@ var _ = Describe("ArtifactMirror Controller", func() {
 		}, ReasonInvalidSpec, "include"),
 		Entry("classic Helm repository", teamA, func(m *mirrorv1alpha1.ArtifactMirror) {
 			m.Spec.Type = mirrorv1alpha1.ArtifactTypeHelmRepo
+			m.Spec.RequiredPlatforms = nil
 		}, ReasonInvalidSpec, "HelmRepo"),
 	)
 

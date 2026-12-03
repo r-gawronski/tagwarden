@@ -17,6 +17,7 @@ limitations under the License.
 package controller
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"strings"
@@ -131,6 +132,16 @@ func validMirror(name string) *mirrorv1alpha1.ArtifactMirror {
 	}
 }
 
+const chartsHost = "charts.example.com"
+
+func verification(registry mirrorv1alpha1.RegistryHost, prefix string) mirrorv1alpha1.SourceVerification {
+	return mirrorv1alpha1.SourceVerification{
+		Registry: registry, RepositoryPrefix: prefix,
+		HelmProvenance: &mirrorv1alpha1.HelmProvenance{
+			KeyringSecretRef: mirrorv1alpha1.KeyringSecretKeyRef{Name: "keyring", Key: "pubring.gpg"}},
+	}
+}
+
 var _ = Describe("API validation", func() {
 	It("accepts the samples", func() {
 		samples := map[string]client.Object{
@@ -159,6 +170,13 @@ var _ = Describe("API validation", func() {
 			Expect(k8sClient.Delete(ctx, obj)).To(Succeed())
 		},
 		Entry("full example", func(*mirrorv1alpha1.ClusterMirrorTarget) {}),
+		Entry("sourceVerification for a host and for a chart of it", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
+			o.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{
+				verification(chartsHost, ""),
+				verification(chartsHost, "stable/cert-manager"),
+				verification("other.example.com", ""),
+			}
+		}),
 		Entry("Harbor with credentialsSecretRef", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
 			o.Spec.RegistryFlavor = mirrorv1alpha1.RegistryFlavorHarbor
 		}),
@@ -232,6 +250,17 @@ var _ = Describe("API validation", func() {
 		}),
 	)
 
+	It("defaults the keyring key and the repository prefix of sourceVerification", func() {
+		obj := validTarget("defaults-verification")
+		v := verification(chartsHost, "")
+		v.HelmProvenance.KeyringSecretRef.Key = ""
+		obj.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{v}
+		Expect(k8sClient.Create(ctx, obj)).To(Succeed())
+		Expect(obj.Spec.SourceVerification[0].HelmProvenance.KeyringSecretRef.Key).To(Equal("pubring.gpg"))
+		Expect(obj.Spec.SourceVerification[0].RepositoryPrefix).To(BeEmpty())
+		Expect(k8sClient.Delete(ctx, obj)).To(Succeed())
+	})
+
 	It("defaults the CA bundle key and tag mutation policy", func() {
 		obj := validTarget("defaults-target")
 		obj.Spec.CABundleSecretRef.Key = ""
@@ -261,6 +290,11 @@ var _ = Describe("API validation", func() {
 		}),
 		Entry("nested source repository", func(o *mirrorv1alpha1.ArtifactMirror) {
 			o.Spec.Source.Repository = "library/nginx"
+		}),
+		Entry("HelmRepo with a repository path and a chart", func(o *mirrorv1alpha1.ArtifactMirror) {
+			o.Spec.Type = mirrorv1alpha1.ArtifactTypeHelmRepo
+			o.Spec.RequiredPlatforms = nil
+			o.Spec.Source = mirrorv1alpha1.Source{Registry: chartsHost, Repository: "stable/cert-manager"}
 		}),
 	)
 
@@ -315,6 +349,37 @@ var _ = Describe("API validation", func() {
 		}),
 		Entry("project without a namespace selector", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
 			o.Spec.Projects[0].NamespaceSelector = nil
+		}),
+		Entry("sourceVerification without a method", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
+			o.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{{Registry: chartsHost}}
+		}),
+		Entry("sourceVerification with an upper case prefix", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
+			o.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{verification(chartsHost, "Stable")}
+		}),
+		Entry("sourceVerification with a leading slash in the prefix", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
+			o.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{verification(chartsHost, "/stable")}
+		}),
+		Entry("sourceVerification with a scheme in the registry", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
+			o.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{verification("https://charts.example.com", "")}
+		}),
+		Entry("sourceVerification without a keyring Secret name", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
+			v := verification(chartsHost, "")
+			v.HelmProvenance.KeyringSecretRef.Name = ""
+			o.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{v}
+		}),
+		Entry("duplicate sourceVerification host", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
+			o.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{
+				verification(chartsHost, ""), verification(chartsHost, "")}
+		}),
+		Entry("duplicate sourceVerification prefix", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
+			o.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{
+				verification(chartsHost, "stable/app"), verification(chartsHost, "stable/app")}
+		}),
+		Entry("more than 50 sourceVerification entries", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
+			for i := range 51 {
+				o.Spec.SourceVerification = append(o.Spec.SourceVerification,
+					verification(chartsHost, fmt.Sprintf("p%d", i)))
+			}
 		}),
 		Entry("duplicate project", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
 			o.Spec.Projects[1].Name = o.Spec.Projects[0].Name
@@ -551,6 +616,10 @@ var _ = Describe("API validation", func() {
 			o.Spec.Schedule = "TZ=UTC 3 * * *"
 		}),
 		Entry("unknown type", func(o *mirrorv1alpha1.ArtifactMirror) { o.Spec.Type = "Foo" }),
+		Entry("requiredPlatforms with HelmRepo", func(o *mirrorv1alpha1.ArtifactMirror) {
+			o.Spec.Type = mirrorv1alpha1.ArtifactTypeHelmRepo
+			o.Spec.RequiredPlatforms = []string{"linux/amd64"}
+		}),
 		Entry("empty source repository", func(o *mirrorv1alpha1.ArtifactMirror) { o.Spec.Source.Repository = "" }),
 		Entry("upper case source repository", func(o *mirrorv1alpha1.ArtifactMirror) {
 			o.Spec.Source.Repository = "Upper"

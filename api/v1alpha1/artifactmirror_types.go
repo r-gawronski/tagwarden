@@ -34,8 +34,10 @@ const (
 	ArtifactTypeHelmRepo ArtifactType = "HelmRepo"
 )
 
-// Source is the upstream artifact. Phase 2 extends it with the fields
-// a classic Helm repository needs.
+// Source is the upstream artifact. For type HelmRepo, registry is the
+// repository host (HTTPS is implied) and repository is the repository path
+// followed by the chart name: index.yaml is read from
+// https://<registry>/<path>/index.yaml and the last segment is the chart.
 type Source struct {
 	// registry is the upstream registry as host[:port], without a scheme.
 	// It must be listed in the target's allowedSources.
@@ -130,6 +132,7 @@ type TagSelector struct {
 }
 
 // ArtifactMirrorSpec defines what to mirror, where and when.
+// +kubebuilder:validation:XValidation:rule="!has(self.type) || self.type != 'HelmRepo' || !has(self.requiredPlatforms)",message="requiredPlatforms does not apply to type HelmRepo"
 type ArtifactMirrorSpec struct {
 	// targetRef is the name of the ClusterMirrorTarget to mirror into.
 	// +kubebuilder:validation:MinLength=1
