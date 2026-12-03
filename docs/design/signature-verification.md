@@ -1,6 +1,6 @@
 # Cosign signature verification
 
-Status: Approved (2026-12-03). Backlog TW-2. Threat model T1, T3, T19,
+Status: Implemented (2026-12-03). Backlog TW-2. Threat model T1, T3, T19,
 phase 3. Builds on the `sourceVerification` list from
 `docs/design/helm-repo.md` (TW-1). Line refs are origin/main a853174.
 

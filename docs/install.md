@@ -923,6 +923,87 @@ must be able to pull from your registry. NetworkPolicies need no change
 more room for the local copy: `sbom.generator.storage` (default 20Gi) sets
 the size limit of its `emptyDir`.
 
+## Verify signatures
+
+Cosign verification needs a policy on the target
+([features](features.md#signature-verification-cosign)). Key-only policies
+need nothing else. Keyless policies need a Sigstore trusted root in a
+Secret in the operator namespace, and the date until which you vouch for it.
+
+### Create the trusted root Secret
+
+The root is public data. For the public-good Sigstore instance, fetch it on
+a connected machine with the cosign CLI. `cosign initialize` runs the TUF
+client and writes `trusted_root.json` into its cache:
+
+```sh
+cosign initialize
+kubectl create secret generic sigstore-trusted-root -n tagwarden-system \
+  --from-file=trusted_root.json=$HOME/.sigstore/root/tuf-repo-cdn.sigstore.dev/targets/trusted_root.json
+```
+
+The cache path follows `TUF_ROOT` (default `~/.sigstore/root`). For a
+private Sigstore deployment, use the `trusted_root.json` your deployment
+publishes. Reference the Secret and set the expiry on the target:
+
+```yaml
+apiVersion: mirror.tagwarden.dev/v1alpha1
+kind: ClusterMirrorTarget
+metadata: {name: registry}
+spec:
+  registry: registry.example.internal
+  credentialsSecretRef: {name: registry-push}
+  allowedSources: [ghcr.io]
+  projects:
+    - {name: shared, namespaceSelector: {}}
+  trustedRoot:
+    secretRef: {name: sigstore-trusted-root}   # <- key defaults to trusted_root.json
+    notAfter: "2027-06-01T00:00:00Z"           # <- you set it, see below
+  sourceVerification:
+    - registry: ghcr.io
+      cosign:
+        keyless:
+          - issuer: https://accounts.google.com
+            subject: keyless@projectsigstore.iam.gserviceaccount.com
+```
+
+### Choose notAfter
+
+A trusted root has no expiry of its own. `notAfter` is the date you commit to
+refresh by. Pick a date well inside the validity of the roots you fetched
+(the public-good TUF root metadata, for example, is signed for about a year)
+and put a calendar item on it. The controller warns on the
+`TrustedRootReady` message when `notAfter` is more than a year ahead. Alert
+on `tagwarden_trusted_root_not_after_timestamp_seconds` at 14 days.
+
+### Refresh
+
+Fetch a new root as above, then update the Secret and `notAfter` together.
+No operator upgrade is needed, and the Jobs read the Secret on their next
+run:
+
+```sh
+cosign initialize
+kubectl create secret generic sigstore-trusted-root -n tagwarden-system \
+  --from-file=trusted_root.json=$HOME/.sigstore/root/tuf-repo-cdn.sigstore.dev/targets/trusted_root.json \
+  --dry-run=client -o yaml | kubectl apply -f -
+kubectl patch clustermirrortarget registry --type merge \
+  -p '{"spec":{"trustedRoot":{"notAfter":"2027-12-01T00:00:00Z"}}}'
+```
+
+After `notAfter` keyless checks fail with `TrustedRootExpired` and the target
+shows `TrustedRootReady=False`, reason `Expired`. Key-based checks keep
+working.
+
+### Stricter identities in a consumer cluster
+
+Tagwarden applies one policy per source, so every mirror of a source shares
+it. A cluster that wants a narrower signer than the target allows checks it
+at admission, because the signatures are copied with each image. For
+example, with Kyverno `verifyImages` or sigstore policy-controller, require
+the identity of one workflow for the images of one team. Tagwarden does not
+change the digest, so the check sees the original signature.
+
 ## Prune tags a mirror no longer selects
 
 Prune is opt-in: `spec.tags.prune: true` on an `ArtifactMirror`. It is off
