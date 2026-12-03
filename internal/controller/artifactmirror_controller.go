@@ -161,9 +161,7 @@ func (r *ArtifactMirrorReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 		}
 	}
 	r.markApplied(ctx, applied)
-	if t := m.Status.LastSuccessfulSyncTime; t != nil {
-		lastSuccess.WithLabelValues(m.Namespace, m.Name).Set(float64(t.Unix()))
-	}
+	trackMirror(&m)
 	// Events follow the status they describe, so a failed update does not
 	// leave an Event for a state that was never recorded.
 	for _, e := range ev {

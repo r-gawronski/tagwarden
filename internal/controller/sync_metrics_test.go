@@ -89,13 +89,36 @@ func TestSyncOutcomeMetrics(t *testing.T) {
 		t.Errorf("duration series %d", got)
 	}
 
-	lastSuccess.WithLabelValues(ns, name).Set(1)
-	all := func() int {
-		return seriesCount(syncRuns) + seriesCount(syncDuration) + seriesCount(syncTagsCopied) + seriesCount(lastSuccess)
-	}
-	n := all()
 	forgetMirror(ns, name)
-	if got := all(); got != n-5 { // 2 runs, duration, tags copied, last success
-		t.Errorf("%d series after forgetMirror, want %d", got, n-5)
+	all := func() int {
+		return seriesCount(syncRuns) + seriesCount(syncDuration) + seriesCount(syncTagsCopied) +
+			seriesCount(lastSuccess) + seriesCount(scheduleInterval)
+	}
+	base := all()
+
+	ts := metav1.NewTime(t0)
+	m.Spec.Schedule = "0 */6 * * *"
+	m.Status.LastSuccessfulSyncTime = &ts
+	trackMirror(m)
+	// 5 run series at 0, last success, interval.
+	if got := all(); got != base+7 {
+		t.Errorf("%d series after trackMirror, want %d", got, base+7)
+	}
+	if got := valueOf(scheduleInterval.WithLabelValues(ns, name)); got != 6*3600 {
+		t.Errorf("interval %v", got)
+	}
+	if got := valueOf(syncRuns.WithLabelValues(ns, name, ReasonCrashed)); got != 0 {
+		t.Errorf("crashed %v, want 0", got)
+	}
+
+	m.Spec.Suspend = true
+	trackMirror(m)
+	if got := all(); got != base+5 {
+		t.Errorf("%d series for a suspended mirror, want %d", got, base+5)
+	}
+
+	forgetMirror(ns, name)
+	if got := all(); got != base {
+		t.Errorf("%d series after forgetMirror, want %d", got, base)
 	}
 }

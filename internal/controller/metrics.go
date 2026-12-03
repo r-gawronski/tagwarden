@@ -17,8 +17,13 @@ limitations under the License.
 package controller
 
 import (
+	"math"
+	"time"
+
 	"github.com/prometheus/client_golang/prometheus"
 	"sigs.k8s.io/controller-runtime/pkg/metrics"
+
+	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
 )
 
 // labelTarget is the ClusterMirrorTarget label of the target metrics.
@@ -61,8 +66,8 @@ var selectedTags = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 
 var mirrorLabels = []string{"namespace", "mirror"}
 
-// Sync outcome metrics. Series per mirror: runs (one per result seen, at
-// most 6), tags copied, last success, and one histogram (12 series).
+// Sync outcome metrics. Series per mirror: runs (5 results plus gate
+// reasons), tags copied, last success, and one histogram (12 series).
 var (
 	syncRuns = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "tagwarden_sync_runs_total",
@@ -81,12 +86,44 @@ var (
 		Name: "tagwarden_mirror_last_success_timestamp_seconds",
 		Help: "Unix time the last successful sync Job of an ArtifactMirror finished (status.lastSuccessfulSyncTime). Absent until the first success. Alert on time() - this > N.",
 	}, mirrorLabels)
+	scheduleInterval = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "tagwarden_mirror_schedule_interval_seconds",
+		Help: "Shortest gap in seconds between two runs of the schedule of an ArtifactMirror. Absent while the mirror is suspended. Alert on time() - tagwarden_mirror_last_success_timestamp_seconds > N * this.",
+	}, mirrorLabels)
 )
+
+// syncResults are the results counted per mirror, created at 0 so that
+// increase() sees the first failure. Gate reasons appear when they occur.
+var syncResults = []string{ReasonSynced, ReasonNoTagsSelected, ReasonSyncFailed, ReasonConfigRejected, ReasonCrashed}
+
+// trackMirror creates the series of a mirror at 0 and sets its schedule
+// interval (exact from one hour up, else the first gap below it); a suspended mirror loses its time based series so they cannot
+// alert.
+func trackMirror(m *mirrorv1alpha1.ArtifactMirror) {
+	for _, r := range syncResults {
+		syncRuns.WithLabelValues(m.Namespace, m.Name, r)
+	}
+	if m.Spec.Suspend {
+		lastSuccess.DeleteLabelValues(m.Namespace, m.Name)
+		scheduleInterval.DeleteLabelValues(m.Namespace, m.Name)
+		return
+	}
+	if t := m.Status.LastSuccessfulSyncTime; t != nil {
+		lastSuccess.WithLabelValues(m.Namespace, m.Name).Set(float64(t.Unix()))
+	}
+	// An invalid schedule is refused by checkLimits; nothing to report then.
+	if gap, err := cachedMinGap(m.Spec.Schedule, time.Now().UTC(), time.Hour); err == nil && gap != time.Duration(math.MaxInt64) {
+		scheduleInterval.WithLabelValues(m.Namespace, m.Name).Set(gap.Seconds())
+	} else {
+		scheduleInterval.DeleteLabelValues(m.Namespace, m.Name)
+	}
+}
 
 // forgetMirror drops every per-mirror series.
 func forgetMirror(ns, name string) {
 	selectedTags.DeleteLabelValues(ns, name)
 	lastSuccess.DeleteLabelValues(ns, name)
+	scheduleInterval.DeleteLabelValues(ns, name)
 	syncDuration.DeleteLabelValues(ns, name)
 	syncTagsCopied.DeleteLabelValues(ns, name)
 	syncRuns.DeletePartialMatch(prometheus.Labels{"namespace": ns, "mirror": name})
@@ -94,5 +131,5 @@ func forgetMirror(ns, name string) {
 
 func init() {
 	metrics.Registry.MustRegister(gateUnscanned, sbomNotConfigured, sbomFailures, scannerStartFailures, selectedTags,
-		syncRuns, syncDuration, syncTagsCopied, lastSuccess)
+		syncRuns, syncDuration, syncTagsCopied, lastSuccess, scheduleInterval)
 }

@@ -893,13 +893,14 @@ Sync outcome metrics, all labelled `namespace` and `mirror`:
 | `tagwarden_sync_runs_total{result}` | counter | Finished sync Jobs by Synced reason: `Synced`, `NoTagsSelected`, `SyncFailed`, `ConfigRejected`, `Crashed`, or a gate reason. Re-scans are not counted. |
 | `tagwarden_sync_duration_seconds` | histogram | Start to finish of a sync Job, 5 s to about 43 min. |
 | `tagwarden_sync_tags_copied_total` | counter | Tags copied, from the Job report. |
-| `tagwarden_mirror_last_success_timestamp_seconds` | gauge | `status.lastSuccessfulSyncTime` as Unix time. Absent until the first success. |
+| `tagwarden_mirror_last_success_timestamp_seconds` | gauge | `status.lastSuccessfulSyncTime` as Unix time. Absent until the first success and while the mirror is suspended. |
+| `tagwarden_mirror_schedule_interval_seconds` | gauge | Shortest gap between two runs of the schedule. Absent while suspended. |
 
-Each Job is counted once, after its result is saved to the status. The report
+The five run results are created at 0 when a mirror is first reconciled, so `increase()` sees the first failure, also after a leader change. Each Job is counted once, after its result is saved to the status. The report
 carries no byte count, so there is no bytes metric. Cardinality per mirror:
-at most 6 run series, 12 histogram series, 2 more. The series of a deleted
+5 run series plus one per gate reason seen, 12 histogram series, 3 more. The series of a deleted
 mirror are removed. Alert on a stalled mirror with
-`time() - tagwarden_mirror_last_success_timestamp_seconds > 86400`.
+`time() - tagwarden_mirror_last_success_timestamp_seconds > 3 * tagwarden_mirror_schedule_interval_seconds`.
 
 ### Argo CD integration
 
