@@ -21,16 +21,13 @@ spec:
   - name: tagwarden
     rules:
     - alert: TagwardenSyncFailing
-      expr: |
-        sum by (namespace, mirror) (increase(tagwarden_sync_runs_total{result=~"{{ $fail }}"}[{{ $r.failureWindow }}])) > 0
-        unless
-        sum by (namespace, mirror) (increase(tagwarden_sync_runs_total{result!~"{{ $fail }}"}[{{ $r.failureWindow }}])) > 0
+      expr: max by (namespace, mirror, result) (tagwarden_mirror_last_result{result=~"{{ $fail }}"}) == 1
       for: {{ $r.for }}
       labels:
         severity: warning
       annotations:
         summary: {{ `Mirror {{ $labels.namespace }}/{{ $labels.mirror }} sync is failing` | quote }}
-        description: {{ printf `Sync Jobs of ArtifactMirror {{ $labels.namespace }}/{{ $labels.mirror }} failed and none succeeded in the last %s. See the Synced condition and the Job logs.` $r.failureWindow | quote }}
+        description: {{ `The last sync Job of ArtifactMirror {{ $labels.namespace }}/{{ $labels.mirror }} failed ({{ $labels.result }}). The alert clears with the next run that does not fail. See the Synced condition and the Job logs.` | quote }}
         runbook_url: {{ printf "%s#tagwardensyncfailing" $r.runbookUrl | quote }}
     - alert: TagwardenNoRecentSuccess
       expr: |
@@ -63,7 +60,10 @@ spec:
         description: Mirrors of the target are copied unscanned (onScanError Report) or not at all (Block).
         runbook_url: {{ printf "%s#tagwardenvulnerabilitygateunscanned" $r.runbookUrl | quote }}
     - alert: TagwardenScannerStartFailures
-      expr: sum by (target, reason) (increase(tagwarden_scanner_start_failures_total[1h])) > 0
+      expr: |
+        sum by (target, reason) (increase(tagwarden_scanner_start_failures_total[1h])) > 0
+        or
+        sum by (target, reason) (tagwarden_scanner_start_failures_total unless tagwarden_scanner_start_failures_total offset 1h)
       labels:
         severity: warning
       annotations:
@@ -71,7 +71,10 @@ spec:
         description: Gated sync Jobs were deleted because the scanner did not start. Nothing was copied by those runs.
         runbook_url: {{ printf "%s#tagwardenscannerstartfailures" $r.runbookUrl | quote }}
     - alert: TagwardenSBOMFailures
-      expr: sum by (target, reason) (increase(tagwarden_sbom_failures_total[1h])) > 0
+      expr: |
+        sum by (target, reason) (increase(tagwarden_sbom_failures_total[1h])) > 0
+        or
+        sum by (target, reason) (tagwarden_sbom_failures_total unless tagwarden_sbom_failures_total offset 1h)
       labels:
         severity: warning
       annotations:
@@ -87,4 +90,15 @@ spec:
         summary: {{ `Target {{ $labels.target }} has an SBOM policy but no generator image` | quote }}
         description: Set spec.sbom.generator on the target or enable trivy in the chart.
         runbook_url: {{ printf "%s#tagwardensbomnotconfigured" $r.runbookUrl | quote }}
+{{- if $.Values.prometheus.enabled }}
+    - alert: TagwardenOperatorDown
+      expr: absent(max(leader_election_master_status{namespace={{ .Release.Namespace | quote }}, name="7cfdf066.tagwarden.dev"}) == 1)
+      for: 10m
+      labels:
+        severity: critical
+      annotations:
+        summary: Tagwarden has no leader
+        description: No Tagwarden pod is scraped or none holds the leader lease. Nothing syncs and the other alerts stay silent.
+        runbook_url: {{ printf "%s#tagwardenoperatordown" $r.runbookUrl | quote }}
+{{- end }}
 {{- end }}

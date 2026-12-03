@@ -4,61 +4,76 @@ rule_files:
   - rules.yaml
 evaluation_interval: 1m
 tests:
-  # A mirror that never succeeded has no last-success series. The failure
-  # counter is born at 0 (pre-created), so the first failure is an increase.
+  # State based: a mirror that never succeeded (no last-success series) alerts
+  # on its first failure, and the alert clears with the next non-failure run.
   - name: first failure of a mirror that never succeeded
     interval: 1m
     input_series:
-      - series: 'tagwarden_sync_runs_total{namespace="ns",mirror="a",result="SyncFailed",pod="p1"}'
-        values: "0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1"
-      - series: 'tagwarden_sync_runs_total{namespace="ns",mirror="a",result="Synced",pod="p1"}'
-        values: "0x39"
+      - series: 'tagwarden_mirror_last_result{namespace="ns",mirror="a",result="SyncFailed",pod="p1"}'
+        values: "_ _ _ 1x37"
     alert_rule_test:
       - eval_time: 10m
         alertname: TagwardenSyncFailing
       - eval_time: 25m
         alertname: TagwardenSyncFailing
         exp_alerts:
-          - exp_labels: {severity: warning, namespace: ns, mirror: a}
+          - exp_labels: {severity: warning, namespace: ns, mirror: a, result: SyncFailed}
             exp_annotations:
               summary: "Mirror ns/a sync is failing"
-              description: "Sync Jobs of ArtifactMirror ns/a failed and none succeeded in the last 6h. See the Synced condition and the Job logs."
+              description: "The last sync Job of ArtifactMirror ns/a failed (SyncFailed). The alert clears with the next run that does not fail. See the Synced condition and the Job logs."
               runbook_url: "https://github.com/r-gawronski/tagwarden/blob/main/docs/alerts.md#tagwardensyncfailing"
-  - name: a later success clears the failing alert
+  - name: recovery clears the failing alert
     interval: 1m
     input_series:
-      - series: 'tagwarden_sync_runs_total{namespace="ns",mirror="a",result="Crashed"}'
-        values: "0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1"
-      - series: 'tagwarden_sync_runs_total{namespace="ns",mirror="a",result="Synced"}'
-        values: "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1"
+      - series: 'tagwarden_mirror_last_result{namespace="ns",mirror="a",result="Crashed"}'
+        values: "1x30 _x10"
+      - series: 'tagwarden_mirror_last_result{namespace="ns",mirror="a",result="Synced"}'
+        values: "_x31 1x9"
     alert_rule_test:
       - eval_time: 25m
         alertname: TagwardenSyncFailing
         exp_alerts:
-          - exp_labels: {severity: warning, namespace: ns, mirror: a}
+          - exp_labels: {severity: warning, namespace: ns, mirror: a, result: Crashed}
             exp_annotations:
               summary: "Mirror ns/a sync is failing"
-              description: "Sync Jobs of ArtifactMirror ns/a failed and none succeeded in the last 6h. See the Synced condition and the Job logs."
+              description: "The last sync Job of ArtifactMirror ns/a failed (Crashed). The alert clears with the next run that does not fail. See the Synced condition and the Job logs."
               runbook_url: "https://github.com/r-gawronski/tagwarden/blob/main/docs/alerts.md#tagwardensyncfailing"
-      - eval_time: 39m
+      - eval_time: 38m
         alertname: TagwardenSyncFailing
-  # Leader change: the old pod's series ends, the new pod's counters restart at 0.
-  - name: counter restart after a leader change still counts a failure once
+  - name: failing state survives a leader change
     interval: 1m
     input_series:
-      - series: 'tagwarden_sync_runs_total{namespace="ns",mirror="a",result="SyncFailed",pod="p1"}'
-        values: "0 0 0 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _"
-      - series: 'tagwarden_sync_runs_total{namespace="ns",mirror="a",result="SyncFailed",pod="p2"}'
-        values: "_ _ _ 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1"
+      - series: 'tagwarden_mirror_last_result{namespace="ns",mirror="a",result="SyncFailed",pod="p1"}'
+        values: "1x20 _x20"
+      - series: 'tagwarden_mirror_last_result{namespace="ns",mirror="a",result="SyncFailed",pod="p2"}'
+        values: "_x20 1x20"
     alert_rule_test:
-      - eval_time: 30m
+      - eval_time: 18m
         alertname: TagwardenSyncFailing
         exp_alerts:
-          - exp_labels: {severity: warning, namespace: ns, mirror: a}
+          - exp_labels: {severity: warning, namespace: ns, mirror: a, result: SyncFailed}
             exp_annotations:
               summary: "Mirror ns/a sync is failing"
-              description: "Sync Jobs of ArtifactMirror ns/a failed and none succeeded in the last 6h. See the Synced condition and the Job logs."
+              description: "The last sync Job of ArtifactMirror ns/a failed (SyncFailed). The alert clears with the next run that does not fail. See the Synced condition and the Job logs."
               runbook_url: "https://github.com/r-gawronski/tagwarden/blob/main/docs/alerts.md#tagwardensyncfailing"
+      - eval_time: 35m
+        alertname: TagwardenSyncFailing
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: ns, mirror: a, result: SyncFailed}
+            exp_annotations:
+              summary: "Mirror ns/a sync is failing"
+              description: "The last sync Job of ArtifactMirror ns/a failed (SyncFailed). The alert clears with the next run that does not fail. See the Synced condition and the Job logs."
+              runbook_url: "https://github.com/r-gawronski/tagwarden/blob/main/docs/alerts.md#tagwardensyncfailing"
+  - name: a suspended mirror and a non-failure result are silent
+    interval: 1m
+    input_series:
+      - series: 'tagwarden_mirror_last_result{namespace="ns",mirror="ok",result="Truncated"}'
+        values: "1x30"
+      - series: 'tagwarden_mirror_last_result{namespace="ns",mirror="paused",result="SyncFailed"}'
+        values: "_x30"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: TagwardenSyncFailing
   - name: no recent success scales with the schedule gap
     interval: 1m
     input_series:
@@ -158,5 +173,45 @@ tests:
               runbook_url: "https://github.com/r-gawronski/tagwarden/blob/main/docs/alerts.md#tagwardenscannerstartfailures"
       - eval_time: 90m
         alertname: TagwardenScannerStartFailures
+  # A series born at its first Inc has no earlier sample, so increase() misses
+  # it; the "unless offset" arm catches it for the first hour.
+  - name: counter series that appears already at 1
+    interval: 1m
+    input_series:
+      - series: 'tagwarden_scanner_start_failures_total{target="t1",reason="ErrImagePull"}'
+        values: "_x5 1x120"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: TagwardenScannerStartFailures
+        exp_alerts:
+          - exp_labels: {severity: warning, target: t1, reason: ErrImagePull}
+            exp_annotations:
+              summary: "Scanner sidecar of target t1 fails to start (reason ErrImagePull)"
+              description: "Gated sync Jobs were deleted because the scanner did not start. Nothing was copied by those runs."
+              runbook_url: "https://github.com/r-gawronski/tagwarden/blob/main/docs/alerts.md#tagwardenscannerstartfailures"
+      - eval_time: 100m
+        alertname: TagwardenScannerStartFailures
       - eval_time: 5m
         alertname: TagwardenSBOMFailures
+  # The follower reports 0, the leader 1; when the leader vanishes and nobody
+  # takes over (or nothing is scraped) the alert fires after 10m.
+  - name: operator down and leader lease
+    interval: 1m
+    input_series:
+      - series: 'leader_election_master_status{namespace="tagwarden-system",name="7cfdf066.tagwarden.dev",pod="p1"}'
+        values: "1x20 _x40"
+      - series: 'leader_election_master_status{namespace="tagwarden-system",name="7cfdf066.tagwarden.dev",pod="p2"}'
+        values: "0x60"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: TagwardenOperatorDown
+      - eval_time: 25m
+        alertname: TagwardenOperatorDown
+      - eval_time: 40m
+        alertname: TagwardenOperatorDown
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "Tagwarden has no leader"
+              description: "No Tagwarden pod is scraped or none holds the leader lease. Nothing syncs and the other alerts stay silent."
+              runbook_url: "https://github.com/r-gawronski/tagwarden/blob/main/docs/alerts.md#tagwardenoperatordown"

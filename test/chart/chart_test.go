@@ -397,7 +397,7 @@ func TestPrometheusRules(t *testing.T) {
 			t.Skip("promtool not found; set PROMTOOL or run make chart-check")
 		}
 	}
-	out, err := render(t, "--set", "prometheus.rules.enabled=true", "--show-only", "templates/prometheus/prometheus-rule.yaml")
+	out, err := render(t, "--set", "prometheus.enabled=true", "--set", "prometheus.rules.enabled=true", "--show-only", "templates/prometheus/prometheus-rule.yaml")
 	if err != nil {
 		t.Fatalf("helm template: %v\n%s", err, out)
 	}

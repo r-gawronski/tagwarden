@@ -38,10 +38,12 @@ All alerts carry `severity: warning` and a `runbook_url` that points here.
 
 ### TagwardenSyncFailing
 
-A mirror had a failed sync (`SyncFailed`, `Crashed`, `ConfigRejected`,
-`DBStale` or `VersionMismatch`) and no other result within
-`prometheus.rules.failureWindow`. It also covers a mirror that never
-succeeded, which has no last-success series.
+The last sync of a mirror ended in a failure (`SyncFailed`, `Crashed`,
+`ConfigRejected`, `DBStale` or `VersionMismatch`, from
+`tagwarden_mirror_last_result`). The alert reads state, not counter changes:
+it fires for a mirror that never succeeded, survives restarts and leader
+changes, and clears with the next run that does not fail. Suspended mirrors
+are not reported.
 
 Look at `kubectl describe artifactmirror <name>` (condition `Synced`, its
 reason names the failure) and the logs of the last sync Job. `ConfigRejected`
@@ -84,6 +86,21 @@ the policy requires an SBOM.
 
 A target has an SBOM policy (`PreferUpstream` or `Generate`) but no generator
 image. Set `spec.sbom.generator` on the target or enable `trivy` in the chart.
+
+### TagwardenOperatorDown
+
+No Tagwarden pod is scraped, or none holds the leader lease
+(`leader_election_master_status`), for 10 minutes. Every other alert needs
+series the operator exports, so this one covers the operator being gone.
+It is rendered only when the ServiceMonitor is on (`prometheus.enabled`),
+because other scrapers label the namespace differently. Check the Deployment,
+its pods and the Lease `7cfdf066.tagwarden.dev` in the release namespace.
+
+## Series that appear on first use
+
+`tagwarden_scanner_start_failures_total` and `tagwarden_sbom_failures_total`
+get a series only on the first failure, and a restart starts it again. Their
+alerts therefore also fire for a series that did not exist an hour ago.
 
 ## Tests
 

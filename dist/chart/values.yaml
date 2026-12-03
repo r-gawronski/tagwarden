@@ -193,10 +193,7 @@ prometheus:
     ## TagwardenNoRecentSuccess: alert when no sync succeeded for this many
     ## times the longest gap of the mirror's schedule.
     noSuccessRuns: 3
-    ## TagwardenSyncFailing: a mirror failed and did not succeed within this
-    ## window. Set it above the longest gap of your schedules.
-    failureWindow: 6h
-    ## Failing and gauge alerts must hold this long before they fire.
+    ## Failing, no-success and gauge alerts must hold this long before they fire.
     for: 15m
 
   ## Grafana dashboard in a ConfigMap, picked up by the Grafana sidecar.

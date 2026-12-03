@@ -340,6 +340,8 @@ CHART_API_VERSIONS = --api-versions mirror.tagwarden.dev/v1alpha1
 
 # promtool runs the PrometheusRule unit tests. The release tarball is checked
 # against test/chart/promtool.sha256 (from the release's sha256sums.txt).
+# To bump: change PROMETHEUS_VERSION and replace the four sums in that file
+# with the new release's. Nothing updates them automatically.
 PROMETHEUS_VERSION ?= 3.16.0
 PROMTOOL ?= $(LOCALBIN)/promtool-$(PROMETHEUS_VERSION)
 
