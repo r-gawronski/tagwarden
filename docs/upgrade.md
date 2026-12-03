@@ -176,6 +176,13 @@ name, or `Waiting for the CRD to store v1` when the CRDs were not applied yet),
 and the manager tries again every 10 minutes. See
 [troubleshooting](troubleshooting.md#storedversions-still-lists-v1alpha1).
 
+Right after the upgrade, kubectl may still pick `v1alpha1` from its discovery
+cache and print the deprecation warning on a plain `kubectl get artifactmirror`.
+The objects are the same either way. The cache refreshes on its own within
+hours; to refresh it now, run `kubectl api-resources` or remove
+`~/.kube/cache/discovery`. Change the `apiVersion` of your manifests and GitOps
+sources to `mirror.tagwarden.dev/v1`.
+
 Rollback inside 1.x works. Downgrade from 1.x to 0.x is not supported: once an
 object is stored as `v1`, the API server refuses the 0.x CRD, which has no
 `v1`. Before the upgrade to 1.0.0, save your objects:
