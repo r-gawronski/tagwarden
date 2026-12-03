@@ -22,6 +22,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"k8s.io/apimachinery/pkg/api/equality"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -73,15 +74,25 @@ var _ = Describe("API versions", func() {
 			}).Should(Succeed())
 			Eventually(func() error {
 				cur := alphaGet(u, kind)
-				Expect(unstructured.SetNestedField(cur.Object, int64(7), "status", "observedGeneration")).To(Succeed())
+				// The controller owns its own condition types and leaves others alone.
+				cond := map[string]any{"type": "RoundTrip", "status": "True", "reason": "Test",
+					"message": "written through v1alpha1", "lastTransitionTime": metav1.Now().UTC().Format(time.RFC3339)}
+				conds, _, _ := unstructured.NestedSlice(cur.Object, "status", "conditions")
+				Expect(unstructured.SetNestedSlice(cur.Object, append(conds, cond), "status", "conditions")).To(Succeed())
 				return k8sClient.Status().Update(ctx, cur)
 			}).Should(Succeed())
-			Eventually(func() int64 {
+			Eventually(func() []string {
 				Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(u), got)).To(Succeed())
 				m, _ := runtime.DefaultUnstructuredConverter.ToUnstructured(got)
-				v, _, _ := unstructured.NestedInt64(m, "status", "observedGeneration")
-				return v
-			}, 10*time.Second).Should(Equal(int64(7)))
+				conds, _, _ := unstructured.NestedSlice(m, "status", "conditions")
+				var out []string
+				for _, c := range conds {
+					if cm, ok := c.(map[string]any); ok && cm["type"] == "RoundTrip" {
+						out = append(out, cm["message"].(string))
+					}
+				}
+				return out
+			}, 10*time.Second).Should(ConsistOf("written through v1alpha1"))
 			Expect(got.GetLabels()).To(HaveKeyWithValue("example.com/round-trip", "alpha"))
 
 			By("writing a label through v1, reading through v1alpha1")
