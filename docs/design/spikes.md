@@ -549,3 +549,109 @@ required.
 4. Trusted root path for the refresh docs:
    `~/.sigstore/root/tuf-repo-cdn.sigstore.dev/targets/trusted_root.json`
    after `cosign initialize`.
+
+## SBOM attestations: key-signed in-toto statements as bundle referrers (TW-3, step 8a) -- WORKS with cosign and Kyverno, NOT with policy-controller
+
+Checked on 2026-12-03 in a throwaway module (sigstore-go v1.3.0) and a
+local kind cluster (kind v0.33.0). Nothing ran on the dev cluster.
+
+### Setup
+
+- Registry: distribution 3.1.2 (`registry:3`, no referrers API, so go-containerregistry
+  and cosign use the `sha256-<hex>` fallback index) and zot v2.1.23
+  (referrers API, distribution-spec 1.1.1). Both on localhost; the first
+  also on the kind network, so the admission webhooks pull from it over HTTP
+  (go-containerregistry takes RFC 1918 addresses as plain HTTP).
+- Key: `cosign generate-key-pair` (cosign v3.1.4), file type
+  `ENCRYPTED SIGSTORE PRIVATE KEY`, ECDSA P-256.
+- Producer: the scratch program builds an in-toto Statement
+  (`https://in-toto.io/Statement/v1`, subject = the image digest,
+  predicate type `https://cyclonedx.org/bom`, predicate = the SBOM JSON),
+  signs it with `sign.Bundle(&sign.DSSEData{PayloadType:
+  "application/vnd.in-toto+json"}, keypair, sign.BundleOptions{})` and
+  pushes it as an OCI 1.1 referrer. The keypair is a 30-line adapter over
+  a loaded `*ecdsa.PrivateKey`: hint = base64 of the SHA-256 of the PKIX
+  public key, algorithm `PKIX_ECDSA_P256_SHA_256`, `SignData` hashes with
+  SHA-256 and signs ASN.1. No Fulcio, Rekor or TSA options.
+- Referrer layout, as `cosign attest` v3 writes it: manifest
+  `artifactType` and the one layer `application/vnd.dev.sigstore.bundle.v0.3+json`,
+  empty config `application/vnd.oci.empty.v1+json`, annotations
+  `dev.sigstore.bundle.content: dsse-envelope` and
+  `dev.sigstore.bundle.predicateType: <predicate type>` (plus ours:
+  `dev.tagwarden.attestation`, `dev.tagwarden.signing.key`). The bundle JSON
+  has `verificationMaterial.publicKey.hint` and `dsseEnvelope`, no
+  certificate, no tlog entry.
+- cosign v3.1.4 reference run: `cosign attest --yes --key cosign.key
+  --predicate bom.json --type cyclonedx --signing-config sc.json <image>@<digest>`,
+  where `sc.json` is the output of `cosign signing-config create` with no
+  services. `--tlog-upload=false` is refused together with the default
+  signing config, so a signing config without a log is the way. It writes the
+  referrer above, with an in-toto Statement v0.1 body.
+
+### Results
+
+| Check | Result |
+|-------|--------|
+| `sign.Bundle` + `DSSEData` with a plain key | Works. The bundle has only the key hint. |
+| Referrer pushed to distribution 3.1.2 (fallback index) and zot v2.1.23 (referrers API) | Works. zot lists it under `artifactType` `application/vnd.dev.sigstore.bundle.v0.3+json`. |
+| `cosign verify-attestation --key cosign.pub --type cyclonedx --insecure-ignore-tlog=true` v3.1.4 | Passes for our Statement v1 bundle and for cosign's own Statement v0.1 bundle, on both registries. |
+| `ENCRYPTED SIGSTORE PRIVATE KEY` from cosign decrypts with `go-securesystemslib/encrypted` | Yes. The package is in the dependency closure of `sigstore-go/pkg/sign` (`go list -deps`), so no new module; `golang.org/x/crypto` is already required by sigstore-go. Confirm with `go mod why` in the real PR. |
+| Kyverno v1.20.0 (chart 3.10.0), `ImageValidatingPolicy` (`policies.kyverno.io/v1`) | Admits the attested image (Statement v1 and cosign's v0.1), refuses the unattested one, one attested only by another key, and one with only a SPDX attestation. |
+| Kyverno v1.19.2 (chart 3.9.2), `ImageValidatingPolicy` v1beta1 | Same result as 1.20.0. |
+| Kyverno v1.19.2, legacy `ClusterPolicy` `verifyImages[].attestations` | Refuses the attested image ("no matching attestations"), also with `rekor.ignoreTlog`. The same policy admits an image with a legacy `sha256-<hex>.att` tag, so the policy is valid and the bundle referrer is what it cannot read. |
+| Kyverno v1.20.0, legacy `ClusterPolicy` | Cannot be created at all: the admission webhook says v1.20 removed execution of `kyverno.io` policy types. |
+| policy-controller v0.13.1 (chart 0.10.8) and v0.15.1 (latest), `ClusterImagePolicy` with `key.data` and `attestations[].predicateType: cyclonedx` | Refuses the bundle referrer ("no matching attestations"). Admits an image with a legacy `.att` tag under the same policy. v0.15.1 lists OCI 1.1 referrers (PR 1894) but does not read the bundle v0.3 layout; issue 1958 (key-based signatures made with cosign v3) is open. |
+| Harbor | Not tested: the instance was not reachable from the test machine. The referrer is a plain OCI 1.1 image manifest with `subject`, like the SBOM referrers already pushed there, so no new registry feature is needed; recheck in the e2e step. |
+
+Kyverno policy that passed (v1.20.0; the key is the PEM public key from
+`cosign.pub`, indented under `data: |`):
+
+```yaml
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata: {name: sbom-intoto}
+spec:
+  validationActions: [Deny]
+  matchConstraints:
+    resourceRules:
+      - {apiGroups: [""], apiVersions: [v1], operations: [CREATE], resources: [pods]}
+  matchImageReferences:
+    - glob: "registry.example.internal/*"
+  attestors:
+    - name: key
+      cosign:
+        key: {data: "<PEM public key>"}
+        ctlog: {insecureIgnoreTlog: true, insecureIgnoreSCT: true}
+  attestations:
+    - name: cdx
+      intoto: {type: https://cyclonedx.org/bom}
+  validations:
+    - expression: >-
+        images.containers.map(image, verifyAttestationSignatures(image, attestations.cdx, [attestors.key])).all(e, e > 0)
+      message: no valid signed CycloneDX attestation
+```
+
+The `referrer: {type: ...}` variant of `attestations` fails with
+"cosgin verifier only supports intoto referrers" (sic): use `intoto`, which
+finds the bundle referrer.
+
+### Consequences for the design
+
+1. Keep the format: Statement v1 in a DSSE bundle v0.3 referrer. cosign
+   v3 and Kyverno 1.19 and later (through `ImageValidatingPolicy`) read it.
+2. policy-controller (up to v0.15.1) cannot read it. The docs say so. Do not
+   fall back to `.att` (the decision stands: Tagwarden copies upstream `.att`
+   tags and would overwrite its own). Revisit when issue 1958 or a bundle
+   reader lands.
+3. The consumer docs show `ImageValidatingPolicy`, not the legacy
+   `ClusterPolicy`. Kyverno before 1.19 is not tested; state "1.19 or later".
+4. The design lists the Kyverno `ClusterPolicy` form (`verifyImages`) and the
+   `ctlog.ignoreSCT` and `rekor.ignoreTlog` settings: replace them with the
+   `ImageValidatingPolicy` above, whose attestor sets
+   `ctlog.insecureIgnoreTlog` and `insecureIgnoreSCT`.
+5. The Statement version is ours to choose. Use v1 as decided; cosign v3.1.4
+   still writes v0.1 and both verify.
+6. Index-level copies: attach the attestation to the index digest too, as
+   decided. The spike checked a single-platform image only; Kyverno resolves a
+   pod image to the digest in the pod spec, so the index case is covered by the
+   same code path, but the e2e should confirm it.
