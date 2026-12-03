@@ -17,10 +17,10 @@ tests:
       - eval_time: 25m
         alertname: TagwardenSyncFailing
         exp_alerts:
-          - exp_labels: {severity: warning, namespace: ns, mirror: a, result: SyncFailed}
+          - exp_labels: {severity: warning, namespace: ns, mirror: a}
             exp_annotations:
               summary: "Mirror ns/a sync is failing"
-              description: "The last sync Job of ArtifactMirror ns/a failed (SyncFailed). The alert clears with the next run that does not fail. See the Synced condition and the Job logs."
+              description: "The last sync Job of ArtifactMirror ns/a failed. The result is the reason of its Synced condition. The alert clears with the next run that does not fail. See the Job logs."
               runbook_url: "https://github.com/r-gawronski/tagwarden/blob/main/docs/alerts.md#tagwardensyncfailing"
   - name: recovery clears the failing alert
     interval: 1m
@@ -33,13 +33,31 @@ tests:
       - eval_time: 25m
         alertname: TagwardenSyncFailing
         exp_alerts:
-          - exp_labels: {severity: warning, namespace: ns, mirror: a, result: Crashed}
+          - exp_labels: {severity: warning, namespace: ns, mirror: a}
             exp_annotations:
               summary: "Mirror ns/a sync is failing"
-              description: "The last sync Job of ArtifactMirror ns/a failed (Crashed). The alert clears with the next run that does not fail. See the Synced condition and the Job logs."
+              description: "The last sync Job of ArtifactMirror ns/a failed. The result is the reason of its Synced condition. The alert clears with the next run that does not fail. See the Job logs."
               runbook_url: "https://github.com/r-gawronski/tagwarden/blob/main/docs/alerts.md#tagwardensyncfailing"
       - eval_time: 38m
         alertname: TagwardenSyncFailing
+  - name: a changing failure reason does not restart the wait
+    interval: 1m
+    input_series:
+      - series: 'tagwarden_mirror_last_result{namespace="ns",mirror="a",result="Crashed"}'
+        values: "1x9 _x31"
+      - series: 'tagwarden_mirror_last_result{namespace="ns",mirror="a",result="SyncFailed"}'
+        values: "_x9 1x31"
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: TagwardenSyncFailing
+      - eval_time: 17m
+        alertname: TagwardenSyncFailing
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: ns, mirror: a}
+            exp_annotations:
+              summary: "Mirror ns/a sync is failing"
+              description: "The last sync Job of ArtifactMirror ns/a failed. The result is the reason of its Synced condition. The alert clears with the next run that does not fail. See the Job logs."
+              runbook_url: "https://github.com/r-gawronski/tagwarden/blob/main/docs/alerts.md#tagwardensyncfailing"
   - name: failing state survives a leader change
     interval: 1m
     input_series:
@@ -51,18 +69,18 @@ tests:
       - eval_time: 18m
         alertname: TagwardenSyncFailing
         exp_alerts:
-          - exp_labels: {severity: warning, namespace: ns, mirror: a, result: SyncFailed}
+          - exp_labels: {severity: warning, namespace: ns, mirror: a}
             exp_annotations:
               summary: "Mirror ns/a sync is failing"
-              description: "The last sync Job of ArtifactMirror ns/a failed (SyncFailed). The alert clears with the next run that does not fail. See the Synced condition and the Job logs."
+              description: "The last sync Job of ArtifactMirror ns/a failed. The result is the reason of its Synced condition. The alert clears with the next run that does not fail. See the Job logs."
               runbook_url: "https://github.com/r-gawronski/tagwarden/blob/main/docs/alerts.md#tagwardensyncfailing"
       - eval_time: 35m
         alertname: TagwardenSyncFailing
         exp_alerts:
-          - exp_labels: {severity: warning, namespace: ns, mirror: a, result: SyncFailed}
+          - exp_labels: {severity: warning, namespace: ns, mirror: a}
             exp_annotations:
               summary: "Mirror ns/a sync is failing"
-              description: "The last sync Job of ArtifactMirror ns/a failed (SyncFailed). The alert clears with the next run that does not fail. See the Synced condition and the Job logs."
+              description: "The last sync Job of ArtifactMirror ns/a failed. The result is the reason of its Synced condition. The alert clears with the next run that does not fail. See the Job logs."
               runbook_url: "https://github.com/r-gawronski/tagwarden/blob/main/docs/alerts.md#tagwardensyncfailing"
   - name: a suspended mirror and a non-failure result are silent
     interval: 1m
@@ -114,10 +132,10 @@ tests:
   - name: no tags selected
     interval: 1m
     input_series:
-      - series: 'tagwarden_mirror_selected_tags{namespace="ns",mirror="a",pod="p1"}'
-        values: "0x30"
-      - series: 'tagwarden_mirror_selected_tags{namespace="ns",mirror="b",pod="p1"}'
-        values: "5x30"
+      - series: 'tagwarden_mirror_last_result{namespace="ns",mirror="a",result="NoTagsSelected",pod="p1"}'
+        values: "1x30"
+      - series: 'tagwarden_mirror_last_result{namespace="ns",mirror="b",result="Synced",pod="p1"}'
+        values: "1x30"
     alert_rule_test:
       - eval_time: 10m
         alertname: TagwardenNoTagsSelected

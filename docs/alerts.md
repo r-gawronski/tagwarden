@@ -41,7 +41,7 @@ All alerts carry `severity: warning` and a `runbook_url` that points here.
 The last sync of a mirror ended in a failure (`SyncFailed`, `Crashed`,
 `ConfigRejected`, `DBStale` or `VersionMismatch`, from
 `tagwarden_mirror_last_result`). The alert reads state, not counter changes:
-it fires for a mirror that never succeeded, survives restarts and leader
+it groups by mirror, so a changing failure reason does not restart the wait. The result is the reason of the mirror's `Synced` condition. It fires for a mirror that never succeeded, survives restarts and leader
 changes, and clears with the next run that does not fail. Suspended mirrors
 are not reported.
 
@@ -61,7 +61,7 @@ Job, and the Events of the mirror.
 
 ### TagwardenNoTagsSelected
 
-The last sync selected zero tags. Compare the include, exclude and semver
+The last sync selected zero tags (`tagwarden_mirror_last_result` is `NoTagsSelected`). Compare the include, exclude and semver
 filters of the mirror with the tags in the source repository.
 
 ### TagwardenVulnerabilityGateUnscanned
@@ -98,9 +98,10 @@ its pods and the Lease `7cfdf066.tagwarden.dev` in the release namespace.
 
 ## Series that appear on first use
 
-The per-mirror gauges (`selected_tags`, `last_success`, `last_result` and the
-gate and SBOM gauges) have no series after an operator restart until the
-mirror or target has reported once. Their alerts stay quiet until then.
+After an operator restart `last_success`, `last_result`, `max_gap` and the
+target gauges return with the startup reconcile. `selected_tags` and the
+counters wait for the next sync, so alerts built on them stay quiet until
+then.
 
 `tagwarden_scanner_start_failures_total` and `tagwarden_sbom_failures_total`
 get a series only on the first failure, and a restart starts it again. Their

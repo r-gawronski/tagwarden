@@ -21,13 +21,13 @@ spec:
   - name: tagwarden
     rules:
     - alert: TagwardenSyncFailing
-      expr: max by (namespace, mirror, result) (tagwarden_mirror_last_result{result=~"{{ $fail }}"}) == 1
+      expr: max by (namespace, mirror) (tagwarden_mirror_last_result{result=~"{{ $fail }}"}) == 1
       for: {{ $r.for }}
       labels:
         severity: warning
       annotations:
         summary: {{ `Mirror {{ $labels.namespace }}/{{ $labels.mirror }} sync is failing` | quote }}
-        description: {{ `The last sync Job of ArtifactMirror {{ $labels.namespace }}/{{ $labels.mirror }} failed ({{ $labels.result }}). The alert clears with the next run that does not fail. See the Synced condition and the Job logs.` | quote }}
+        description: {{ `The last sync Job of ArtifactMirror {{ $labels.namespace }}/{{ $labels.mirror }} failed. The result is the reason of its Synced condition. The alert clears with the next run that does not fail. See the Job logs.` | quote }}
         runbook_url: {{ printf "%s#tagwardensyncfailing" $r.runbookUrl | quote }}
     - alert: TagwardenNoRecentSuccess
       expr: |
@@ -42,7 +42,7 @@ spec:
         description: {{ printf `No successful sync of {{ $labels.namespace }}/{{ $labels.mirror }} for {{ $value | humanizeDuration }}, more than %v times the longest gap of its schedule. Suspended mirrors are not reported.` $r.noSuccessRuns | quote }}
         runbook_url: {{ printf "%s#tagwardennorecentsuccess" $r.runbookUrl | quote }}
     - alert: TagwardenNoTagsSelected
-      expr: max by (namespace, mirror) (tagwarden_mirror_selected_tags) == 0
+      expr: max by (namespace, mirror) (tagwarden_mirror_last_result{result="NoTagsSelected"}) == 1
       for: {{ $r.for }}
       labels:
         severity: warning
