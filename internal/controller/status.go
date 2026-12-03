@@ -65,20 +65,31 @@ const AnnotationApplied = "tagwarden.dev/result-applied"
 // never used to decide what a mirror may do (threat model T12).
 // For a gated mirror it also records the gate fields of the report.
 // With sbom it also records the SBOM fields of Jobs that ran the generator.
-func (r *ArtifactMirrorReconciler) syncStatus(ctx context.Context, m *mirrorv1alpha1.ArtifactMirror, gated, sbom bool, ev *pending, applied *[]*batchv1.Job) error {
+func (r *ArtifactMirrorReconciler) syncStatus(ctx context.Context, m *mirrorv1alpha1.ArtifactMirror, gated, sbom bool, ev *pending, applied *[]appliedJob) error {
 	var jobs batchv1.JobList
 	if err := r.List(ctx, &jobs, client.InNamespace(r.Namespace),
 		client.MatchingLabels{LabelMirror: mirrorHash(m.Namespace, m.Name)}); err != nil {
 		return err
 	}
 	trackSyncStart(m, jobs.Items)
+	// last0 is the sync time already saved on the status. A sync Job that
+	// finished exactly then was recorded by an earlier reconcile whose
+	// "applied" mark the cache has not shown yet, or whose patch failed.
+	// It is applied again but never counted again. Taken before the loop so
+	// that two Jobs finishing in the same second are both counted.
+	// The price: a crash between saving the status and counting loses that
+	// run in the metrics; counters under-count rather than over-count.
+	var last0 *metav1.Time
+	if m.Status.LastSyncTime != nil {
+		last0 = m.Status.LastSyncTime.DeepCopy()
+	}
 	for _, f := range finishedJobs(jobs.Items, m) {
 		if _, done := f.job.Annotations[AnnotationApplied]; done {
 			continue
 		}
 		// A sync that finished before the one recorded is stale.
 		if last := m.Status.LastSyncTime; rank(f.job) == 0 && last != nil && f.done.LastTransitionTime.Before(last) {
-			*applied = append(*applied, f.job)
+			*applied = append(*applied, appliedJob{job: f.job})
 			continue
 		}
 		term, err := r.termination(ctx, r, f.job)
@@ -97,15 +108,57 @@ func (r *ArtifactMirrorReconciler) syncStatus(ctx context.Context, m *mirrorv1al
 		if sbom {
 			r.recordSBOM(m, f.job, term, ev)
 		}
-		*applied = append(*applied, f.job)
+		hook := syncMetrics(m, f.job, f.done, term)
+		if rank(f.job) == 0 && last0 != nil && last0.Equal(&f.done.LastTransitionTime) {
+			hook = nil
+		}
+		*applied = append(*applied, appliedJob{f.job, hook})
 	}
 	return nil
 }
 
+// appliedJob is a Job whose result was recorded on the status in memory.
+// saved, if set, runs once the status is saved: it counts the Job in the
+// sync metrics, so a conflicting status update never counts it twice.
+type appliedJob struct {
+	job   *batchv1.Job
+	saved func()
+}
+
+// syncMetrics returns the hook that counts a finished sync Job, nil for a
+// re-scan. It reads the result off the Synced condition recordJob just set.
+func syncMetrics(m *mirrorv1alpha1.ArtifactMirror, job *batchv1.Job, done *batchv1.JobCondition, term *corev1.ContainerStateTerminated) func() {
+	c := meta.FindStatusCondition(m.Status.Conditions, ConditionSynced)
+	if rank(job) != 0 || c == nil {
+		return nil
+	}
+	result := c.Reason
+	copied := 0
+	if term != nil {
+		if rep, err := syncspec.ParseReport(term.Message); err == nil {
+			copied = rep.Copied
+		}
+	}
+	ns, name, target := m.Namespace, m.Name, m.Spec.TargetRef
+	return func() {
+		syncRuns.WithLabelValues(ns, name, result).Inc()
+		if job.Status.StartTime != nil {
+			d := done.LastTransitionTime.Sub(job.Status.StartTime.Time).Seconds()
+			lastDuration.WithLabelValues(ns, name).Set(d)
+			syncDuration.WithLabelValues(target).Observe(d)
+		}
+		syncTagsCopied.WithLabelValues(ns, name).Add(float64(copied))
+	}
+}
+
 // markApplied annotates Jobs whose result was saved. A failure only means
 // the Job is applied again, with the same outcome.
-func (r *ArtifactMirrorReconciler) markApplied(ctx context.Context, jobs []*batchv1.Job) {
-	for _, j := range jobs {
+func (r *ArtifactMirrorReconciler) markApplied(ctx context.Context, jobs []appliedJob) {
+	for _, a := range jobs {
+		j := a.job
+		if a.saved != nil {
+			a.saved()
+		}
 		patch := client.MergeFrom(j.DeepCopy())
 		if j.Annotations == nil {
 			j.Annotations = map[string]string{}

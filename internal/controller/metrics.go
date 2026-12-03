@@ -17,8 +17,14 @@ limitations under the License.
 package controller
 
 import (
+	"slices"
+	"time"
+
 	"github.com/prometheus/client_golang/prometheus"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"sigs.k8s.io/controller-runtime/pkg/metrics"
+
+	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
 )
 
 // labelTarget is the ClusterMirrorTarget label of the target metrics.
@@ -57,8 +63,104 @@ var sbomFailures = prometheus.NewCounterVec(prometheus.CounterOpts{
 var selectedTags = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 	Name: "tagwarden_mirror_selected_tags",
 	Help: "Tags the last sync of an ArtifactMirror selected; 0 means the filters matched nothing (condition Synced, reason NoTagsSelected).",
-}, []string{"namespace", "mirror"})
+}, mirrorLabels)
+
+const (
+	labelNamespace = "namespace"
+	labelMirror    = "mirror"
+)
+
+var mirrorLabels = []string{labelNamespace, labelMirror}
+
+// syncResults is the closed set of Synced reasons a sync Job can end with
+// (applyResult; gate reasons are validated by syncspec). SyncFailed,
+// Crashed, ConfigRejected, DBStale and VersionMismatch are failures.
+// Every one is created at 0 per mirror, so increase() sees the first
+// failure, also after a restart or leader change.
+var syncResults = []string{ReasonSynced, ReasonTruncated, ReasonNoTagsSelected, ReasonSyncFailed,
+	ReasonConfigRejected, ReasonCrashed, ReasonDBStale, ReasonVersionMismatch}
+
+// Sync outcome metrics. Series per mirror: 8 runs, tags copied, last
+// success, last duration, last result, schedule max gap (13). The duration histogram is
+// per target, not per mirror, to keep the series count down.
+var (
+	syncRuns = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "tagwarden_sync_runs_total",
+		Help: "Finished sync Jobs of an ArtifactMirror by result: Synced, Truncated, NoTagsSelected, SyncFailed, ConfigRejected, Crashed, DBStale or VersionMismatch. The last five are failures. Re-scans are not counted.",
+	}, []string{labelNamespace, labelMirror, "result"})
+	syncDuration = prometheus.NewHistogramVec(prometheus.HistogramOpts{
+		Name:    "tagwarden_sync_duration_seconds",
+		Help:    "Seconds from start to finish of sync Jobs that started, by ClusterMirrorTarget. The Job deadline is 3600.",
+		Buckets: []float64{10, 30, 60, 120, 300, 600, 1200, 1800, 2700, 3600},
+	}, []string{"target"})
+	lastDuration = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "tagwarden_sync_last_duration_seconds",
+		Help: "Seconds the last sync Job of an ArtifactMirror took from start to finish.",
+	}, mirrorLabels)
+	syncTagsCopied = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "tagwarden_sync_tags_copied_total",
+		Help: "Tags a sync Job copied to the target, from its report (tags that were already current are not counted).",
+	}, mirrorLabels)
+	lastSuccess = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "tagwarden_mirror_last_success_timestamp_seconds",
+		Help: "Unix time the last successful sync Job of an ArtifactMirror finished (status.lastSuccessfulSyncTime). Absent until the first success. Alert on time() - this > N.",
+	}, mirrorLabels)
+	lastResult = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "tagwarden_mirror_last_result",
+		Help: "1 on the series whose result label is the Synced condition reason of the last sync of an ArtifactMirror; one series per mirror. Absent before the first sync and while suspended. Failures: SyncFailed, Crashed, ConfigRejected, DBStale, VersionMismatch.",
+	}, []string{labelNamespace, labelMirror, "result"})
+	scheduleMaxGap = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "tagwarden_mirror_schedule_max_gap_seconds",
+		Help: "Longest gap in seconds between two runs of the schedule of an ArtifactMirror within the next 400 days. Absent while the mirror is suspended or runs fewer than twice in that time. Alert on time() - tagwarden_mirror_last_success_timestamp_seconds > N * this.",
+	}, mirrorLabels)
+)
+
+// trackMirror creates the series of a mirror at 0 and sets its schedule
+// max gap; a suspended mirror loses its time based series so they cannot
+// alert.
+func trackMirror(m *mirrorv1alpha1.ArtifactMirror) {
+	for _, r := range syncResults {
+		syncRuns.WithLabelValues(m.Namespace, m.Name, r)
+	}
+	if m.Spec.Suspend {
+		lastResult.DeletePartialMatch(prometheus.Labels{labelNamespace: m.Namespace, labelMirror: m.Name})
+		lastSuccess.DeleteLabelValues(m.Namespace, m.Name)
+		scheduleMaxGap.DeleteLabelValues(m.Namespace, m.Name)
+		return
+	}
+	if c := meta.FindStatusCondition(m.Status.Conditions, ConditionSynced); c != nil && slices.Contains(syncResults, c.Reason) {
+		// Set the current result before deleting the others, so a scrape in
+		// between never sees the mirror without one.
+		lastResult.WithLabelValues(m.Namespace, m.Name, c.Reason).Set(1)
+		for _, r := range syncResults {
+			if r != c.Reason {
+				lastResult.DeleteLabelValues(m.Namespace, m.Name, r)
+			}
+		}
+	}
+	if t := m.Status.LastSuccessfulSyncTime; t != nil {
+		lastSuccess.WithLabelValues(m.Namespace, m.Name).Set(float64(t.Unix()))
+	}
+	// An invalid schedule is refused by checkLimits; nothing to report then.
+	if gap, err := cachedMaxGap(m.Spec.Schedule, time.Now().UTC()); err == nil && gap > 0 {
+		scheduleMaxGap.WithLabelValues(m.Namespace, m.Name).Set(gap.Seconds())
+	} else {
+		scheduleMaxGap.DeleteLabelValues(m.Namespace, m.Name)
+	}
+}
+
+// forgetMirror drops every per-mirror series.
+func forgetMirror(ns, name string) {
+	selectedTags.DeleteLabelValues(ns, name)
+	lastResult.DeletePartialMatch(prometheus.Labels{labelNamespace: ns, labelMirror: name})
+	lastSuccess.DeleteLabelValues(ns, name)
+	scheduleMaxGap.DeleteLabelValues(ns, name)
+	lastDuration.DeleteLabelValues(ns, name)
+	syncTagsCopied.DeleteLabelValues(ns, name)
+	syncRuns.DeletePartialMatch(prometheus.Labels{labelNamespace: ns, labelMirror: name})
+}
 
 func init() {
-	metrics.Registry.MustRegister(gateUnscanned, sbomNotConfigured, sbomFailures, scannerStartFailures, selectedTags)
+	metrics.Registry.MustRegister(gateUnscanned, sbomNotConfigured, sbomFailures, scannerStartFailures, selectedTags,
+		syncRuns, syncDuration, lastDuration, syncTagsCopied, lastSuccess, scheduleMaxGap, lastResult)
 }

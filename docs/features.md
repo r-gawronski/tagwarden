@@ -886,6 +886,28 @@ Tagwarden metrics: `tagwarden_mirror_selected_tags`,
 `tagwarden_scanner_start_failures_total`,
 `tagwarden_sbom_not_configured`, `tagwarden_sbom_failures_total`.
 
+Sync outcome metrics, labelled `namespace` and `mirror` unless noted:
+
+| Metric | Type | Meaning |
+|---|---|---|
+| `tagwarden_sync_runs_total{result}` | counter | Finished sync Jobs by result. Results: `Synced`, `Truncated`, `NoTagsSelected`, `SyncFailed`, `ConfigRejected`, `Crashed`, `DBStale`, `VersionMismatch`. The failures are `SyncFailed`, `Crashed`, `ConfigRejected`, `DBStale` and `VersionMismatch`. Re-scans are not counted. |
+| `tagwarden_sync_duration_seconds{target}` | histogram | Start to finish of a sync Job per ClusterMirrorTarget, buckets 10 s to 3600 s (the Job deadline). No mirror label. |
+| `tagwarden_sync_last_duration_seconds` | gauge | Duration of the last sync Job of the mirror. |
+| `tagwarden_sync_tags_copied_total` | counter | Tags copied, from the Job report. |
+| `tagwarden_mirror_last_success_timestamp_seconds` | gauge | `status.lastSuccessfulSyncTime` as Unix time. Absent until the first success and while the mirror is suspended. |
+| `tagwarden_mirror_last_result{result}` | gauge | 1 on the one series whose `result` is the Synced reason of the last sync, so an alert can match the failures on state: `SyncFailed`, `Crashed`, `ConfigRejected`, `DBStale`, `VersionMismatch`. Absent before the first sync and while suspended. |
+| `tagwarden_mirror_schedule_max_gap_seconds` | gauge | Longest gap between two runs of the schedule in the next 400 days. Absent while suspended. |
+
+All eight run results are created at 0 when a mirror is reconciled, so
+`increase()` sees the first failure, also after a leader change. A Job is
+counted once, after its result is saved to the status. The report carries no
+byte count, so there is no bytes metric. Cardinality: 13 series per mirror
+(8 results, last result, tags copied, last success, last duration, max gap), plus 13
+histogram series per target. The series of a deleted mirror or target are removed.
+
+Alert on a stalled mirror with
+`time() - tagwarden_mirror_last_success_timestamp_seconds > 3 * tagwarden_mirror_schedule_max_gap_seconds`.
+
 ### Argo CD integration
 
 Owner: platform. Off. A **Sync now** button and health checks come from
