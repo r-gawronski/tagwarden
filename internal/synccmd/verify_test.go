@@ -131,6 +131,15 @@ func TestRunBlocksUnverifiedTags(t *testing.T) {
 	if !strings.Contains(msg, "signature not verified: InvalidSignature") {
 		t.Fatalf("termination %s", msg)
 	}
+	var rep report
+	if err := json.Unmarshal([]byte(msg), &rep); err != nil {
+		t.Fatal(err)
+	}
+	if rep.V != syncspec.ReportVersionGate || rep.Verification == nil || rep.Verification.Action != "Block" ||
+		rep.Verification.Unverified != 1 || rep.Verification.Verified != 0 ||
+		len(rep.Verification.Tags) != 1 || rep.Verification.Tags[0].Reason != "InvalidSignature" {
+		t.Fatalf("report %s", msg)
+	}
 	if ts, err := remote.List(dst, remote.WithAuth(&authn.Basic{Username: user, Password: password})); err == nil && len(ts) != 0 {
 		t.Fatalf("target has %v", ts)
 	}

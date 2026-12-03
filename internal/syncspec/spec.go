@@ -641,6 +641,9 @@ type Report struct {
 	SBOMFailed    int           `json:"sbomFailed,omitempty"`
 	SBOMFailures  []SBOMFailure `json:"sbomFailures,omitempty"`
 
+	// Verification is set in Jobs with a cosign policy (version 2).
+	Verification *VerifyReport `json:"verification,omitempty"`
+
 	// Selection says what the tag selection did. Nil in a re-scan and from
 	// Jobs that predate it; the controller then judges nothing from it.
 	Selection *Selection `json:"selection,omitempty"`
@@ -762,6 +765,9 @@ func ParseReport(msg string) (Report, error) {
 		return Report{}, err
 	}
 	if err := validateSBOMFields(r); err != nil {
+		return Report{}, err
+	}
+	if err := validateVerification(r); err != nil {
 		return Report{}, err
 	}
 	if r.V == ReportVersion && (r.Findings+r.Accepted+r.ScanErrors+r.Blocked > 0 || r.Gate != "" || r.JavaScanned != nil || len(r.TagFindings) > 0 || len(r.Judged) > 0 || len(r.AcceptedBy) > 0 || r.JudgedFingerprint != "" || r.Rescan) {
