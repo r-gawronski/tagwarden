@@ -525,7 +525,7 @@ a policy covers gets the condition `SignatureVerified`.
 
 | Where | Reason | Cause | Fix |
 |---|---|---|---|
-| Mirror `SignatureVerified=False` | `Unverified` | Under `Block`: the tags in the message were not copied. A tag already on the target stays and is never untagged. | Read the reason in parentheses below. |
+| Mirror `SignatureVerified=False` | `Unverified` | Under `Block`: the tags in the message were not copied and the run failed (`Synced=False`, `SyncFailed`, the Job retries). A tag already on the target stays and is never untagged. | Read the reason in parentheses below. |
 | Mirror `SignatureVerified=False` | `Reported` | Under `Report`: the tags failed and were not blocked. | Same reasons. Switch to `Block` when the list is empty. |
 | Message, Event, audit line | `NoSignature` | The source has no cosign signature on the digest. Multi-arch images need a signature on the index, not only on the children. The publisher may sign a few minutes after pushing, the next run retries. | Ask the publisher to sign the index digest, or narrow `repositoryPrefix`. |
 | Message, Event, audit line | `IdentityMismatch` | A signature is valid but its signer is not listed: another issuer or subject, a key that is not listed, or a certificate signature where the policy lists only keys (or the reverse). | `cosign verify` the digest with `--certificate-identity` and `--certificate-oidc-issuer` to see the real identity, then add it to the policy only if you trust it. |

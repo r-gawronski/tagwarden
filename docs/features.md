@@ -996,9 +996,14 @@ spec:
 - Both signature layouts count: the `sha256-<hex>.sig` tag and the sigstore
   bundle as an OCI referrer. A multi-arch image is verified by its index
   digest, so the publisher must sign the index.
-- `Block` copies nothing of a tag that fails, and never untags one that is
-  already on the target. `Report` copies it and reports. Present tags are
-  checked on every run.
+- `Block` copies nothing of a tag that fails, never untags one that is
+  already on the target, fails the run (`Synced=False`, reason `SyncFailed`,
+  so the Job retries: a publisher may sign minutes after it pushes) and skips
+  prune for that run. `Report` copies the tag, reports it and the run
+  succeeds. Present tags are checked on every run.
+- Only a cosign signature counts. An attestation (`cosign attest`: SLSA
+  provenance, a scan, an SBOM) from a listed key has the same layout and the
+  same subject digest, and is not accepted as a signature.
 - Verification is offline. The trusted root comes from a Secret in the
   operator namespace, never from the image or the network. After
   `notAfter` keyless checks fail (`TrustedRootExpired`) and key checks keep

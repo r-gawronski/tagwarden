@@ -205,7 +205,7 @@ var _ = Describe("Cosign signature verification", Ordered, Label("signatures"), 
 	})
 
 	It("refuses an unsigned image under Block and says why", func() {
-		runSync("sig-unsigned", "sig-unsigned-1", "Complete")
+		runSync("sig-unsigned", "sig-unsigned-1", "Failed")
 		Expect(targetTags(dstHost, "sig/e2e/sig-unsigned", dstOpts)).NotTo(ContainElement("1.0.0"))
 		Eventually(condition("sig-unsigned")).Should(And(
 			HaveField("Status", metav1.ConditionFalse), HaveField("Reason", "Unverified"),
@@ -217,7 +217,7 @@ var _ = Describe("Cosign signature verification", Ordered, Label("signatures"), 
 	})
 
 	It("refuses an image signed by another key", func() {
-		runSync("sig-othersigner", "sig-othersigner-1", "Complete")
+		runSync("sig-othersigner", "sig-othersigner-1", "Failed")
 		Expect(targetTags(dstHost, "sig/e2e/sig-othersigner", dstOpts)).NotTo(ContainElement("1.0.0"))
 		Eventually(condition("sig-othersigner")).Should(And(
 			HaveField("Reason", "Unverified"), HaveField("Message", ContainSubstring("InvalidSignature"))))
@@ -239,7 +239,7 @@ var _ = Describe("Cosign signature verification", Ordered, Label("signatures"), 
 		}).Should(Succeed())
 		runSync("sig-pubexp", "sig-pubexp-1", "Complete")
 		Expect(headDigest(dstHost+"/sig/e2e/sig-pubexp:1.0.0", dstOpts)).To(Equal(digests["pubexp"]))
-		runSync("sig-certexp", "sig-certexp-1", "Complete")
+		runSync("sig-certexp", "sig-certexp-1", "Failed")
 		Expect(targetTags(dstHost, "sig/e2e/sig-certexp", dstOpts)).NotTo(ContainElement("1.0.0"))
 	})
 
