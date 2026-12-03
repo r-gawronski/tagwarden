@@ -227,7 +227,7 @@ tag was published. Pods of a generated mirror get `MirrorRefused` with
 Metrics and alerts:
 
 - `tagwarden_sbom_failures_total{target,reason,published}`. Reasons:
-  `GenerationFailed`, `TooLarge`, `AttachFailed`, `SigningFailed`, `Missing`.
+  `GenerationFailed`, `TooLarge`, `AttachFailed`, `SigningFailed` (step 8, not produced yet), `Missing`.
   `published="false"` means the policy kept the tag off the target.
 - `tagwarden_sbom_not_configured{target}`: 1 while a policy has no generator.
 - Alerts [TagwardenSBOMFailures](alerts.md#tagwardensbomfailures) and
