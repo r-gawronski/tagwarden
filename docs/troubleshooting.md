@@ -492,6 +492,7 @@ and the [SBOM guide](sbom.md)).
 | Reason | Meaning | Fix |
 |---|---|---|
 | `NotConfigured` | Mode is `PreferUpstream` or `Generate` but there is no generator image and version. Metric `tagwarden_sbom_not_configured` is 1. With `required: true`, image mirrors are refused (`Ready=False`, `SBOMNotConfigured`); otherwise Jobs run without the generator. | Set `spec.sbom.generator`, or enable the chart's `trivy`. |
+| `SecretNotFound`, `InvalidSecret` | `sbom.signing` names a Secret that is missing, a key that is not in it, a password key that is not in it, a wrong password, or a key that is not PKCS#8 ECDSA P-256. With `required: true`, image mirrors are refused (`Ready=False`, `SBOMNotConfigured`); otherwise Jobs attach unsigned SBOMs. `status.sbom` is empty. | Fix the Secret in `tagwarden-system`. The message names the Secret and the key, never the content. |
 | `WeakerTargetOnRegistry` | Another target on the same registry and project has a weaker SBOM policy, so images could skip the policy through it. | Align the policies or separate the projects. The message names the target. |
 
 ### Mirror: SBOM=False

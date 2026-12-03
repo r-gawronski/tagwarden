@@ -883,9 +883,66 @@ Without a generator image (`SBOMReady` reason `NotConfigured`):
 Image mirrors also get `SBOM=False` with reason `NotConfigured`; with
 `required: false` a Warning Event `NotConfigured` too.
 
+#### Sign the SBOMs
+
+`sbom.signing` names a private key in a Secret in the operator namespace.
+Each SBOM that Tagwarden generates is then signed as an in-toto attestation
+(see [sbom.md](sbom.md#signed-sbom-attestations)). Upstream SBOMs under
+`PreferUpstream` are not signed. Signing is offline: no Fulcio, no
+transparency log. The key is the only trust anchor, so consumers pin the
+public key that the target publishes in `status.sbom`.
+
+```sh
+cosign generate-key-pair
+kubectl -n tagwarden-system create secret generic sbom-signing-key \
+  --from-file=cosign.key=cosign.key --from-literal=cosign.password="$COSIGN_PASSWORD"
+```
+
+```yaml
+apiVersion: mirror.tagwarden.dev/v1alpha1
+kind: ClusterMirrorTarget
+metadata: {name: registry}
+spec:
+  registry: registry.example.internal
+  credentialsSecretRef: {name: registry-push}
+  allowedSources: [docker.io]
+  projects:
+    - {name: shared, namespaceSelector: {}}
+  sbom:
+    mode: Generate
+    required: true
+    signing:                                  # <- needs a mode other than Disabled
+      keySecretRef: {name: sbom-signing-key, key: cosign.key}   # <-
+      passwordKey: cosign.password            # <- optional, same Secret
+```
+
+The Secret key is either the `cosign.key` that `cosign generate-key-pair`
+writes (encrypted, so `passwordKey` is needed), or an unencrypted PKCS#8
+ECDSA P-256 key (`PRIVATE KEY`). RSA, P-384 and Ed25519 keys are refused.
+
+The controller reads the Secret only to check that the key parses, and
+publishes the public key. The private key is mounted read-only into the
+sync container of Jobs that sign, never into a sidecar, and appears in no
+spec, status, Event or log. Check the key:
+
+```sh
+kubectl get clustermirrortarget registry -o jsonpath='{.status.sbom.signingPublicKey}'
+kubectl get clustermirrortarget registry -o jsonpath='{.status.sbom.signingKeyFingerprint}'
+```
+
+A Secret that is missing, a key that is absent or does not parse, a wrong
+password or the wrong key type gives `SBOMReady=False` with reason
+`SecretNotFound` or `InvalidSecret` (the message names the Secret and the
+key). With `required: true` the image mirrors of the target get
+`Ready=False` (`SBOMNotConfigured`) and no CronJob, as for a missing
+generator. Without `required` the Jobs attach unsigned SBOMs.
+
 Check: the target's `SBOMReady` condition.
 
-- `True`, reason `Ready`: the generator is configured.
+- `True`, reason `Ready`: the generator is configured and, with
+  `signing`, the key is usable. The message ends with the key fingerprint.
+- `False`, reason `SecretNotFound` or `InvalidSecret`: the signing key
+  cannot be used, see above.
 - `False`, reason `NotConfigured`: mode is on but there is no generator
   image. Gauge `tagwarden_sbom_not_configured{target}` is 1 and a Warning
   Event is recorded.

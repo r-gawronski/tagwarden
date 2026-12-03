@@ -35,6 +35,15 @@ const (
 	SBOMTimeoutEnv = "TAGWARDEN_SBOM_TIMEOUT" // a Go duration, for example 10m0s
 )
 
+// SBOM signing key files, mounted into the sync container of a Job with
+// SBOM.Signing, never into a sidecar. The password file exists only when the
+// target names a passwordKey.
+const (
+	SBOMSigningDir          = "/var/run/tagwarden/sbom-signing"
+	SBOMSigningKeyFile      = SBOMSigningDir + "/key"
+	SBOMSigningPasswordFile = SBOMSigningDir + "/password"
+)
+
 // SBOM failure reasons, as in Report.SBOMFailures.
 const (
 	SBOMGenerationFailed = "GenerationFailed"
@@ -55,6 +64,9 @@ type SBOM struct {
 	Mode     v1alpha1.SBOMMode   `json:"mode"`
 	Format   v1alpha1.SBOMFormat `json:"format"`
 	Required bool                `json:"required,omitempty"`
+	// Signing makes the Job sign each generated SBOM with the key at
+	// SBOMSigningKeyFile. No key material goes into the spec.
+	Signing bool `json:"signing,omitempty"`
 	// Generator is the sidecar that generates SBOMs. A gated Job runs one
 	// sidecar for both, so its version and Java DB equal Gate.Scanner's.
 	Generator SBOMGenerator `json:"generator"`

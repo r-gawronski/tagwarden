@@ -902,11 +902,53 @@ spec:
                       attached for every platform child is not published. Tags published
                       before are never untagged. Needs mode PreferUpstream or Generate.
                     type: boolean
+                  signing:
+                    description: |-
+                      signing signs each SBOM that Tagwarden generates as an in-toto
+                      attestation, so that consumers can require it at admission (Kyverno)
+                      or check it with cosign. Upstream SBOMs under PreferUpstream are not
+                      signed. Needs mode PreferUpstream or Generate.
+                    properties:
+                      keySecretRef:
+                        description: |-
+                          keySecretRef names the private key in a Secret in the operator
+                          namespace: an unencrypted PKCS#8 ECDSA P-256 key (PRIVATE KEY) or the
+                          cosign encrypted key (ENCRYPTED SIGSTORE PRIVATE KEY, from cosign
+                          generate-key-pair). The controller only checks that it parses; the
+                          key is mounted into the sync container only.
+                        properties:
+                          key:
+                            description: key in the Secret that holds the PEM private
+                              key.
+                            maxLength: 253
+                            minLength: 1
+                            type: string
+                          name:
+                            description: name of the Secret.
+                            maxLength: 253
+                            minLength: 1
+                            type: string
+                        required:
+                        - key
+                        - name
+                        type: object
+                      passwordKey:
+                        description: |-
+                          passwordKey is the key in the same Secret that holds the password of
+                          an encrypted private key.
+                        maxLength: 253
+                        minLength: 1
+                        type: string
+                    required:
+                    - keySecretRef
+                    type: object
                 type: object
                 x-kubernetes-validations:
                 - message: required needs mode PreferUpstream or Generate
                   rule: '!has(self.required) || !self.required || (has(self.mode)
                     && self.mode != ''Disabled'')'
+                - message: signing needs mode PreferUpstream or Generate
+                  rule: '!has(self.signing) || (has(self.mode) && self.mode != ''Disabled'')'
               sourceCABundles:
                 description: |-
                   sourceCABundles lists extra root CAs per source registry, for
@@ -1468,6 +1510,23 @@ spec:
                   refers to.
                 format: int64
                 type: integer
+              sbom:
+                description: |-
+                  sbom reports the SBOM signing key of the policy. Absent without
+                  sbom.signing, and while the key cannot be read.
+                properties:
+                  signingKeyFingerprint:
+                    description: |-
+                      signingKeyFingerprint is sha256:<hex> of the DER public key. It is the
+                      value of the annotation dev.tagwarden.signing.key on the attestations
+                      of this key.
+                    type: string
+                  signingPublicKey:
+                    description: |-
+                      signingPublicKey is the PEM public key that verifies the SBOM
+                      attestations. Consumers pin it in their admission policy.
+                    type: string
+                type: object
             type: object
         required:
         - spec
