@@ -1,0 +1,185 @@
+# Upgrade
+
+Tagwarden is `v1alpha1` and below 1.0. Read the changelog before every
+upgrade, and upgrade one release at a time when you can.
+
+## Before you upgrade
+
+1. Read the sections of [CHANGELOG.md](../CHANGELOG.md) between your version
+   and the target. Each release section opens with **Breaking changes** when
+   there are any. Every breaking entry says what to do. Then read **API**
+   (CRD fields added, removed or tightened) and **Chart** (values added,
+   renamed or required).
+2. Compare your values with the new defaults:
+
+   ```sh
+   helm -n tagwarden-system get values tagwarden -o yaml > values.yaml
+   helm show values oci://ghcr.io/r-gawronski/charts/tagwarden --version <new> > new-defaults.yaml
+   helm diff upgrade tagwarden oci://ghcr.io/r-gawronski/charts/tagwarden \
+     --version <new> -n tagwarden-system -f values.yaml   # needs the helm-diff plugin
+   ```
+
+   `values.schema.json` rejects unknown keys, so a removed or renamed value
+   fails the upgrade at once instead of being ignored.
+3. Make sure every mirror is healthy, so you can tell new problems from old
+   ones (see [After the upgrade](#after-the-upgrade)):
+
+   ```sh
+   kubectl get artifactmirror -A
+   kubectl get clustermirrortarget
+   ```
+
+4. Optional: verify the chart signature
+   ([Verify a release](design/release.md#signatures-and-sbom)).
+
+## Upgrade the chart
+
+```sh
+helm upgrade tagwarden oci://ghcr.io/r-gawronski/charts/tagwarden \
+  --version <new> --namespace tagwarden-system -f values.yaml
+```
+
+Reuse your values file. `--reuse-values` keeps old defaults for values the new
+chart adds, which hides the new ones; avoid it.
+
+### CRDs are chart templates
+
+The CRDs ship as templates, not in the `crds/` directory, so `helm upgrade`
+updates them with the chart. Helm applies them before the manager Deployment
+is rolled. They carry `helm.sh/resource-policy: keep` while `crd.keep` is
+`true` (the default), so `helm uninstall` leaves them, and every mirror and
+target, in the cluster.
+
+- Set `crd.enabled: false` only when you manage the CRDs yourself. Then apply
+  the new CRDs before the chart, from the same version (for example
+  `kubectl apply --server-side -f config/crd/bases` in the source tree at
+  that tag). With old CRDs the API server drops the new fields.
+- A new schema can tighten validation. Existing objects that no longer pass
+  stay in the cluster; the next update of such an object is rejected until
+  you fix it. The changelog names these cases under Breaking changes.
+
+### Mirrors and targets from chart values
+
+If you create `targets` and `mirrors` from chart values, the chart renders
+them only when the cluster already serves the API
+`mirror.tagwarden.dev/v1alpha1`. On the first install the CRDs are not served
+yet, so they are skipped. Run `helm upgrade` a second time to create them
+([Install](install.md#helm-recommended)). A normal upgrade does not need
+this. GitOps tools that render with the cluster's API versions converge on
+the next sync. `helm template` without a cluster needs
+`--api-versions mirror.tagwarden.dev/v1alpha1`.
+
+With Helm 4 and `--wait`, the upgrade also waits for targets and mirrors to be
+Ready. A target with a missing Secret times the upgrade out. See also
+[Helm 4 panics with `--wait`](install.md#helm-4-panics-with---wait).
+
+### What changes on the cluster
+
+- The manager Deployment is replaced with a rolling update. With one replica
+  there is a short gap with no reconcile, with two replicas the other pod
+  takes the lease ([Run two replicas](install.md#run-two-replicas)). Running
+  sync Jobs are not touched. They finish with the image they started with.
+- The manager renders the sync CronJobs. A new release can change the
+  rendered CronJob (image, arguments, environment, security context). The
+  operator updates a CronJob on its first reconcile when the render changed; new Jobs use the
+  new `--sync-image`, so the sync image and the manager stay on the same
+  version. Do not set `manager.args` `--sync-image` to another version.
+- A mirror's status is read from finished Jobs. If you shorten the Job
+  retention in the same upgrade, results can be lost
+  ([Sync Job retention](features.md#sync-job-retention)).
+- The Trivy server, when enabled, restarts if its image tag, token or
+  configuration changed. Its token Secret is kept across upgrades.
+  GitOps installs must set `trivy.token.existingSecret`.
+
+### Kustomize installs
+
+`make deploy IMG=<registry>/tagwarden:<tag>` applies the CRDs and the manager
+again. Run `make install` first for new CRDs. There is no kept policy: the
+CRDs stay until you run `make uninstall`.
+
+## After the upgrade
+
+```sh
+kubectl -n tagwarden-system rollout status deploy/tagwarden-controller-manager
+kubectl -n tagwarden-system logs deploy/tagwarden-controller-manager --tail=50
+kubectl get artifactmirror -A
+kubectl get clustermirrortarget
+```
+
+Check in this order:
+
+1. **Manager.** The rollout finishes, the pod is `Ready`, the log has no
+   repeating errors. With two replicas, one pod holds the lease:
+   `kubectl -n tagwarden-system get lease 7cfdf066.tagwarden.dev -o jsonpath='{.spec.holderIdentity}'`.
+2. **Targets.** Every `ClusterMirrorTarget` is `Ready=True`. With the gate on,
+   `ScannerReady` and `VulnerabilityDBReady` are `True` within a minute.
+   A new Trivy client with an old server gives `VersionMismatch`
+   ([Troubleshooting](troubleshooting.md#target-scannerready-and-vulnerabilitydbready)).
+3. **Mirrors.** `Ready=True` everywhere. A mirror that turned `Ready=False`
+   after the upgrade usually names a rule that became stricter; the reason
+   and message say which ([Troubleshooting](troubleshooting.md#readyfalse-on-a-mirror)).
+4. **One real run.** Start a sync now on one mirror and watch it end
+   `Synced` ([Sync now](troubleshooting.md#sync-now)). The sync Job runs the
+   new image, so this proves the new manager, Job and registry path together.
+5. **Metrics.** The manager exports its series again after the restart.
+   Counters restart from zero, which `increase()` and `rate()` handle. Check
+   `up`, `leader_election_master_status` and
+   `tagwarden_mirror_last_result` ([Metrics](metrics.md)). The per-mirror
+   series are created when the mirror is reconciled, so they are complete a
+   few minutes after the start on large installs.
+6. **Alerts.** None of the Tagwarden alerts fires after the first schedule
+   of each mirror has passed ([Alerts](alerts.md)).
+   `TagwardenNoRecentSuccess` waits `noSuccessRuns` schedule gaps, so it is
+   quiet for a while after a restart.
+
+If a new chart adds alert rules or dashboards, they are off until you set
+`prometheus.rules.enabled` or `prometheus.dashboard.enabled`.
+
+## Versions and the API
+
+- The API group is `mirror.tagwarden.dev`, the version `v1alpha1`. Before
+  1.0 a minor release (`0.x`) may change the API in ways that need an edit
+  of your manifests. Such a change is a breaking change in the changelog and
+  carries a `BREAKING CHANGE:` note that says what to do. Patch releases aim to
+  avoid it.
+- Release candidates (`-rc.N`) are published as pre-releases for early
+  testing. The final release has the same code as its last candidate.
+  Do not run a release candidate on a cluster you cannot roll back.
+- Kubernetes: the minimum version is in [Install](install.md). A release
+  can raise it; the changelog says so.
+- The sync image and the manager image have the same version. The chart sets
+  both from `appVersion`.
+
+## Roll back
+
+Rollback is cheap when nothing in the new release changed the API.
+
+```sh
+helm -n tagwarden-system history tagwarden
+helm -n tagwarden-system rollback tagwarden <revision>
+```
+
+What to know:
+
+- `helm rollback` re-applies the old CRD templates. The API server then
+  prunes fields the old schema does not know. If you used a new field, delete it from the mirror before the
+  rollback, or keep a copy of the manifest, because the old release cannot
+  see it.
+- Status written by the new manager stays in the objects. An older manager
+  rewrites the conditions it knows on its next reconcile.
+- Jobs that the new manager created keep running with their image. CronJobs
+  are rendered again by the old manager.
+- Tags the new release copied or pruned stay as they are on the target. A
+  rollback does not undo registry changes. Prune never deletes digests, only
+  tags, so the content is still there.
+
+If the upgrade failed halfway (`helm status` says `failed`), run
+`helm rollback` to the last good revision, then read the failed release's
+notes and try again after fixing the cause.
+
+## Uninstall and reinstall
+
+`helm uninstall` keeps the CRDs, targets and mirrors
+([Uninstall](install.md#uninstall)). A reinstall under the same release name
+and namespace adopts them. Delete mirrors while the operator runs, so their
+finalizer can remove the CronJobs.
