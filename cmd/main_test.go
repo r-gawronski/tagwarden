@@ -84,3 +84,19 @@ func TestValidateClusterDomain(t *testing.T) {
 		}
 	}
 }
+
+func TestIntFlag(t *testing.T) {
+	var v int32
+	f := intFlag(&v, 86400, 3600)
+	if v != 86400 {
+		t.Fatalf("default = %d", v)
+	}
+	for _, in := range []string{"3599", "0", "x", ""} {
+		if f(in) == nil {
+			t.Errorf("%q accepted", in)
+		}
+	}
+	if err := f("3600"); err != nil || v != 3600 {
+		t.Fatalf("3600: %v %d", err, v)
+	}
+}

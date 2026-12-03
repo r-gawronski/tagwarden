@@ -168,11 +168,11 @@ func main() {
 		"How long the scanner sidecar of a gated sync Job may fail to start (pull error, crash loop) "+
 			"before the Job is deleted and the failure reported.")
 	flag.Func("job-ttl-seconds", "Seconds a finished sync Job is kept before it is deleted (min 60).",
-		intFlag(&jobRetention.TTLSeconds, controller.DefaultJobTTLSeconds, 60))
-	flag.Func("job-successful-history", "Successful sync Jobs kept per mirror (min 1).",
-		intFlag(&jobRetention.SuccessfulHistory, controller.DefaultJobHistoryLimit, 1))
-	flag.Func("job-failed-history", "Failed sync Jobs kept per mirror (min 1).",
-		intFlag(&jobRetention.FailedHistory, controller.DefaultJobHistoryLimit, 1))
+		intFlag(&jobRetention.TTLSeconds, controller.DefaultJobTTLSeconds, controller.MinJobTTLSeconds))
+	flag.Func("job-successful-history", "Successful sync Jobs kept per mirror (default 3, min 2).",
+		intFlag(&jobRetention.SuccessfulHistory, controller.DefaultJobHistoryLimit, controller.MinJobHistoryLimit))
+	flag.Func("job-failed-history", "Failed sync Jobs kept per mirror (default 3, min 2).",
+		intFlag(&jobRetention.FailedHistory, controller.DefaultJobHistoryLimit, controller.MinJobHistoryLimit))
 	flag.StringVar(&clusterDomain, "cluster-domain", controller.DefaultClusterDomain,
 		"DNS domain of the cluster. Scanner Service names are dialed as <svc>.<ns>.svc.<domain>.")
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+

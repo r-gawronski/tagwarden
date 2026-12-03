@@ -887,14 +887,14 @@ successful and 3 failed per mirror. Change the retention for all mirrors with:
 ```yaml
 # Helm chart values.yaml
 syncJob:
-  ttlSecondsAfterFinished: 3600     # <- minimum 60
-  successfulJobsHistoryLimit: 1     # <- minimum 1
-  failedJobsHistoryLimit: 5         # <- minimum 1
+  ttlSecondsAfterFinished: 7200     # <- minimum 3600
+  successfulJobsHistoryLimit: 2     # <- minimum 2
+  failedJobsHistoryLimit: 5         # <- minimum 2
 ```
 
 Mirror status is read from finished Jobs, so a Job removed before the
 controller applied its result loses that result. That is why the chart
-rejects lower values. Check with `kubectl get cronjob -n tagwarden-system -o yaml`.
+rejects lower values. Changes apply to Jobs created afterwards; existing Jobs keep their TTL. Check with `kubectl get cronjob -n tagwarden-system -o yaml`.
 The Job `backoffLimit` (2) stays fixed: the status messages quote it.
 
 ### RBAC helper roles

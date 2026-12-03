@@ -82,7 +82,7 @@ manager:
   ## topologySpreadConstraints.
 
 ## Retention of finished sync Jobs. The status of a mirror is read from
-## finished Jobs, so none of these may be below the schema minimum.
+## finished Jobs, so the schema sets minimums (TTL 3600, history 2).
 syncJob:
   ## Seconds a finished Job is kept. Rendered as --job-ttl-seconds.
   ttlSecondsAfterFinished: 86400

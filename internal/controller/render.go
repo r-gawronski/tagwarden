@@ -282,12 +282,12 @@ func tagPolicy(sel mirrorv1alpha1.TagSelector) tags.Policy {
 
 func mirrorMeta(m *mirrorv1alpha1.ArtifactMirror) (labels, annotations map[string]string) {
 	return map[string]string{
-			LabelMirror:                    mirrorHash(m.Namespace, m.Name),
-			"app.kubernetes.io/managed-by": "tagwarden",
-		}, map[string]string{
-			AnnotationMirrorNamespace: m.Namespace,
-			AnnotationMirrorName:      m.Name,
-		}
+		LabelMirror:                    mirrorHash(m.Namespace, m.Name),
+		"app.kubernetes.io/managed-by": "tagwarden",
+	}, map[string]string{
+		AnnotationMirrorNamespace: m.Namespace,
+		AnnotationMirrorName:      m.Name,
+	}
 }
 
 // renderConfigMap sets the spec ConfigMap content.
@@ -658,6 +658,16 @@ func securityDrift(live, want *corev1.PodTemplateSpec) bool {
 	return !equality.Semantic.DeepEqual(fields(live), fields(want))
 }
 
+// Minimums of JobRetention. The TTL equals the Job deadline: a finished Job
+// stays at least as long as a Job may run, which covers controller restarts
+// and queue lag. History is 2 because sync-now and rescan Jobs share the
+// CronJob history and can overlap a scheduled run (at most 2 Jobs of a
+// mirror run at once), so overlap alone never deletes an unapplied Job.
+const (
+	MinJobTTLSeconds   int32 = 3600
+	MinJobHistoryLimit int32 = 2
+)
+
 // Defaults of JobRetention.
 const (
 	DefaultJobTTLSeconds   int32 = 86400
@@ -665,7 +675,7 @@ const (
 )
 
 // JobRetention sets how long finished sync Jobs stay. A zero field means
-// the default. The manager flags reject values below 1, because a Job that
+// the default. The manager flags reject values below the minimums (MinJobTTLSeconds, MinJobHistoryLimit), because a Job that
 // is deleted before the controller applied its result loses that result.
 type JobRetention struct {
 	TTLSeconds, SuccessfulHistory, FailedHistory int32

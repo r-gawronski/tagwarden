@@ -126,9 +126,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "ttlSecondsAfterFinished": { "type": "integer", "minimum": 60 },
-        "successfulJobsHistoryLimit": { "type": "integer", "minimum": 1 },
-        "failedJobsHistoryLimit": { "type": "integer", "minimum": 1 }
+        "ttlSecondsAfterFinished": { "type": "integer", "minimum": 3600 },
+        "successfulJobsHistoryLimit": { "type": "integer", "minimum": 2 },
+        "failedJobsHistoryLimit": { "type": "integer", "minimum": 2 }
       }
     },
     "argocd": {
