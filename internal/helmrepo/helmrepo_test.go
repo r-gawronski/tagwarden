@@ -612,3 +612,21 @@ func TestSourceTransportChecksApply(t *testing.T) {
 		}
 	}
 }
+
+type rewindProbe struct{ rewindable bool }
+
+func (p *rewindProbe) RoundTrip(r *http.Request) (*http.Response, error) {
+	p.rewindable = r.Body == nil || r.GetBody != nil
+	return nil, errors.New("stop")
+}
+
+// The source transport retries a failed dial only for requests it can
+// rewind; a GET with http.NoBody is not one.
+func TestRequestsAreRewindable(t *testing.T) {
+	p := &rewindProbe{}
+	r, _ := New("charts.example.com", "app", p)
+	_, _ = r.Versions(context.Background(), 0)
+	if !p.rewindable {
+		t.Error("requests cannot be retried by the source transport")
+	}
+}

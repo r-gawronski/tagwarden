@@ -145,7 +145,9 @@ func (r *Repo) get(ctx context.Context, u *url.URL, limit int64) ([]byte, error)
 	if err := checkURL(u); err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), http.NoBody)
+	// A nil body keeps the request rewindable, so the source transport can
+	// retry a dial that fails while the pod's NetworkPolicy is programmed.
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return nil, err
 	}
