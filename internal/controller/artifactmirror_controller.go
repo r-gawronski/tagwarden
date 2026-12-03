@@ -161,12 +161,13 @@ func (r *ArtifactMirrorReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 		}
 	}
 	r.markApplied(ctx, applied)
-	trackMirror(&m)
 	// Events follow the status they describe, so a failed update does not
 	// leave an Event for a state that was never recorded.
 	for _, e := range ev {
 		r.Recorder.Eventf(&m, nil, e.typ, e.reason, e.action, "%s", e.note)
 	}
+	// After the Events: the schedule walk costs milliseconds.
+	trackMirror(&m)
 	return res, nil
 }
 

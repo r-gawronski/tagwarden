@@ -89,6 +89,7 @@ func (r *ClusterMirrorTargetReconciler) Reconcile(ctx context.Context, req ctrl.
 		if apierrors.IsNotFound(err) {
 			gateUnscanned.DeleteLabelValues(req.Name)
 			sbomNotConfigured.DeleteLabelValues(req.Name)
+			syncDuration.DeleteLabelValues(req.Name)
 		}
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}

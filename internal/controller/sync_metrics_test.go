@@ -28,6 +28,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
+	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -100,19 +102,19 @@ func TestSyncOutcomeMetrics(t *testing.T) {
 	forgetMirror(ns, name)
 	all := func() int {
 		return seriesCount(syncRuns) + seriesCount(lastDuration) + seriesCount(syncTagsCopied) +
-			seriesCount(lastSuccess) + seriesCount(scheduleInterval)
+			seriesCount(lastSuccess) + seriesCount(scheduleMaxGap)
 	}
 	base := all()
 
 	ts := metav1.NewTime(t0)
-	m.Spec.Schedule = "0 */6 * * *"
+	m.Spec.Schedule = "0 3 * * 1-5"
 	m.Status.LastSuccessfulSyncTime = &ts
 	trackMirror(m)
 	// 8 run series at 0, last success, interval.
 	if got := all(); got != base+10 {
 		t.Errorf("%d series after trackMirror, want %d", got, base+10)
 	}
-	if got := valueOf(scheduleInterval.WithLabelValues(ns, name)); got != 6*3600 {
+	if got := valueOf(scheduleMaxGap.WithLabelValues(ns, name)); got != 72*3600 {
 		t.Errorf("interval %v", got)
 	}
 	if got := valueOf(syncRuns.WithLabelValues(ns, name, ReasonCrashed)); got != 0 {
@@ -175,5 +177,36 @@ func TestSyncMetricsCountOnceWhenJobIsReapplied(t *testing.T) {
 	}
 	if got := valueOf(syncTagsCopied.WithLabelValues(ns, name)); got != 4 {
 		t.Errorf("tags copied %v, want 4", got)
+	}
+}
+
+func TestMaxGap(t *testing.T) {
+	from := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	for schedule, want := range map[string]time.Duration{
+		"0 3 * * 1-5": 72 * time.Hour,
+		"0 3 * * 1,2": 144 * time.Hour,
+		"@hourly":     time.Hour,
+		"0 0 1 * *":   31 * 24 * time.Hour,
+		"0 0 29 2 *":  0,
+	} {
+		got, err := maxGap(schedule, from)
+		if err != nil || got != want {
+			t.Errorf("%q: %v, %v, want %v", schedule, got, err, want)
+		}
+	}
+	if _, err := maxGap("61 * * * *", from); err == nil {
+		t.Error("invalid schedule accepted")
+	}
+}
+
+func TestTargetDeleteDropsDurationSeries(t *testing.T) {
+	syncDuration.WithLabelValues("gone-target").Observe(1)
+	n := seriesCount(syncDuration)
+	r := &ClusterMirrorTargetReconciler{Client: fake.NewClientBuilder().WithScheme(goldenScheme(t)).Build()}
+	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: "gone-target"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := seriesCount(syncDuration); got != n-1 {
+		t.Errorf("%d duration series after the target was deleted, want %d", got, n-1)
 	}
 }

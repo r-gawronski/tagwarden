@@ -70,6 +70,67 @@ func minGap(schedule string, from time.Time, stop time.Duration) (time.Duration,
 	return gap, nil
 }
 
+// maxGapHorizon is how far ahead maxGap looks: a year plus the longest gap.
+const (
+	maxGapHorizon = 400 * 24 * time.Hour
+	// maxGapRuns bounds the walk (about 20 ms): it covers 14 days of a
+	// schedule every minute and 2 years of an hourly one.
+	maxGapRuns = 20000
+)
+
+// maxGap returns the longest gap between consecutive runs of a cron
+// schedule within maxGapHorizon of from, or 0 when the schedule runs fewer
+// than twice in it. The walk stops after maxGapRuns runs, so for a
+// schedule that runs very often the result is a lower bound of the gap.
+func maxGap(schedule string, from time.Time) (time.Duration, error) {
+	s, err := cron.ParseStandard(schedule)
+	if err != nil {
+		return 0, err
+	}
+	end := from.Add(maxGapHorizon)
+	var gap time.Duration
+	prev := s.Next(from)
+	for i := 0; i < maxGapRuns && !prev.IsZero(); i++ {
+		next := s.Next(prev)
+		if next.IsZero() || next.After(end) {
+			break
+		}
+		gap = max(gap, next.Sub(prev))
+		prev = next
+	}
+	return gap, nil
+}
+
+// maxGapKey marks maxGap results in the gap cache, which they share with
+// cachedMinGap: no real limit is negative.
+const maxGapKey = time.Duration(-1)
+
+// cachedMaxGap is maxGap memoized per schedule and UTC date.
+func cachedMaxGap(schedule string, now time.Time) (time.Duration, error) {
+	day := now.UTC().Format(time.DateOnly)
+	key := gapKey{schedule, maxGapKey, day}
+	gapCacheMu.Lock()
+	if gapCacheDay != day {
+		clear(gapCache)
+		gapCacheDay = day
+	}
+	if g, ok := gapCache[key]; ok {
+		gapCacheMu.Unlock()
+		return g, nil
+	}
+	gapCacheMu.Unlock()
+	g, err := maxGap(schedule, now)
+	if err != nil {
+		return 0, err
+	}
+	gapCacheMu.Lock()
+	if gapCacheDay == day {
+		gapCache[key] = g
+	}
+	gapCacheMu.Unlock()
+	return g, nil
+}
+
 type gapKey struct {
 	schedule string
 	limit    time.Duration
