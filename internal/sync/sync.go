@@ -234,13 +234,16 @@ func Run(ctx context.Context, r Request) (Result, error) {
 			_ = s.gate.root.Close()
 		}
 	}
-	s.prune(ctx, &res, mutated)
+	s.prune(ctx, &res, mutated || s.unverifiedBlocked(&res))
 	var errs []error
 	if err := blockedError(&res, res.Blocked); err != nil {
 		errs = append(errs, err)
 	}
 	if mutated {
 		errs = append(errs, ErrTagMutated)
+	}
+	if s.unverifiedBlocked(&res) {
+		errs = append(errs, &UnverifiedError{Tags: artifactTags(res.Unverified)})
 	}
 	if s.sbom != nil && s.sbom.unavailable {
 		errs = append(errs, ErrSBOMGeneratorUnavailable)

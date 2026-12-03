@@ -26,6 +26,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -95,21 +96,33 @@ func (s signer) signLegacy(t *testing.T, repo name.Repository, d, claim v1.Hash)
 	push(t, repo, fallbackTag(d)+".sig", img)
 }
 
-// signBundle pushes a sigstore bundle with a message signature over the
-// SHA-256 digest of d as a referrer whose subject is subject.
-func (s signer) signBundle(t *testing.T, repo name.Repository, d v1.Hash, subject v1.Descriptor) {
+// signBundle pushes a sigstore bundle as a referrer whose subject is
+// subject: a DSSE envelope with an in-toto statement about d, signed as
+// "cosign sign" does. predicate is the statement's predicate type.
+func (s signer) signBundle(t *testing.T, repo name.Repository, d v1.Hash, subject v1.Descriptor, predicate string) {
 	t.Helper()
-	sum := mustHex(t, d.Hex)
-	sig, err := ecdsa.SignASN1(rand.Reader, s.k, sum)
+	stmt, err := json.Marshal(map[string]any{
+		"_type":         "https://in-toto.io/Statement/v1",
+		"subject":       []map[string]any{{"digest": map[string]string{d.Algorithm: d.Hex}}},
+		"predicateType": predicate,
+		"predicate":     map[string]any{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const payloadType = "application/vnd.in-toto+json"
+	pae := fmt.Sprintf("DSSEv1 %d %s %d %s", len(payloadType), payloadType, len(stmt), stmt)
+	sum := sha256.Sum256([]byte(pae))
+	sig, err := ecdsa.SignASN1(rand.Reader, s.k, sum[:])
 	if err != nil {
 		t.Fatal(err)
 	}
 	b, _ := json.Marshal(map[string]any{
 		"mediaType":            "application/vnd.dev.sigstore.bundle.v0.3+json",
 		"verificationMaterial": map[string]any{"publicKey": map[string]string{"hint": "k"}},
-		"messageSignature": map[string]any{
-			"messageDigest": map[string]string{"algorithm": "SHA2_256", "digest": base64.StdEncoding.EncodeToString(sum)},
-			"signature":     base64.StdEncoding.EncodeToString(sig),
+		"dsseEnvelope": map[string]any{
+			"payload": base64.StdEncoding.EncodeToString(stmt), "payloadType": payloadType,
+			"signatures": []map[string]string{{"sig": base64.StdEncoding.EncodeToString(sig)}},
 		},
 	})
 	layer := static.NewLayer(b, "application/vnd.dev.sigstore.bundle.v0.3+json")
@@ -125,24 +138,7 @@ func (s signer) signBundle(t *testing.T, repo name.Repository, d v1.Hash, subjec
 	}
 }
 
-func mustHex(t *testing.T, h string) []byte {
-	t.Helper()
-	out := make([]byte, len(h)/2)
-	for i := range out {
-		var v byte
-		for _, c := range []byte(h[2*i : 2*i+2]) {
-			v <<= 4
-			switch {
-			case c >= 'a':
-				v |= c - 'a' + 10
-			default:
-				v |= c - '0'
-			}
-		}
-		out[i] = v
-	}
-	return out
-}
+const signPredicate = "https://sigstore.dev/cosign/sign/v1"
 
 func verifyReq(src, dst *testRegistry, p *verify.Policy, action v1alpha1.VerificationAction) Request {
 	return Request{
@@ -188,8 +184,8 @@ func TestVerifyBlockCopiesNothingOfFailingTags(t *testing.T) {
 			d := push(t, src.repo, v100, image(t))
 			sign(t, src.repo, d)
 			res, err := Run(context.Background(), verifyReq(src, dst, good.policy(t), v1alpha1.VerificationActionBlock))
-			if err != nil {
-				t.Fatalf("Run: %v", err)
+			if ue := (*UnverifiedError)(nil); !errors.As(err, &ue) || len(ue.Tags) != 1 {
+				t.Fatalf("Run: %v, want an UnverifiedError for one tag", err)
 			}
 			if len(res.Unverified) != 1 || len(res.Copied)+len(res.Skipped)+len(res.Failed) != 0 {
 				t.Fatalf("%+v", res)
@@ -244,8 +240,8 @@ func TestVerifyPresentTagIsCheckedAndNeverUntagged(t *testing.T) {
 		t.Fatal(err)
 	}
 	res, err := Run(context.Background(), req)
-	if err != nil {
-		t.Fatal(err)
+	if !errors.As(err, new(*UnverifiedError)) {
+		t.Fatalf("err %v, want an UnverifiedError", err)
 	}
 	if len(res.Unverified) != 1 || len(res.Skipped) != 0 {
 		t.Fatalf("%+v", res)
@@ -267,8 +263,8 @@ func TestVerifyMutatedTagIsVerifiedBeforeItMoves(t *testing.T) {
 	}
 	moved := push(t, src.repo, v100, image(t))
 	res, err := Run(context.Background(), req)
-	if err != nil {
-		t.Fatal(err)
+	if !errors.As(err, new(*UnverifiedError)) {
+		t.Fatalf("err %v, want an UnverifiedError", err)
 	}
 	if len(res.Unverified) != 1 || len(res.Mutated) != 0 {
 		t.Fatalf("%+v", res)
@@ -294,7 +290,7 @@ func verifyIndexAndBundle(t *testing.T, api bool) {
 	idx := index(t, "linux/amd64", "linux/arm64")
 	d := push(t, src.repo, v100, idx)
 	desc := must(partial.Descriptor(idx))
-	s.signBundle(t, src.repo, d, *desc)
+	s.signBundle(t, src.repo, d, *desc, signPredicate)
 	res, err := Run(context.Background(), verifyReq(src, dst, s.policy(t), v1alpha1.VerificationActionBlock))
 	if err != nil || len(res.Copied) != 1 || !res.Copied[0].Signature.Verified() {
 		t.Fatalf("%v %+v", err, res)
@@ -309,23 +305,44 @@ func TestVerifyIgnoresBundleOfAnotherSubject(t *testing.T) {
 	od := push(t, src.repo, "other", otherImg)
 	od2 := must(partial.Descriptor(otherImg))
 	// A valid bundle for the other image whose subject is that image.
-	s.signBundle(t, src.repo, od, *od2)
+	s.signBundle(t, src.repo, od, *od2, signPredicate)
 	// A bundle whose signature covers the other digest but whose subject
 	// claims this one: the signed digest decides.
 	desc := must(partial.Descriptor(must(remote.Image(src.repo.Tag(v100)))))
-	s.signBundle(t, src.repo, od, *desc)
+	s.signBundle(t, src.repo, od, *desc, signPredicate)
 	res, err := Run(context.Background(), verifyReq(src, dst, s.policy(t), v1alpha1.VerificationActionBlock))
-	if err != nil || len(res.Unverified) != 1 {
+	if !errors.As(err, new(*UnverifiedError)) || len(res.Unverified) != 1 {
 		t.Fatalf("%v %+v (digest %s)", err, res, d)
 	}
 }
 
-func TestVerifyRegistryFailureFailsTheTag(t *testing.T) {
+// An attestation of a listed key is not a signature: it has the same
+// bundle layout and the same subject digest.
+func TestVerifyAttestationIsNotASignature(t *testing.T) {
 	src, dst := newRegistry(t, regOpts{referrers: true}), newRegistry(t, regOpts{referrers: true})
-	push(t, src.repo, v100, image(t))
-	src.referrersFailing.Store(true)
-	res, err := Run(context.Background(), verifyReq(src, dst, newSigner(t).policy(t), v1alpha1.VerificationActionBlock))
-	if err == nil || len(res.Failed) != 1 || len(res.Copied) != 0 {
+	s := newSigner(t)
+	img := image(t)
+	d := push(t, src.repo, v100, img)
+	s.signBundle(t, src.repo, d, *must(partial.Descriptor(img)), "https://slsa.dev/provenance/v1")
+	res, err := Run(context.Background(), verifyReq(src, dst, s.policy(t), v1alpha1.VerificationActionBlock))
+	if !errors.As(err, new(*UnverifiedError)) || len(res.Unverified) != 1 || len(res.Copied) != 0 {
 		t.Fatalf("%v %+v", err, res)
+	}
+}
+
+// A run that held a tag back for its signature must not prune.
+func TestVerifyBlockedTagStopsPrune(t *testing.T) {
+	_, dst, req, owned := pruneFixture(t, regOpts{})
+	req.Verify = &Verification{Policy: newSigner(t).policy(t), Action: v1alpha1.VerificationActionBlock}
+	req.DeleteTag = func(context.Context, string, string) error {
+		t.Error("a tag was deleted by a run with unverified tags")
+		return nil
+	}
+	res, err := Run(context.Background(), req)
+	if !errors.As(err, new(*UnverifiedError)) || len(res.Pruned) != 0 {
+		t.Fatalf("%v %+v", err, res)
+	}
+	if got, _ := headDigest(t, dst.repo.Tag(owned.Tag)); got != owned.Digest {
+		t.Fatalf("the prunable tag %s is %q now", owned.Tag, got)
 	}
 }

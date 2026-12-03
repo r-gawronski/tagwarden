@@ -120,7 +120,7 @@ func TestRunBlocksUnverifiedTags(t *testing.T) {
 	e.writeSpecWith(t, src, verificationSpec(src, "Block", keysJSON(pubPEM(t, other))))
 
 	code, out, msg := e.run(t)
-	if code != syncspec.ExitOK {
+	if code != syncspec.ExitSyncFailed {
 		t.Fatalf("exit %d: %s\n%s", code, msg, out)
 	}
 	lines := auditLines(t, out)

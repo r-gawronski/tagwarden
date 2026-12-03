@@ -114,6 +114,9 @@ type Policy struct {
 	keys       []key
 	root       root.TrustedMaterial
 	notAfter   time.Time
+	// skipSCT is set by tests only: VirtualSigstore certificates carry no
+	// SCT.
+	skipSCT bool
 }
 
 // New compiles c. It refuses a bad key, an expression RE2 rejects or that
@@ -264,7 +267,7 @@ func (p *Policy) verifyCandidate(d v1.Hash, c Candidate, now time.Time) (string,
 		if err != nil || d.Algorithm != "sha256" {
 			return "", InvalidSignature
 		}
-		return p.check(&b, func() sgverify.ArtifactPolicyOption { return sgverify.WithArtifactDigest("sha256", hb) }, now)
+		return p.check(&b, func() sgverify.ArtifactPolicyOption { return sgverify.WithArtifactDigest("sha256", hb) }, true, now)
 	}
 	return p.verifyLegacy(d, c, now)
 }
@@ -290,7 +293,7 @@ func (p *Policy) verifyLegacy(d v1.Hash, c Candidate, now time.Time) (string, Re
 	if err != nil {
 		return "", InvalidSignature
 	}
-	signer, r := p.check(b, func() sgverify.ArtifactPolicyOption { return sgverify.WithArtifact(bytes.NewReader(c.Payload)) }, now)
+	signer, r := p.check(b, func() sgverify.ArtifactPolicyOption { return sgverify.WithArtifact(bytes.NewReader(c.Payload)) }, false, now)
 	if r != "" {
 		return "", r
 	}
@@ -384,18 +387,18 @@ type artifact func() sgverify.ArtifactPolicyOption
 // check runs the key pass for an entity without a certificate and the
 // identity pass for one with, each only against its own list. A
 // certificate entity never matches a key and the reverse.
-func (p *Policy) check(e sgverify.SignedEntity, art artifact, now time.Time) (string, Reason) {
+func (p *Policy) check(e sgverify.SignedEntity, art artifact, statement bool, now time.Time) (string, Reason) {
 	vc, err := e.VerificationContent()
 	if err != nil {
 		return "", InvalidSignature
 	}
 	if vc.Certificate() == nil {
-		return p.keyPass(e, art)
+		return p.keyPass(e, art, statement)
 	}
-	return p.identityPass(e, art, now)
+	return p.identityPass(e, art, statement, now)
 }
 
-func (p *Policy) keyPass(e sgverify.SignedEntity, art artifact) (string, Reason) {
+func (p *Policy) keyPass(e sgverify.SignedEntity, art artifact, statement bool) (string, Reason) {
 	if len(p.keys) == 0 {
 		return "", IdentityMismatch
 	}
@@ -407,21 +410,28 @@ func (p *Policy) keyPass(e sgverify.SignedEntity, art artifact) (string, Reason)
 		if err != nil {
 			return "", InvalidSignature
 		}
-		if _, err := vr.Verify(e, sgverify.NewPolicy(art(), sgverify.WithKey())); err == nil {
+		res, err := vr.Verify(e, sgverify.NewPolicy(art(), sgverify.WithKey()))
+		if err == nil && signStatement(res, statement) {
 			return "key " + k.fingerprint, ""
 		}
 	}
 	return "", InvalidSignature
 }
 
-func (p *Policy) identityPass(e sgverify.SignedEntity, art artifact, now time.Time) (string, Reason) {
+func (p *Policy) identityPass(e sgverify.SignedEntity, art artifact, statement bool, now time.Time) (string, Reason) {
 	if len(p.identities) == 0 {
 		return "", IdentityMismatch
 	}
 	if p.root == nil || now.After(p.notAfter) {
 		return "", TrustedRootExpired
 	}
-	vr, err := sgverify.NewVerifier(p.root, sgverify.WithTransparencyLog(1), sgverify.WithObserverTimestamps(1))
+	vopts := []sgverify.VerifierOption{sgverify.WithTransparencyLog(1), sgverify.WithObserverTimestamps(1)}
+	if !p.skipSCT {
+		// As cosign verify does by default: the CT log vouches that Fulcio
+		// issued the certificate.
+		vopts = append(vopts, sgverify.WithSignedCertificateTimestamps(1))
+	}
+	vr, err := sgverify.NewVerifier(p.root, vopts...)
 	if err != nil {
 		return "", InvalidSignature
 	}
@@ -433,11 +443,31 @@ func (p *Policy) identityPass(e sgverify.SignedEntity, art artifact, now time.Ti
 	if err != nil {
 		return "", classify(err)
 	}
+	if !signStatement(res, statement) {
+		return "", InvalidSignature
+	}
 	signer := "unknown"
 	if c := res.Signature; c != nil && c.Certificate != nil {
 		signer = c.Certificate.Issuer + " " + c.Certificate.SubjectAlternativeName
 	}
 	return signer, ""
+}
+
+// signPredicate is the predicate type of the statement cosign v3 signs for
+// "cosign sign". An attestation (SLSA provenance, a scan, an SBOM) uses the
+// same bundle layout with the same subject digest, so it must not pass as a
+// signature.
+const signPredicate = "https://sigstore.dev/cosign/sign/v1"
+
+// signStatement reports whether a verified bundle is a cosign signature
+// rather than an attestation. Only a DSSE bundle with the sign predicate
+// counts; a bare message signature over the digest bytes does not.
+// Legacy .sig layers carry no statement and are not checked here.
+func signStatement(res *sgverify.VerificationResult, bundleEntity bool) bool {
+	if !bundleEntity {
+		return true
+	}
+	return res != nil && res.Statement != nil && res.Statement.PredicateType == signPredicate
 }
 
 // classify maps a sigstore-go error to a reason by the step that failed.

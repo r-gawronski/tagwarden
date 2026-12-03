@@ -60,6 +60,28 @@ type Signature struct {
 // Verified reports whether a signature on the digest verified.
 func (g *Signature) Verified() bool { return g != nil && g.Reason == "" }
 
+// UnverifiedError means tags were not copied because no signature verified
+// under action Block. The run fails, so the Job retries: a publisher may
+// sign a few minutes after it pushes.
+type UnverifiedError struct{ Tags []string }
+
+func (e *UnverifiedError) Error() string {
+	return fmt.Sprintf("sync: %d tags failed signature verification", len(e.Tags))
+}
+
+func artifactTags(as []Artifact) []string {
+	out := make([]string, 0, len(as))
+	for _, a := range as {
+		out = append(out, a.Tag)
+	}
+	return out
+}
+
+// unverifiedBlocked reports whether a tag was held back for its signature.
+func (s *syncer) unverifiedBlocked(res *Result) bool {
+	return s.req.Verify != nil && s.req.Verify.block() && len(res.Unverified) > 0
+}
+
 func (v *Verification) block() bool { return v.Action != v1alpha1.VerificationActionReport }
 
 // verifyDigest looks for signatures of the source digest d and verifies

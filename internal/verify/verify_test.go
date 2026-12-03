@@ -27,6 +27,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -343,7 +344,9 @@ func newVirtual(t *testing.T, ids ...Identity) virtual {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return virtual{vs, mustNew(t, Config{Keyless: ids, TrustedRoot: raw, NotAfter: time.Now().Add(time.Hour)})}
+	p := mustNew(t, Config{Keyless: ids, TrustedRoot: raw, NotAfter: time.Now().Add(time.Hour)})
+	p.skipSCT = true
+	return virtual{vs, p}
 }
 
 // rawIDs turns the hex text VirtualSigstore keeps as log ID into the raw
@@ -369,7 +372,7 @@ func TestVirtualSigstoreKeyless(t *testing.T) {
 		t.Fatal(err)
 	}
 	artifact := func() sgverify.ArtifactPolicyOption { return sgverify.WithArtifact(strings.NewReader(string(art))) }
-	if signer, r := v.p.check(good, artifact, time.Now()); r != "" || signer != issuer+" "+subject {
+	if signer, r := v.p.check(good, artifact, false, time.Now()); r != "" || signer != issuer+" "+subject {
 		t.Fatalf("good: %q %q", signer, r)
 	}
 	for name, tc := range map[string]struct {
@@ -383,17 +386,17 @@ func TestVirtualSigstoreKeyless(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, r := v.p.check(e, artifact, time.Now()); r != tc.want {
+		if _, r := v.p.check(e, artifact, false, time.Now()); r != tc.want {
 			t.Errorf("%s: %q", name, r)
 		}
 	}
 	// A signature over other bytes does not verify.
-	if _, r := v.p.check(good, func() sgverify.ArtifactPolicyOption { return sgverify.WithArtifact(strings.NewReader("tampered")) }, time.Now()); r != InvalidSignature {
+	if _, r := v.p.check(good, func() sgverify.ArtifactPolicyOption { return sgverify.WithArtifact(strings.NewReader("tampered")) }, false, time.Now()); r != InvalidSignature {
 		t.Errorf("tampered: %q", r)
 	}
 	// A root that belongs to another Sigstore does not trust this entity.
 	foreign := newVirtual(t, Identity{Issuer: issuer, Subject: subject})
-	if _, r := foreign.p.check(good, artifact, time.Now()); r == "" {
+	if _, r := foreign.p.check(good, artifact, false, time.Now()); r == "" {
 		t.Error("an entity of another Sigstore must not verify")
 	}
 }
@@ -413,7 +416,7 @@ func TestVirtualSigstoreWithoutObserverTimestamp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, r := v.p.check(stripped{e}, func() sgverify.ArtifactPolicyOption { return sgverify.WithArtifact(strings.NewReader(string(art))) }, time.Now()); r != NoTimestamp {
+	if _, r := v.p.check(stripped{e}, func() sgverify.ArtifactPolicyOption { return sgverify.WithArtifact(strings.NewReader(string(art))) }, false, time.Now()); r != NoTimestamp {
 		t.Fatalf("reason %q", r)
 	}
 }
@@ -470,4 +473,107 @@ func rsaKeyPEM(t *testing.T, bits int) string {
 	}
 	der, _ := x509.MarshalPKIXPublicKey(&k.PublicKey)
 	return string(pem.EncodeToMemory(&pem.Block{Type: pemPublicKey, Bytes: der}))
+}
+
+// dsseBundle is a key-signed sigstore bundle with an in-toto statement
+// about d, as "cosign sign" (predicate sign/v1) or "cosign attest" write it.
+func dsseBundle(t *testing.T, k *ecdsa.PrivateKey, d, predicateType string) []byte {
+	t.Helper()
+	stmt, err := json.Marshal(map[string]any{
+		"_type":         "https://in-toto.io/Statement/v1",
+		"subject":       []map[string]any{{"digest": map[string]string{"sha256": strings.TrimPrefix(d, "sha256:")}}},
+		"predicateType": predicateType,
+		"predicate":     map[string]any{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const payloadType = "application/vnd.in-toto+json"
+	pae := fmt.Sprintf("DSSEv1 %d %s %d %s", len(payloadType), payloadType, len(stmt), stmt)
+	sum := sha256.Sum256([]byte(pae))
+	sig, err := ecdsa.SignASN1(rand.Reader, k, sum[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(map[string]any{
+		"mediaType":            "application/vnd.dev.sigstore.bundle.v0.3+json",
+		"verificationMaterial": map[string]any{"publicKey": map[string]string{"hint": "k"}},
+		"dsseEnvelope": map[string]any{
+			"payload": base64.StdEncoding.EncodeToString(stmt), "payloadType": payloadType,
+			"signatures": []map[string]string{{"sig": base64.StdEncoding.EncodeToString(sig)}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// messageBundle is a key-signed bundle with a message signature over the
+// SHA-256 digest bytes of d.
+func messageBundle(t *testing.T, k *ecdsa.PrivateKey, d string) []byte {
+	t.Helper()
+	sum, err := hex.DecodeString(strings.TrimPrefix(d, "sha256:"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig, err := ecdsa.SignASN1(rand.Reader, k, sum)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(map[string]any{
+		"mediaType":            "application/vnd.dev.sigstore.bundle.v0.3+json",
+		"verificationMaterial": map[string]any{"publicKey": map[string]string{"hint": "k"}},
+		"messageSignature": map[string]any{
+			"messageDigest": map[string]string{"algorithm": "SHA2_256", "digest": base64.StdEncoding.EncodeToString(sum)},
+			"signature":     base64.StdEncoding.EncodeToString(sig),
+		},
+	})
+	return b
+}
+
+func TestOnlyACosignSignatureCountsNotAnAttestation(t *testing.T) {
+	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	d := "sha256:" + strings.Repeat("e", 64)
+	p := mustNew(t, Config{Keys: []string{pubPEM(t, k)}})
+	for name, tc := range map[string]struct {
+		bundle []byte
+		want   Reason
+	}{
+		"cosign sign":        {dsseBundle(t, k, d, signPredicate), ""},
+		"SLSA provenance":    {dsseBundle(t, k, d, "https://slsa.dev/provenance/v1"), InvalidSignature},
+		"vulnerability scan": {dsseBundle(t, k, d, "https://cosign.sigstore.dev/attestation/vuln/v1"), InvalidSignature},
+		"message signature":  {messageBundle(t, k, d), InvalidSignature},
+	} {
+		if r := p.Verify(hash(t, d), []Candidate{{Bundle: tc.bundle}}, someTime); r.Reason != tc.want {
+			t.Errorf("%s: reason %q, want %q", name, r.Reason, tc.want)
+		}
+	}
+}
+
+func TestKeylessNeedsASignedCertificateTimestamp(t *testing.T) {
+	const issuer, subject = "https://issuer.example.com", "ci@example.com"
+	vs, err := ca.NewVirtualSigstore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// VirtualSigstore certificates carry no SCT, so the default policy must
+	// refuse them.
+	tr, err := root.NewTrustedRoot(root.TrustedRootMediaType01, vs.FulcioCertificateAuthorities(), rawIDs(t, vs.CTLogs()), vs.TimestampingAuthorities(), rawIDs(t, vs.RekorLogs()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := tr.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := mustNew(t, Config{Keyless: []Identity{{Issuer: issuer, Subject: subject}}, TrustedRoot: raw, NotAfter: time.Now().Add(time.Hour)})
+	e, err := vs.Sign(subject, issuer, []byte("payload"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	art := func() sgverify.ArtifactPolicyOption { return sgverify.WithArtifact(strings.NewReader("payload")) }
+	if signer, r := p.check(e, art, false, time.Now()); r == "" {
+		t.Fatalf("a certificate without a verifiable SCT passed as %q", signer)
+	}
 }
