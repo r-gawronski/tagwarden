@@ -321,8 +321,8 @@ For a `HelmRepo` mirror the message of a failed tag says why:
   describes. Nothing is pushed.
 - `the chart says it is ... the index entry is ...`: `Chart.yaml` inside the
   archive names another chart or version.
-- `index.yaml of <url> is larger than 16 MiB`: the run fails. The chart's
-  repository is too large for the fixed cap.
+- `index.yaml of <url> is larger than 16 MiB` or `is too complex`: the run
+  fails. The repository index is too large for the fixed caps.
 - `not an https URL`, `credentials in the URL`: the index or a redirect
   names an `http` URL or one with userinfo. Fix the repository.
 - `ProvenanceMissing`, `ProvenanceInvalid`, `ProvenanceDigestMismatch`: the

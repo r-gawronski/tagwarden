@@ -140,8 +140,8 @@ spec:
   index. Credentials go only to the repository host.
 - Every index entry needs its `digest`; the downloaded chart must match it,
   and its `Chart.yaml` must name the chart and version of the entry.
-  `index.yaml` is capped at 16 MiB, a chart at `limits.maxArtifactSize` or
-  32 MiB.
+  `index.yaml` is capped at 16 MiB and 1,500,000 structural characters, a
+  chart at the smaller of `limits.maxArtifactSize` and 32 MiB.
 - A version that is already on the target with the same chart bytes is
   skipped without a download. A target tag with other content is a moving
   tag: see [Moving tags](#moving-tags).
