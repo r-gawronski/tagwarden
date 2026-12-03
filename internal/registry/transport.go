@@ -93,9 +93,9 @@ func NewTransport(o Options) (http.RoundTripper, error) {
 		o.Window = NewWindow()
 	}
 	if o.CheckHost != nil {
-		return retryTransport{&checkedTransport{t, o.CheckHost}, o.Window}, nil
+		return throttleTransport{retryTransport{&checkedTransport{t, o.CheckHost}, o.Window}}, nil
 	}
-	return retryTransport{t, o.Window}, nil
+	return throttleTransport{retryTransport{t, o.Window}}, nil
 }
 
 // PolicyError wraps an error from CheckHost or CheckDial. It is never retried.

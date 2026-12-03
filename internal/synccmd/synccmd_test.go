@@ -1043,3 +1043,30 @@ func TestLoadHarborDeleteTag(t *testing.T) {
 		t.Fatalf("request %q, want %q", got, want)
 	}
 }
+
+// The library must not retry 429 on top of the transport, which honours
+// Retry-After: a throttled HEAD costs one round of transport retries only.
+func TestThrottledRequestsAreNotRetriedTwice(t *testing.T) {
+	var n atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		n.Add(1)
+		w.Header().Set("Retry-After", "1")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+	orig := twregistry.Wait
+	twregistry.Wait = func(context.Context, time.Duration) error { return nil }
+	defer func() { twregistry.Wait = orig }()
+	rt, err := twregistry.NewTransport(twregistry.Options{NoEnvProxy: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, _ := name.ParseReference(strings.TrimPrefix(srv.URL, "http://") + "/repo:tag")
+	_, err = remote.Head(ref, remote.WithTransport(rt), retryCodes)
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	if got := int(n.Load()); got != twregistry.ThrottleRetries+1 {
+		t.Fatalf("%d requests, want %d", got, twregistry.ThrottleRetries+1)
+	}
+}

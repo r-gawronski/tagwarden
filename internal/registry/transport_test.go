@@ -98,7 +98,7 @@ func TestMinTLSVersion(t *testing.T) {
 	if err := get(t, rt, srv.URL); err == nil {
 		t.Fatal("want handshake failure against a TLS 1.1 server")
 	}
-	if v := rt.(retryTransport).next.(*http.Transport).TLSClientConfig.MinVersion; v != tls.VersionTLS12 {
+	if v := rt.(throttleTransport).next.(retryTransport).next.(*http.Transport).TLSClientConfig.MinVersion; v != tls.VersionTLS12 {
 		t.Fatalf("MinVersion = %x, want TLS 1.2", v)
 	}
 }
@@ -151,7 +151,7 @@ func TestProxySelection(t *testing.T) {
 		{"https://cache.example.internal:5000/v2/", false},
 		{"https://cache.example.internal/v2/", true},
 	}
-	pf := rt.(retryTransport).next.(*http.Transport).Proxy
+	pf := rt.(throttleTransport).next.(retryTransport).next.(*http.Transport).Proxy
 	for _, tc := range cases {
 		req, _ := http.NewRequest(http.MethodGet, tc.target, nil)
 		got, err := pf(req)
@@ -375,7 +375,7 @@ func TestNoEnvProxy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rt.(retryTransport).next.(*checkedTransport).Proxy != nil {
+	if rt.(throttleTransport).next.(retryTransport).next.(*checkedTransport).Proxy != nil {
 		t.Fatal("proxy func set without ProxyURL")
 	}
 	if _, err := (&http.Client{Transport: rt}).Get("https://ghcr.io/v2/"); !errors.Is(err, errRefused) {
@@ -719,5 +719,166 @@ func TestTemporaryDNS(t *testing.T) {
 		if got := TemporaryDNS(tc.err); got != tc.want {
 			t.Errorf("%v: got %v", tc.err, got)
 		}
+	}
+}
+
+func throttleServer(t *testing.T, status int, header string, failures int) (*httptest.Server, *int) {
+	t.Helper()
+	n := new(int)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		*n++
+		if *n <= failures {
+			if header != "" {
+				w.Header().Set("Retry-After", header)
+			}
+			w.WriteHeader(status)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+	return srv, n
+}
+
+func throttleGet(t *testing.T, srv *httptest.Server, opts Options) *http.Response {
+	t.Helper()
+	rt, err := NewTransport(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, _ := http.NewRequest(http.MethodGet, srv.URL, nil)
+	resp, err := rt.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = resp.Body.Close() })
+	return resp
+}
+
+func TestThrottleRetryAfter(t *testing.T) {
+	for _, tc := range []struct {
+		name, header string
+		status       int
+		want         []time.Duration
+	}{
+		{"429 seconds", "7", 429, []time.Duration{7 * time.Second, 7 * time.Second}},
+		{"429 capped", "86400", 429, []time.Duration{time.Minute, time.Minute}},
+		{"503 without header backs off", "", 503, []time.Duration{2 * time.Second, 4 * time.Second}},
+		{"429 garbage header backs off", "soon", 429, []time.Duration{2 * time.Second, 4 * time.Second}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, n := throttleServer(t, tc.status, tc.header, 2)
+			var delays []time.Duration
+			stubWait(t, func(_ context.Context, _ int, d time.Duration) error {
+				delays = append(delays, d)
+				return nil
+			})
+			if resp := throttleGet(t, srv, Options{NoEnvProxy: true}); resp.StatusCode != 200 {
+				t.Fatalf("status %d, want 200", resp.StatusCode)
+			}
+			if *n != 3 || !slices.Equal(delays, tc.want) {
+				t.Fatalf("requests %d delays %v, want 3 and %v", *n, delays, tc.want)
+			}
+		})
+	}
+}
+
+func TestThrottleRetryAfterDate(t *testing.T) {
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	if d := retryAfter(now.Add(30*time.Second).Format(http.TimeFormat), now, 0); d != 30*time.Second {
+		t.Fatalf("future date: %v", d)
+	}
+	if d := retryAfter(now.Add(-time.Hour).Format(http.TimeFormat), now, time.Hour); d != 0 {
+		t.Fatalf("past date: %v", d)
+	}
+}
+
+func TestThrottleGivesUp(t *testing.T) {
+	srv, n := throttleServer(t, 429, "1", 100)
+	stubWait(t, func(context.Context, int, time.Duration) error { return nil })
+	if resp := throttleGet(t, srv, Options{NoEnvProxy: true}); resp.StatusCode != 429 {
+		t.Fatalf("status %d, want 429", resp.StatusCode)
+	}
+	if *n != ThrottleRetries+1 {
+		t.Fatalf("requests %d, want %d", *n, ThrottleRetries+1)
+	}
+}
+
+func TestThrottleLeavesOtherStatuses(t *testing.T) {
+	for _, status := range []int{401, 403, 500, 404} {
+		srv, n := throttleServer(t, status, "1", 100)
+		stubWait(t, func(context.Context, int, time.Duration) error { t.Fatal("waited"); return nil })
+		if resp := throttleGet(t, srv, Options{NoEnvProxy: true}); resp.StatusCode != status || *n != 1 {
+			t.Fatalf("status %d after %d requests, want %d after 1", resp.StatusCode, *n, status)
+		}
+	}
+}
+
+func TestThrottleSkipsUnreplayableBody(t *testing.T) {
+	srv, n := throttleServer(t, 429, "1", 100)
+	stubWait(t, func(context.Context, int, time.Duration) error { t.Fatal("waited"); return nil })
+	rt, _ := NewTransport(Options{NoEnvProxy: true})
+	req, _ := http.NewRequest(http.MethodPut, srv.URL, io.NopCloser(strings.NewReader("x")))
+	resp, err := rt.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != 429 || *n != 1 {
+		t.Fatalf("status %d after %d requests", resp.StatusCode, *n)
+	}
+}
+
+func TestThrottleReplaysBody(t *testing.T) {
+	var bodies []string
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, string(b))
+		if n++; n == 1 {
+			w.WriteHeader(429)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	stubWait(t, func(context.Context, int, time.Duration) error { return nil })
+	rt, _ := NewTransport(Options{NoEnvProxy: true})
+	req, _ := http.NewRequest(http.MethodPut, srv.URL, strings.NewReader("payload"))
+	resp, err := rt.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if !slices.Equal(bodies, []string{"payload", "payload"}) {
+		t.Fatalf("bodies %q", bodies)
+	}
+}
+
+func TestThrottleChecksHostOnEveryRetry(t *testing.T) {
+	srv, _ := throttleServer(t, 429, "1", 2)
+	stubWait(t, func(context.Context, int, time.Duration) error { return nil })
+	checks := 0
+	throttleGet(t, srv, Options{NoEnvProxy: true, CheckHost: func(context.Context, string, bool) error { checks++; return nil }})
+	if checks != 3 {
+		t.Fatalf("host checked %d times, want 3", checks)
+	}
+}
+
+func TestThrottleStopsOnCancel(t *testing.T) {
+	srv, n := throttleServer(t, 429, "60", 100)
+	ctx, cancel := context.WithCancel(context.Background())
+	stubWait(t, func(context.Context, int, time.Duration) error { cancel(); return ctx.Err() })
+	rt, _ := NewTransport(Options{NoEnvProxy: true})
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL, nil)
+	if _, err := rt.RoundTrip(req); !errors.Is(err, context.Canceled) || *n != 1 {
+		t.Fatalf("err %v after %d requests", err, *n)
+	}
+}
+
+func TestThrottleRealWait(t *testing.T) {
+	srv, _ := throttleServer(t, 429, "1", 1)
+	start := time.Now()
+	throttleGet(t, srv, Options{NoEnvProxy: true})
+	if d := time.Since(start); d < time.Second || d > 5*time.Second {
+		t.Fatalf("waited %v, want about 1s", d)
 	}
 }

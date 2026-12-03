@@ -240,8 +240,8 @@ func load(ctx context.Context, specPath string, p options, getenv func(string) s
 		MaxTags:           spec.MaxTags,
 		TargetName:        spec.Mirror.Target,
 		MaxArtifactSize:   spec.MaxArtifactSize,
-		SourceOpts:        []remote.Option{remote.WithTransport(srcT), remote.WithAuth(srcAuth)},
-		TargetOpts:        []remote.Option{remote.WithTransport(dstT), remote.WithAuth(auth)},
+		SourceOpts:        []remote.Option{remote.WithTransport(srcT), remote.WithAuth(srcAuth), retryCodes},
+		TargetOpts:        []remote.Option{remote.WithTransport(dstT), remote.WithAuth(auth), retryCodes},
 	}
 	for _, p := range spec.Prunable {
 		req.Prunable = append(req.Prunable, sync.Artifact{Tag: p.Tag, Digest: p.Digest})
@@ -251,6 +251,14 @@ func load(ctx context.Context, specPath string, p options, getenv func(string) s
 	}
 	return spec, req, nil
 }
+
+// retryCodes is the library default without 429 and 503, which the
+// transport retries itself and honours Retry-After for. Leaving them in
+// would multiply the attempts against a registry that is throttling.
+var retryCodes = remote.WithRetryStatusCodes(
+	http.StatusRequestTimeout, http.StatusInternalServerError, http.StatusBadGateway,
+	http.StatusGatewayTimeout, 499, 522,
+)
 
 // dockerAuth reads the credentials for host from a dockerconfigjson file;
 // what names the registry role in errors. Only static auths are read:

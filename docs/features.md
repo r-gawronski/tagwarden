@@ -50,6 +50,7 @@ feature; the other lines are the minimum the object needs.
 | [SBOM policy](#sbom-policy) (preview) | platform | `Disabled` | ClusterMirrorTarget `spec.sbom`, chart `trivy.image` |
 | [Signatures and referrers](#signatures-and-referrers) | - | always on | - |
 | [Metrics](#metrics) | platform | on | chart `metrics`, `prometheus` |
+| [Registry throttling](#registry-throttling) | - | always on | - |
 | [Audit log](#audit-log) | - | always on | sync Job stdout |
 | [Argo CD integration](#argo-cd-integration) | platform | off | `argocd-cm`, chart `argocd` |
 | [RBAC helper roles](#rbac-helper-roles) | platform | off | chart `rbac.helpers.enabled` |
@@ -839,6 +840,20 @@ each image, also later for tags already mirrored. Nothing to enable.
 Upstream referrers with annotations under `dev.tagwarden.` are never
 copied: only Tagwarden may claim a referrer as its own. The audit line
 lists them in `skippedReferrers`.
+
+### Registry throttling
+
+A registry that answers 429 or 503 (Docker Hub anonymous pull limits, for
+example) is asked again after the wait its `Retry-After` header names, as
+seconds or an HTTP date, at most 1 minute per wait. Without the header the
+wait starts at 2 s and doubles. A request is retried up to 4 times, so a
+throttled request costs 4 minutes at most, far inside the Job deadline of
+one hour. Then the tag fails as a transient error and the next scheduled
+run tries again. Other 5xx codes (500, 502, 504) and network errors go
+through the registry library's own retry: 3 attempts, 1 s and 3 s apart.
+Authentication failures (401, 403) are never retried. Retries apply to the
+source and the target, and every retry passes the same host and address
+checks as the first request.
 
 ### Audit log
 
