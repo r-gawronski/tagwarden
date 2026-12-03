@@ -142,6 +142,24 @@ func verification(registry mirrorv1alpha1.RegistryHost, prefix string) mirrorv1a
 	}
 }
 
+const testPEMKey = "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEhyQCx0E9wQWSFI9ULGwy3BuRklnt\nIqozONbbdbqz11hlRJy9c7SG+hdcFl9jE9uE/dwtuwU2MqU9T/cN0YkWww==\n-----END PUBLIC KEY-----\n"
+
+func cosignVerification(c *mirrorv1alpha1.CosignPolicy) mirrorv1alpha1.SourceVerification {
+	return mirrorv1alpha1.SourceVerification{Registry: "ghcr.io", Cosign: c}
+}
+
+func keylessPolicy() *mirrorv1alpha1.CosignPolicy {
+	return &mirrorv1alpha1.CosignPolicy{Keyless: []mirrorv1alpha1.KeylessIdentity{{
+		Issuer: "https://token.actions.githubusercontent.com", SubjectRegExp: "^https://github\\.com/example-org/"}}}
+}
+
+func withTrustedRoot(o *mirrorv1alpha1.ClusterMirrorTarget) {
+	o.Spec.TrustedRoot = &mirrorv1alpha1.TrustedRootRef{
+		SecretRef: mirrorv1alpha1.TrustedRootSecretKeyRef{Name: "sigstore-trusted-root"},
+		NotAfter:  metav1.NewTime(time.Now().Add(24 * time.Hour)),
+	}
+}
+
 var _ = Describe("API validation", func() {
 	It("accepts the samples", func() {
 		samples := map[string]client.Object{
@@ -176,6 +194,21 @@ var _ = Describe("API validation", func() {
 				verification(chartsHost, "stable/cert-manager"),
 				verification("other.example.com", ""),
 			}
+		}),
+		Entry("cosign keys without a trusted root", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
+			o.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{cosignVerification(&mirrorv1alpha1.CosignPolicy{
+				Keys: []mirrorv1alpha1.CosignPublicKey{{PublicKey: testPEMKey}}})}
+		}),
+		Entry("cosign keyless with a trusted root and action Report", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
+			withTrustedRoot(o)
+			v := cosignVerification(keylessPolicy())
+			v.Action = mirrorv1alpha1.VerificationActionReport
+			o.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{v}
+		}),
+		Entry("cosign and helmProvenance on one entry", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
+			v := verification(chartsHost, "")
+			v.Cosign = &mirrorv1alpha1.CosignPolicy{Keys: []mirrorv1alpha1.CosignPublicKey{{PublicKey: testPEMKey}}}
+			o.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{v}
 		}),
 		Entry("Harbor with credentialsSecretRef", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
 			o.Spec.RegistryFlavor = mirrorv1alpha1.RegistryFlavorHarbor
@@ -250,6 +283,16 @@ var _ = Describe("API validation", func() {
 			o.Spec.WorkloadIdentity.Azure = &mirrorv1alpha1.AzureIdentity{ClientID: zeroGUID, TenantID: zeroGUID}
 		}),
 	)
+
+	It("defaults the action of sourceVerification and the key of trustedRoot", func() {
+		obj := validTarget("defaults-cosign")
+		withTrustedRoot(obj)
+		obj.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{cosignVerification(keylessPolicy())}
+		Expect(k8sClient.Create(ctx, obj)).To(Succeed())
+		Expect(obj.Spec.SourceVerification[0].Action).To(Equal(mirrorv1alpha1.VerificationActionBlock))
+		Expect(obj.Spec.TrustedRoot.SecretRef.Key).To(Equal("trusted_root.json"))
+		Expect(k8sClient.Delete(ctx, obj)).To(Succeed())
+	})
 
 	It("defaults the keyring key and the repository prefix of sourceVerification", func() {
 		obj := validTarget("defaults-verification")
@@ -362,6 +405,57 @@ var _ = Describe("API validation", func() {
 		}),
 		Entry("sourceVerification with a scheme in the registry", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
 			o.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{verification("https://charts.example.com", "")}
+		}),
+		Entry("cosign keyless without a trusted root", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
+			o.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{cosignVerification(keylessPolicy())}
+		}),
+		Entry("empty cosign policy", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
+			o.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{cosignVerification(&mirrorv1alpha1.CosignPolicy{})}
+		}),
+		Entry("keyless identity with subject and subjectRegExp", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
+			withTrustedRoot(o)
+			p := keylessPolicy()
+			p.Keyless[0].Subject = "a@example.com"
+			o.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{cosignVerification(p)}
+		}),
+		Entry("keyless identity without a subject", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
+			withTrustedRoot(o)
+			p := keylessPolicy()
+			p.Keyless[0].SubjectRegExp = ""
+			o.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{cosignVerification(p)}
+		}),
+		Entry("keyless issuer over plain http", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
+			withTrustedRoot(o)
+			p := keylessPolicy()
+			p.Keyless[0].Issuer = "http://issuer.example.com"
+			o.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{cosignVerification(p)}
+		}),
+		Entry("keyless subjectRegExp over 512 bytes", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
+			withTrustedRoot(o)
+			p := keylessPolicy()
+			p.Keyless[0].SubjectRegExp = strings.Repeat("a", 513)
+			o.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{cosignVerification(p)}
+		}),
+		Entry("more than 10 keyless identities", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
+			withTrustedRoot(o)
+			p := keylessPolicy()
+			for range 10 {
+				p.Keyless = append(p.Keyless, p.Keyless[0])
+			}
+			o.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{cosignVerification(p)}
+		}),
+		Entry("cosign key that is not PEM", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
+			o.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{cosignVerification(&mirrorv1alpha1.CosignPolicy{
+				Keys: []mirrorv1alpha1.CosignPublicKey{{PublicKey: "not a key"}}})}
+		}),
+		Entry("unknown verification action", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
+			v := cosignVerification(&mirrorv1alpha1.CosignPolicy{Keys: []mirrorv1alpha1.CosignPublicKey{{PublicKey: testPEMKey}}})
+			v.Action = "Warn"
+			o.Spec.SourceVerification = []mirrorv1alpha1.SourceVerification{v}
+		}),
+		Entry("trustedRoot without a Secret name", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
+			withTrustedRoot(o)
+			o.Spec.TrustedRoot.SecretRef.Name = ""
 		}),
 		Entry("sourceVerification without a keyring Secret name", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
 			v := verification(chartsHost, "")
