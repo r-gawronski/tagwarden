@@ -271,6 +271,60 @@ type SourceCABundle struct {
 	SecretRef SecretKeyRef `json:"secretRef"`
 }
 
+// SourceVerification is the signature policy for the artifacts of one
+// source: the whole registry, or the repositories under a path prefix.
+// Each field names one verification method; at least one is required.
+// +kubebuilder:validation:XValidation:rule="has(self.helmProvenance)",message="set helmProvenance"
+type SourceVerification struct {
+	// registry is the source registry, or for a HelmRepo source the
+	// repository host, this policy covers. The Docker Hub names count as
+	// one registry.
+	// +required
+	Registry RegistryHost `json:"registry"`
+
+	// repositoryPrefix limits the policy to the repositories at or below
+	// this path, matched on whole path segments, for example
+	// stable/cert-manager. Empty covers the whole host. The longest
+	// matching prefix wins, so an entry for a chart overrides the entry
+	// for its host.
+	// +kubebuilder:default=""
+	// +kubebuilder:validation:MaxLength=255
+	// +kubebuilder:validation:Pattern=`^([a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*)*)?$`
+	// +optional
+	RepositoryPrefix string `json:"repositoryPrefix"`
+
+	// helmProvenance verifies the .prov file of each chart of a HelmRepo
+	// source against a public keyring. A chart without a valid .prov is
+	// not mirrored.
+	// +optional
+	HelmProvenance *HelmProvenance `json:"helmProvenance,omitempty"`
+}
+
+// HelmProvenance verifies Helm .prov files (OpenPGP clear-signed).
+type HelmProvenance struct {
+	// keyringSecretRef is a Secret in the operator namespace with an
+	// OpenPGP public keyring, binary or ASCII-armored, under the key.
+	// +required
+	KeyringSecretRef KeyringSecretKeyRef `json:"keyringSecretRef"`
+}
+
+// KeyringSecretKeyRef names the key of a Secret in the operator namespace
+// that holds an OpenPGP public keyring.
+type KeyringSecretKeyRef struct {
+	// name of the Secret.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +required
+	Name string `json:"name"`
+
+	// key in the Secret that holds the keyring.
+	// +kubebuilder:default="pubring.gpg"
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +optional
+	Key string `json:"key,omitempty"`
+}
+
 // OnTagMutation is the action taken when an upstream tag points to a new digest.
 // +kubebuilder:validation:Enum=Fail;Overwrite;Ignore
 type OnTagMutation string
@@ -835,6 +889,19 @@ type ClusterMirrorTargetSpec struct {
 	// +listMapKey=registry
 	// +optional
 	SourceCABundles []SourceCABundle `json:"sourceCABundles,omitempty"`
+
+	// sourceVerification lists signature policies per source. A policy
+	// covers a registry host, or the repositories under one path prefix of
+	// it, and a matching policy is enforced: an artifact that fails it is
+	// not mirrored. A sync Job gets only the policy that matches its own
+	// source. Tenants never see or reference these Secrets. At most one
+	// entry per registry and repositoryPrefix.
+	// +kubebuilder:validation:MaxItems=50
+	// +listType=map
+	// +listMapKey=registry
+	// +listMapKey=repositoryPrefix
+	// +optional
+	SourceVerification []SourceVerification `json:"sourceVerification,omitempty"`
 
 	// allowedSources lists the upstream registry hosts that mirrors may pull from.
 	// +kubebuilder:validation:MinItems=1

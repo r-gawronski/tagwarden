@@ -1031,6 +1031,83 @@ spec:
                 x-kubernetes-list-map-keys:
                 - registry
                 x-kubernetes-list-type: map
+              sourceVerification:
+                description: |-
+                  sourceVerification lists signature policies per source. A policy
+                  covers a registry host, or the repositories under one path prefix of
+                  it, and a matching policy is enforced: an artifact that fails it is
+                  not mirrored. A sync Job gets only the policy that matches its own
+                  source. Tenants never see or reference these Secrets. At most one
+                  entry per registry and repositoryPrefix.
+                items:
+                  description: |-
+                    SourceVerification is the signature policy for the artifacts of one
+                    source: the whole registry, or the repositories under a path prefix.
+                    Each field names one verification method; at least one is required.
+                  properties:
+                    helmProvenance:
+                      description: |-
+                        helmProvenance verifies the .prov file of each chart of a HelmRepo
+                        source against a public keyring. A chart without a valid .prov is
+                        not mirrored.
+                      properties:
+                        keyringSecretRef:
+                          description: |-
+                            keyringSecretRef is a Secret in the operator namespace with an
+                            OpenPGP public keyring, binary or ASCII-armored, under the key.
+                          properties:
+                            key:
+                              default: pubring.gpg
+                              description: key in the Secret that holds the keyring.
+                              maxLength: 253
+                              minLength: 1
+                              type: string
+                            name:
+                              description: name of the Secret.
+                              maxLength: 253
+                              minLength: 1
+                              type: string
+                          required:
+                          - name
+                          type: object
+                      required:
+                      - keyringSecretRef
+                      type: object
+                    registry:
+                      description: |-
+                        registry is the source registry, or for a HelmRepo source the
+                        repository host, this policy covers. The Docker Hub names count as
+                        one registry.
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                      x-kubernetes-validations:
+                      - message: must be host[:port] without a scheme, credentials
+                          or path
+                        rule: self.matches(r'^([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*|\[[0-9a-fA-F:.]+\])(:[0-9]{1,5})?$')
+                    repositoryPrefix:
+                      default: ""
+                      description: |-
+                        repositoryPrefix limits the policy to the repositories at or below
+                        this path, matched on whole path segments, for example
+                        stable/cert-manager. Empty covers the whole host. The longest
+                        matching prefix wins, so an entry for a chart overrides the entry
+                        for its host.
+                      maxLength: 255
+                      pattern: ^([a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*)*)?$
+                      type: string
+                  required:
+                  - registry
+                  type: object
+                  x-kubernetes-validations:
+                  - message: set helmProvenance
+                    rule: has(self.helmProvenance)
+                maxItems: 50
+                type: array
+                x-kubernetes-list-map-keys:
+                - registry
+                - repositoryPrefix
+                x-kubernetes-list-type: map
               workloadIdentity:
                 description: |-
                   workloadIdentity is the cloud identity used by auth and by

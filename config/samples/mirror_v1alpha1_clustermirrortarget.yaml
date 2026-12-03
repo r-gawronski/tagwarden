@@ -34,6 +34,17 @@ spec:
       secretRef:
         name: corp-registry-ca
         key: ca.crt
+  # Optional signature policies. A chart of a classic Helm repository
+  # (ArtifactMirror type HelmRepo) is mirrored only with a .prov file that
+  # verifies against the keyring. repositoryPrefix is optional; the longest
+  # matching prefix wins.
+  sourceVerification:
+    - registry: charts.example.com
+      repositoryPrefix: stable
+      helmProvenance:
+        keyringSecretRef:
+          name: charts-keyring
+          key: pubring.gpg
   allowedSources:
     - registry.k8s.io
     - ghcr.io

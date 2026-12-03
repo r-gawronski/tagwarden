@@ -240,6 +240,9 @@ spec:
             - target
             - targetRef
             type: object
+            x-kubernetes-validations:
+            - message: requiredPlatforms does not apply to type HelmRepo
+              rule: '!has(self.type) || self.type != ''HelmRepo'' || !has(self.requiredPlatforms)'
           status:
             description: status defines the observed state of ArtifactMirror
             properties:

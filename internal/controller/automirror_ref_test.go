@@ -83,7 +83,7 @@ func TestConflictSourceByType(t *testing.T) {
 	mirror := func(typ mirrorv1alpha1.ArtifactType) *mirrorv1alpha1.ArtifactMirror {
 		m := &mirrorv1alpha1.ArtifactMirror{}
 		m.Spec.Type = typ
-		m.Spec.Source = mirrorv1alpha1.Source{Registry: "charts.example.com", Repository: "stable/app"}
+		m.Spec.Source = mirrorv1alpha1.Source{Registry: chartsHost, Repository: "stable/app"}
 		return m
 	}
 	image, empty := conflictSource(mirror(mirrorv1alpha1.ArtifactTypeImage)), conflictSource(mirror(""))
