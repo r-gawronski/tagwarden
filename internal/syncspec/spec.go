@@ -50,6 +50,9 @@ const (
 	// SourceAuthFile is the optional pull credentials for the source
 	// registry as a dockerconfigjson.
 	SourceAuthFile = "/var/run/tagwarden/source/.dockerconfigjson"
+	// SourceKeyringFile is the OpenPGP public keyring that verifies the
+	// .prov files of a HelmRepo source, mounted when Spec.Provenance is set.
+	SourceKeyringFile = "/var/run/tagwarden/source-keyring/pubring.gpg"
 	// SourceCAFile is an optional CA bundle trusted for the source registry.
 	SourceCAFile = "/var/run/tagwarden/source-ca/ca.crt"
 	// ProxyCAFile is an optional CA bundle for a TLS-inspecting proxy.
@@ -268,6 +271,10 @@ type Mirror struct {
 // Spec is one sync run.
 type Spec struct {
 	Mirror Mirror `json:"mirror"`
+	// Type is TypeHelmRepo for a classic Helm repository and empty
+	// otherwise, so the specs and golden files of images and OCI charts do
+	// not change. For HelmRepo, Source is <repository host>/<path>/<chart>.
+	Type string `json:"type,omitempty"`
 	// Source is registry/repository, with an explicit registry.
 	Source string `json:"source"`
 	// Target is registry/project/path.
@@ -319,11 +326,18 @@ type Spec struct {
 	// Without it the Job attaches no SBOM.
 	SBOM *SBOM `json:"sbom,omitempty"`
 
+	// Provenance means a HelmRepo chart needs a .prov that verifies against
+	// the keyring at SourceKeyringFile.
+	Provenance bool `json:"provenance,omitempty"`
+
 	// SourceRepo, TargetRepo and DeniedPrefixes are set by Decode.
 	SourceRepo     name.Repository `json:"-"`
 	TargetRepo     name.Repository `json:"-"`
 	DeniedPrefixes []netip.Prefix  `json:"-"`
 }
+
+// TypeHelmRepo is Spec.Type of a classic Helm repository source.
+const TypeHelmRepo = "HelmRepo"
 
 // Decode reads and validates a spec. Unknown fields are rejected, so a
 // controller and Job of different versions fail loudly instead of silently
@@ -395,6 +409,9 @@ func (s *Spec) validate() error {
 			return errors.New("prunable: invalid entry")
 		}
 	}
+	if err := s.validateType(); err != nil {
+		return err
+	}
 	if err := s.validateAuth(); err != nil {
 		return err
 	}
@@ -407,6 +424,25 @@ func (s *Spec) validate() error {
 			return fmt.Errorf("deniedCIDRs: %w", err)
 		}
 		s.DeniedPrefixes = append(s.DeniedPrefixes, p)
+	}
+	return nil
+}
+
+// validateType checks what a HelmRepo spec may carry.
+func (s *Spec) validateType() error {
+	switch {
+	case s.Type != "" && s.Type != TypeHelmRepo:
+		return fmt.Errorf("type: unknown value %q", s.Type)
+	case s.Type == "" && s.Provenance:
+		return errors.New("provenance: only for type HelmRepo")
+	case s.Type == "":
+		return nil
+	case len(s.RequiredPlatforms) > 0:
+		return errors.New("requiredPlatforms: not for type HelmRepo")
+	case s.Gate != nil || s.SBOM != nil:
+		return errors.New("gate and sbom: not for type HelmRepo")
+	case s.SourceAuth != "":
+		return errors.New("sourceAuth: a HelmRepo source takes basic auth only")
 	}
 	return nil
 }

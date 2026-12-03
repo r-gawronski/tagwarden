@@ -45,6 +45,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 
+	"github.com/r-gawronski/tagwarden/internal/helmrepo"
 	"github.com/r-gawronski/tagwarden/internal/registry"
 	"github.com/r-gawronski/tagwarden/internal/sync"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
@@ -61,6 +62,9 @@ type options struct {
 	// sourceAuth and sourceCA are optional: a missing file means anonymous
 	// pulls and no extra source root.
 	sourceAuth, sourceCA string
+	// sourceKeyring is the OpenPGP keyring of a HelmRepo source with
+	// provenance checking.
+	sourceKeyring string
 	// azureToken is the projected ServiceAccount token for Azure workload identity.
 	azureToken string
 	// awsToken is the projected ServiceAccount token for AWS IRSA.
@@ -96,7 +100,7 @@ func Run(ctx context.Context, args []string, stdout io.Writer, termPath string) 
 	o := options{
 		targetAuth: syncspec.TargetAuthFile, targetCA: syncspec.TargetCAFile,
 		proxyCA: syncspec.ProxyCAFile, clientCertDir: syncspec.ClientCertDir,
-		sourceAuth: syncspec.SourceAuthFile, sourceCA: syncspec.SourceCAFile,
+		sourceAuth: syncspec.SourceAuthFile, sourceCA: syncspec.SourceCAFile, sourceKeyring: syncspec.SourceKeyringFile,
 		azureToken: syncspec.AzureTokenFile, awsToken: syncspec.AWSTokenFile, gcpToken: syncspec.GCPTokenFile,
 		scanDir: syncspec.ScanDir, layoutDir: syncspec.LayoutDir, scannerCA: syncspec.ScannerCAFile,
 		lookup: net.DefaultResolver.LookupIPAddr,
@@ -243,6 +247,11 @@ func load(ctx context.Context, specPath string, p options, getenv func(string) s
 		SourceOpts:        []remote.Option{remote.WithTransport(srcT), remote.WithAuth(srcAuth), retryCodes},
 		TargetOpts:        []remote.Option{remote.WithTransport(dstT), remote.WithAuth(auth), retryCodes},
 	}
+	if spec.Type == syncspec.TypeHelmRepo {
+		if req.Helm, err = helmRepo(spec, srcT, srcAuth, p, req.MaxArtifactSize); err != nil {
+			return syncspec.Spec{}, sync.Request{}, err
+		}
+	}
 	for _, p := range spec.Prunable {
 		req.Prunable = append(req.Prunable, sync.Artifact{Tag: p.Tag, Digest: p.Digest})
 	}
@@ -250,6 +259,33 @@ func load(ctx context.Context, specPath string, p options, getenv func(string) s
 		req.DeleteTag = registry.HarborDeleteTag(dstT, auth, spec.TargetRepo)
 	}
 	return spec, req, nil
+}
+
+// helmRepo sets up the source of a HelmRepo spec: the source transport, basic
+// auth for the repository host and the provenance keyring.
+func helmRepo(spec syncspec.Spec, srcT http.RoundTripper, auth authn.Authenticator, p options, maxChart int64) (*helmrepo.Repo, error) {
+	r, err := helmrepo.New(spec.SourceRepo.RegistryStr(), spec.SourceRepo.RepositoryStr(), srcT)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := auth.Authorization()
+	switch {
+	case err != nil:
+		return nil, fmt.Errorf("source credentials: %w", err)
+	case cfg.IdentityToken != "" || cfg.RegistryToken != "":
+		return nil, errors.New("source credentials: a Helm repository takes a username and password, not a token")
+	}
+	r.Username, r.Password, r.MaxChartBytes = cfg.Username, cfg.Password, maxChart
+	if spec.Provenance {
+		b, err := os.ReadFile(p.sourceKeyring) //nolint:gosec // fixed in-pod path
+		if err != nil {
+			return nil, fmt.Errorf("provenance keyring: %w", err)
+		}
+		if r.Keyring, err = helmrepo.ParseKeyring(b); err != nil {
+			return nil, fmt.Errorf("provenance keyring: %w", err)
+		}
+	}
+	return r, nil
 }
 
 // retryCodes is the library default without 429 and 503, which the
@@ -491,6 +527,10 @@ type auditLine struct {
 	Untag string `json:"untag,omitempty"`
 	// SBOM is set for a tag of a mirror with an SBOM policy.
 	SBOM *auditSBOM `json:"sbom,omitempty"`
+	// ChartDigest is the sha256 of the .tgz of a classic Helm chart and
+	// Provenance its signature check: verified, unsigned or unchecked.
+	ChartDigest string `json:"chartDigest,omitempty"`
+	Provenance  string `json:"provenance,omitempty"`
 }
 
 // audit writes one JSON line per selected tag, newest first. Every tag a
@@ -537,6 +577,9 @@ func audit(w io.Writer, spec syncspec.Spec, res sync.Result, rescan bool) {
 			Untag:     string(e.a.Untag),
 			SBOM:      newAuditSBOM(spec.SBOM, e.a.SBOM),
 
+			ChartDigest: e.a.ChartDigest,
+			Provenance:  e.a.Provenance,
+
 			SkippedReferrers: e.a.SkippedReferrers,
 		}
 		if rescan && e.action != "failed" {
@@ -548,8 +591,11 @@ func audit(w io.Writer, spec syncspec.Spec, res sync.Result, rescan bool) {
 			l.Action, l.UpstreamDigest = "mutation-ignored", e.a.UpstreamDigest
 			l.Source += "@" + e.a.UpstreamDigest
 			l.Target += "@" + e.a.Digest
-		case e.a.Digest != "":
+		case e.a.Digest != "" && spec.Type != syncspec.TypeHelmRepo:
 			l.Source += "@" + e.a.Digest
+		case e.a.Digest != "":
+			// The chart has no source digest: the OCI chart is built here.
+			l.Target += "@" + e.a.Digest
 		}
 		_ = enc.Encode(l)
 	}

@@ -22,7 +22,6 @@ import (
 	"slices"
 
 	"github.com/r-gawronski/tagwarden/internal/registry"
-	"github.com/r-gawronski/tagwarden/internal/tags"
 )
 
 // prune deletes the target tags in Request.Prunable that the selection no
@@ -50,7 +49,7 @@ func (s *syncer) prune(ctx context.Context, res *Result, mutated bool) {
 			all = append(all, p.Tag)
 		}
 	}
-	would, _, err := tags.Explain(all, s.req.Policy)
+	would, _, err := s.explain(all, s.req.Policy)
 	if err != nil {
 		return
 	}

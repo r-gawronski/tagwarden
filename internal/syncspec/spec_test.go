@@ -724,3 +724,45 @@ func TestCut(t *testing.T) {
 		}
 	}
 }
+
+const provTrue = `"provenance": true`
+
+const validHelmRepo = `{
+  "mirror": {"namespace": "team-a", "name": "chart"},
+  "type": "HelmRepo",
+  "source": "charts.example.com/stable/app",
+  "target": "registry.example.internal/team-a/charts.example.com/stable/app",
+  "tags": {"keepLatest": 2},
+  "onTagMutation": "Fail",
+  "allowedSources": ["charts.example.com"],
+  "provenance": true
+}`
+
+func TestDecodeHelmRepo(t *testing.T) {
+	s, err := Decode(strings.NewReader(validHelmRepo))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Type != TypeHelmRepo || !s.Provenance || s.SourceRepo.RegistryStr() != "charts.example.com" || s.SourceRepo.RepositoryStr() != "stable/app" {
+		t.Errorf("decoded %+v", s)
+	}
+	// Image and HelmOCI specs carry no type, so their specs do not change.
+	if s, err = Decode(strings.NewReader(valid)); err != nil || s.Type != "" || s.Provenance {
+		t.Errorf("image spec: %+v, %v", s, err)
+	}
+}
+
+func TestDecodeHelmRepoRejects(t *testing.T) {
+	for name, tc := range map[string]struct{ from, to, want string }{
+		"unknown type":           {`"type": "HelmRepo"`, `"type": "Foo"`, "type"},
+		"platforms":              {provTrue, provTrue + `, "requiredPlatforms": ["linux/amd64"]`, "requiredPlatforms"},
+		"gate":                   {provTrue, provTrue + `, "gate": {}`, "gate"},
+		"sbom":                   {provTrue, provTrue + `, "sbom": {}`, "sbom"},
+		"cloud source identity":  {provTrue, provTrue + `, "sourceAuth": "azureWorkloadIdentity"`, "sourceAuth"},
+		"provenance on an image": {`"type": "HelmRepo",`, ``, "provenance"},
+	} {
+		if _, err := Decode(strings.NewReader(strings.Replace(validHelmRepo, tc.from, tc.to, 1))); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
