@@ -7,6 +7,11 @@ updates:
     groups:
       gomod-minor-patch:
         update-types: [minor, patch]
+    ignore:
+      # sigstore-go 1.4.0 and later need go 1.27; keep 1.3.x until the
+      # toolchain bump (the CI pins go1.26.11 for gofmt output).
+      - dependency-name: github.com/sigstore/sigstore-go
+        versions: [">= 1.4.0"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

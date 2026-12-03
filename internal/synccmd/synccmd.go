@@ -86,6 +86,8 @@ type options struct {
 	lookup func(ctx context.Context, host string) ([]net.IPAddr, error)
 	// window bounds lookup and connection retries at the start of a run.
 	window *registry.Window
+	// trustedRoot is the mounted Sigstore trusted root; tests replace it.
+	trustedRoot string
 	// scanDir, layoutDir and scannerCA are the gate paths; tests replace them.
 	scanDir, layoutDir, scannerCA string
 }
@@ -103,7 +105,8 @@ func Run(ctx context.Context, args []string, stdout io.Writer, termPath string) 
 		sourceAuth: syncspec.SourceAuthFile, sourceCA: syncspec.SourceCAFile, sourceKeyring: syncspec.SourceKeyringFile,
 		azureToken: syncspec.AzureTokenFile, awsToken: syncspec.AWSTokenFile, gcpToken: syncspec.GCPTokenFile,
 		scanDir: syncspec.ScanDir, layoutDir: syncspec.LayoutDir, scannerCA: syncspec.ScannerCAFile,
-		lookup: net.DefaultResolver.LookupIPAddr,
+		lookup:      net.DefaultResolver.LookupIPAddr,
+		trustedRoot: syncspec.TrustedRootFile,
 	}
 	return run(ctx, args, stdout, termPath, o, os.Getenv)
 }
@@ -233,7 +236,14 @@ func load(ctx context.Context, specPath string, p options, getenv func(string) s
 			return syncspec.Spec{}, sync.Request{}, err
 		}
 	}
+	var ver *sync.Verification
+	if spec.Verification != nil {
+		if ver, err = newVerification(spec.Verification, p); err != nil {
+			return syncspec.Spec{}, sync.Request{}, err
+		}
+	}
 	req := sync.Request{
+		Verify:            ver,
 		Gate:              gate,
 		SBOM:              sb,
 		Source:            spec.SourceRepo,
@@ -531,6 +541,8 @@ type auditLine struct {
 	// Provenance its signature check: verified, unsigned or unchecked.
 	ChartDigest string `json:"chartDigest,omitempty"`
 	Provenance  string `json:"provenance,omitempty"`
+	// Signature is set for a tag of a mirror with a cosign policy.
+	Signature *auditSignature `json:"signature,omitempty"`
 }
 
 // audit writes one JSON line per selected tag, newest first. Every tag a
@@ -547,6 +559,7 @@ func audit(w io.Writer, spec syncspec.Spec, res sync.Result, rescan bool) {
 		}
 	}
 	// Later lists win: an overwritten tag is in Copied and Mutated.
+	add(res.Unverified, "unverified")
 	add(res.Skipped, "skipped")
 	add(res.Copied, "copied")
 	add(res.Mutated, "mutated")
@@ -576,6 +589,7 @@ func audit(w io.Writer, spec syncspec.Spec, res sync.Result, rescan bool) {
 			Scan:      newAuditScan(spec.Gate, e.a.Scan),
 			Untag:     string(e.a.Untag),
 			SBOM:      newAuditSBOM(spec.SBOM, e.a.SBOM),
+			Signature: newAuditSignature(spec.Verification, e.a.Signature, e.action != "unverified"),
 
 			ChartDigest: e.a.ChartDigest,
 			Provenance:  e.a.Provenance,

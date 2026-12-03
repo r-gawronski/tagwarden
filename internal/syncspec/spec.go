@@ -329,6 +329,9 @@ type Spec struct {
 	// Provenance means a HelmRepo chart needs a .prov that verifies against
 	// the keyring at SourceKeyringFile.
 	Provenance bool `json:"provenance,omitempty"`
+	// Verification is set for a source with a cosign policy. Without it
+	// the Job verifies no signature.
+	Verification *Verification `json:"verification,omitempty"`
 
 	// SourceRepo, TargetRepo and DeniedPrefixes are set by Decode.
 	SourceRepo     name.Repository `json:"-"`
@@ -363,6 +366,11 @@ func Decode(r io.Reader) (Spec, error) {
 	if s.SBOM != nil {
 		if err := s.SBOM.validate(s.TargetRepo, s.Gate); err != nil {
 			return Spec{}, fmt.Errorf("spec: sbom: %w", err)
+		}
+	}
+	if s.Verification != nil {
+		if err := s.Verification.validate(); err != nil {
+			return Spec{}, fmt.Errorf("spec: verification: %w", err)
 		}
 	}
 	return s, nil

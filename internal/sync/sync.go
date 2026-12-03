@@ -82,6 +82,9 @@ type Request struct {
 	// SBOM attaches an SBOM to every image child of each tag. Nil attaches
 	// none; Rescan ignores it.
 	SBOM *SBOM
+	// Verify checks a cosign signature on each tag before it is copied.
+	// Nil verifies nothing; Rescan ignores it.
+	Verify *Verification
 	// DeleteTag deletes a target tag from one digest. Nil uses the OCI
 	// distribution tag delete. synccmd sets it for registries that refuse
 	// that, such as Harbor; it returns registry.ErrTagNotFound when the
@@ -125,6 +128,8 @@ type Artifact struct {
 	// and Provenance one of the helmrepo.Provenance* values; both are empty
 	// for other artifacts.
 	ChartDigest, Provenance string
+	// Signature is the verification outcome; nil without a policy.
+	Signature *Signature
 }
 
 // Result lists what happened to each selected tag. Overwritten mutated tags
@@ -140,6 +145,10 @@ type Result struct {
 	Copied, Skipped, Mutated, Failed []Artifact
 	// Blocked lists the tags the gate did not copy.
 	Blocked []Artifact
+	// Unverified lists the tags whose signature did not verify. Under
+	// action Block they are not copied and in no other list; under Report
+	// they are copied too.
+	Unverified []Artifact
 	// Untagged lists the tags a re-scan deleted from the target.
 	Untagged []Artifact
 	// Pruned lists the Prunable tags Run deleted from the target.
@@ -225,13 +234,16 @@ func Run(ctx context.Context, r Request) (Result, error) {
 			_ = s.gate.root.Close()
 		}
 	}
-	s.prune(ctx, &res, mutated)
+	s.prune(ctx, &res, mutated || s.unverifiedBlocked(&res))
 	var errs []error
 	if err := blockedError(&res, res.Blocked); err != nil {
 		errs = append(errs, err)
 	}
 	if mutated {
 		errs = append(errs, ErrTagMutated)
+	}
+	if s.unverifiedBlocked(&res) {
+		errs = append(errs, &UnverifiedError{Tags: artifactTags(res.Unverified)})
 	}
 	if s.sbom != nil && s.sbom.unavailable {
 		errs = append(errs, ErrSBOMGeneratorUnavailable)
@@ -245,7 +257,7 @@ func Run(ctx context.Context, r Request) (Result, error) {
 // stamp sets the finish time of tag in every list. A tag is processed
 // once, so its entries are the last ones appended.
 func stamp(res *Result, tag string, t time.Time) {
-	for _, as := range [][]Artifact{res.Copied, res.Skipped, res.Mutated, res.Failed, res.Blocked, res.Untagged} {
+	for _, as := range [][]Artifact{res.Copied, res.Skipped, res.Mutated, res.Failed, res.Blocked, res.Untagged, res.Unverified} {
 		if n := len(as); n > 0 && as[n-1].Tag == tag {
 			as[n-1].Finished = t
 		}
@@ -377,6 +389,19 @@ func (s *syncer) tag(ctx context.Context, tag string, res *Result) error {
 		return fmt.Errorf("resolve source tag: %w", err)
 	}
 	a := Artifact{Tag: tag, Digest: src.Digest.String()}
+	if s.req.Verify != nil {
+		if a.Signature, err = s.verifyDigest(ctx, src.Digest); err != nil {
+			return fmt.Errorf("verify signature: %w", err)
+		}
+		if !a.Signature.Verified() {
+			res.Unverified = append(res.Unverified, a)
+			// A tag already on the target stays; nothing more is done for it.
+			if s.req.Verify.block() {
+				res.Errors = append(res.Errors, fmt.Sprintf("%s: signature not verified: %s", tag, a.Signature.Reason))
+				return nil
+			}
+		}
+	}
 	overwrite := false
 	if s.gate != nil || s.sbom != nil {
 		defer s.dropLayout()

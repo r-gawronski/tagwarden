@@ -275,6 +275,7 @@ type SourceCABundle struct {
 // source: the whole registry, or the repositories under a path prefix.
 // Each field names one verification method; at least one is required.
 // +kubebuilder:validation:XValidation:rule="has(self.helmProvenance) || has(self.cosign)",message="set helmProvenance or cosign"
+// +kubebuilder:validation:XValidation:rule="!has(self.helmProvenance) || !has(self.action) || self.action == 'Block'",message="action Report applies to cosign only; helmProvenance always blocks"
 type SourceVerification struct {
 	// registry is the source registry, or for a HelmRepo source the
 	// repository host, this policy covers. The Docker Hub names count as
@@ -293,9 +294,10 @@ type SourceVerification struct {
 	// +optional
 	RepositoryPrefix string `json:"repositoryPrefix"`
 
-	// action is what happens to a tag that fails the policy. Block copies
-	// nothing of it. Report copies it anyway and reports the failure. It
-	// applies to every method of the entry, helmProvenance included.
+	// action is what happens to a tag that fails the cosign policy. Block
+	// copies nothing of it. Report copies it anyway and reports the
+	// failure. helmProvenance always blocks, so Report needs no
+	// helmProvenance on the entry.
 	// +kubebuilder:default=Block
 	// +optional
 	Action VerificationAction `json:"action,omitempty"`
