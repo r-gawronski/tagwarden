@@ -147,6 +147,7 @@ func main() {
 	var argoTracking, argoInstanceLabel string
 	var scannerStartTimeout time.Duration
 	var jobRetention controller.JobRetention
+	var maxConcurrentReconciles int
 	flag.StringVar(&operatorNamespace, "operator-namespace", os.Getenv("POD_NAMESPACE"),
 		"The namespace that holds sync CronJobs, Jobs and target Secrets. Defaults to $POD_NAMESPACE.")
 	flag.StringVar(&syncImage, "sync-image", os.Getenv("SYNC_IMAGE"),
@@ -173,6 +174,8 @@ func main() {
 		intFlag(&jobRetention.SuccessfulHistory, controller.DefaultJobHistoryLimit, controller.MinJobHistoryLimit))
 	flag.Func("job-failed-history", "Failed sync Jobs kept per mirror (default 3, min 2).",
 		intFlag(&jobRetention.FailedHistory, controller.DefaultJobHistoryLimit, controller.MinJobHistoryLimit))
+	flag.IntVar(&maxConcurrentReconciles, "max-concurrent-reconciles", 1,
+		"Number of ArtifactMirrors reconciled at once. Applies to the ArtifactMirror controller only; must be at least 1.")
 	flag.StringVar(&clusterDomain, "cluster-domain", controller.DefaultClusterDomain,
 		"DNS domain of the cluster. Scanner Service names are dialed as <svc>.<ns>.svc.<domain>.")
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
@@ -207,6 +210,10 @@ func main() {
 	}
 	if errs := validation.IsQualifiedName(argoInstanceLabel); len(errs) > 0 {
 		setupLog.Error(nil, "Invalid --argocd-instance-label", "value", argoInstanceLabel, "reason", strings.Join(errs, "; "))
+		os.Exit(1)
+	}
+	if maxConcurrentReconciles < 1 {
+		setupLog.Error(nil, "--max-concurrent-reconciles must be at least 1", "value", maxConcurrentReconciles)
 		os.Exit(1)
 	}
 	if err := validateClusterDomain(clusterDomain); err != nil {
@@ -321,6 +328,8 @@ func main() {
 		JobRetention:        jobRetention,
 		ClusterDomain:       clusterDomain,
 		ScannerStartTimeout: scannerStartTimeout,
+
+		MaxConcurrentReconciles: maxConcurrentReconciles,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "artifactmirror")
 		os.Exit(1)

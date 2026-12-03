@@ -196,6 +196,9 @@ var _ = BeforeSuite(func() {
 		ArgoCDInstanceLabel: "app.kubernetes.io/instance",
 		Scanner:             suiteScanner,
 		ScannerStartTimeout: 2 * time.Second,
+		// More than one worker, so every spec also covers the cross-mirror
+		// decisions under concurrency.
+		MaxConcurrentReconciles: 4,
 	}).SetupWithManager(mgr)).To(Succeed())
 	Expect((&AutoMirrorReconciler{
 		Client:    mgr.GetClient(),
