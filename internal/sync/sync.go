@@ -37,6 +37,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 
 	"github.com/r-gawronski/tagwarden/api/v1alpha1"
+	"github.com/r-gawronski/tagwarden/internal/helmrepo"
 	"github.com/r-gawronski/tagwarden/internal/sbom"
 	"github.com/r-gawronski/tagwarden/internal/tags"
 	"github.com/r-gawronski/tagwarden/internal/vuln"
@@ -86,6 +87,11 @@ type Request struct {
 	// that, such as Harbor; it returns registry.ErrTagNotFound when the
 	// registry answers that the tag is not there.
 	DeleteTag func(ctx context.Context, tag, digest string) error
+	// Helm, when set, makes the source a classic Helm repository: tags are
+	// chart versions, copied as deterministic OCI charts. Source is then
+	// only the name in messages; RequiredPlatforms, Gate and SBOM must be
+	// unset.
+	Helm *helmrepo.Repo
 	// Prunable lists the target tags Run may delete once the selection no
 	// longer includes them, with the digest each must still have. Empty
 	// prunes nothing; Rescan ignores it.
@@ -115,6 +121,10 @@ type Artifact struct {
 	SBOM *SBOMResult
 	// Untag is what a re-scan did with a tag with findings.
 	Untag v1alpha1.VulnerableTagAction
+	// ChartDigest is the sha256 of the .tgz of a classic Helm chart, hex,
+	// and Provenance one of the helmrepo.Provenance* values; both are empty
+	// for other artifacts.
+	ChartDigest, Provenance string
 }
 
 // Result lists what happened to each selected tag. Overwritten mutated tags
@@ -160,6 +170,8 @@ type syncer struct {
 	// listed is the source tag listing of the run; nil when the policy
 	// lists only explicit tags.
 	listed []string
+	// versions maps the tags of a classic Helm repository run to the index.
+	versions map[string]helmrepo.Version
 }
 
 // Run lists the source tags, selects them with r.Policy and copies each one
@@ -251,6 +263,9 @@ func newSyncer(r Request) (*syncer, error) {
 	default:
 		return nil, fmt.Errorf("sync: unknown onTagMutation %q", r.OnTagMutation)
 	}
+	if r.Helm != nil && (r.Gate != nil || r.SBOM != nil || len(r.RequiredPlatforms) > 0) {
+		return nil, errors.New("sync: a Helm repository source takes no gate, SBOM or required platforms")
+	}
 	s := &syncer{req: r}
 	if r.Gate != nil {
 		s.gate = &gateState{Gate: *r.Gate}
@@ -296,6 +311,9 @@ func (s *syncer) deleteTag(ctx context.Context, tag, digest string) error {
 // limit cannot apply. A tag the source does not have is dropped, as when
 // selecting from a listing.
 func (s *syncer) selectTags(ctx context.Context) ([]string, tags.Stats, error) {
+	if s.req.Helm != nil {
+		return s.selectHelm(ctx)
+	}
 	p := s.req.Policy
 	if len(p.Include) > 0 || p.SemverRange != "" || p.KeepLatest > 0 {
 		all, err := s.list(ctx)
@@ -351,6 +369,9 @@ func (s *syncer) list(ctx context.Context) ([]string, error) {
 // digest. The target tag moves last, after the digest and its referrers are
 // copied, so a partial copy is retried on the next run.
 func (s *syncer) tag(ctx context.Context, tag string, res *Result) error {
+	if s.req.Helm != nil {
+		return s.helmTag(ctx, tag, res)
+	}
 	src, err := resolve(ctx, s.src, s.req.Source.Tag(tag))
 	if err != nil {
 		return fmt.Errorf("resolve source tag: %w", err)
