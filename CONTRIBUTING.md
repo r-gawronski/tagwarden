@@ -61,8 +61,8 @@ lets them sync, then runs `helm upgrade` to the chart and image of this
 checkout. It checks that the CRDs equal the ones of the checkout, that the
 objects are unchanged and Ready, that a `sync-now` of both mirrors copies a
 new tag and that the manager logs no errors. It needs internet access and
-uses its own kind cluster and kubeconfig (`bin/kubeconfig-upgrade-e2e`), so
-it can run next to `make test-e2e`. The release is the highest non-prerelease
+uses its own kind cluster, so it can run next to `make test-e2e`. All kind
+targets write `bin/kubeconfig-<cluster>` and never touch `~/.kube/config`. The release is the highest non-prerelease
 tag of `oci://ghcr.io/r-gawronski/charts/tagwarden`, so no variable needs a
 bump at release time; `E2E_UPGRADE_FROM=<version>` pins it. `make test-e2e`
 skips this test.

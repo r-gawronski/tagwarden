@@ -112,9 +112,10 @@ func removeRelease() {
 // sync, upgrades to the chart and image of this checkout and checks that the
 // stored objects survive and keep syncing.
 //
-// TODO(TW-18): after the v1 API with a conversion webhook lands, read each
-// object here also as v1 (kubectl get <kind>.v1.mirror.tagwarden.dev) and
-// compare it with the v1alpha1 spec.
+// TODO(TW-18), step 5 after the upgrade: read every object also as v1
+// (kubectl get <kind>.v1.mirror.tagwarden.dev) and compare it with the
+// v1alpha1 spec, expect storedVersions == [v1] once the storage migration
+// ran, and a deprecation warning on v1alpha1 reads.
 var _ = Describe("Upgrade from the last release", Ordered, Label(upgradeLabel), func() {
 	var (
 		srcRepo, dstRepo, chartSrc, chartDst name.Repository
@@ -135,9 +136,10 @@ var _ = Describe("Upgrade from the last release", Ordered, Label(upgradeLabel), 
 	// specs returns the spec of every object the test created, by kind/name.
 	specs := func(g Gomega) map[string]string {
 		return map[string]string{
-			"target": specJSON(getObj[mirrorv1alpha1.ClusterMirrorTarget](g, "clustermirrortarget", "e2e-upgrade").Spec),
-			"app":    specJSON(getMirror(g, e2eTeam, "app").Spec),
-			"chart":  specJSON(getMirror(g, e2eTeam, "chart").Spec),
+			"target":  specJSON(getObj[mirrorv1alpha1.ClusterMirrorTarget](g, "clustermirrortarget", "e2e-upgrade").Spec),
+			"app":     specJSON(getMirror(g, e2eTeam, "app").Spec),
+			"chart":   specJSON(getMirror(g, e2eTeam, "chart").Spec),
+			"kubectl": specJSON(getMirror(g, e2eTeam, "kubectl-app").Spec),
 			"exception": specJSON(
 				getObj[mirrorv1alpha1.VulnerabilityException](g, "vulnerabilityexception", "e2e-upgrade").Spec),
 		}
@@ -147,7 +149,7 @@ var _ = Describe("Upgrade from the last release", Ordered, Label(upgradeLabel), 
 		EventuallyWithOffset(1, func(g Gomega) {
 			t := getObj[mirrorv1alpha1.ClusterMirrorTarget](g, "clustermirrortarget", "e2e-upgrade")
 			g.Expect(meta.IsStatusConditionTrue(t.Status.Conditions, "Ready")).To(BeTrue(), "target Ready")
-			for _, m := range []string{"app", "chart"} {
+			for _, m := range []string{"app", "chart", "kubectl-app"} {
 				g.Expect(meta.IsStatusConditionTrue(getMirror(g, e2eTeam, m).Status.Conditions, "Ready")).
 					To(BeTrue(), "mirror %s Ready", m)
 			}
@@ -218,6 +220,12 @@ var _ = Describe("Upgrade from the last release", Ordered, Label(upgradeLabel), 
 		// The chart renders targets and mirrors only once its CRDs are served.
 		By("adding the targets and mirrors with a second helm upgrade")
 		released("upgrade", "-f", upgradeValues)
+
+		By("creating a mirror with kubectl, outside Helm")
+		kubectlApply([]byte(fmt.Sprintf(`{"apiVersion":"mirror.tagwarden.dev/v1alpha1","kind":"ArtifactMirror",`+
+			`"metadata":{"name":"kubectl-app","namespace":%q},"spec":{"targetRef":"e2e-upgrade",`+
+			`"schedule":"0 0 1 1 *","source":{"registry":"source.example.internal:5000","repository":"e2e/app"},`+
+			`"target":{"project":"mirror","repository":"e2e/kubectl-app"},"tags":{"keepLatest":2}}}`, e2eTeam)))
 
 		By("creating a VulnerabilityException")
 		kubectlApply([]byte(fmt.Sprintf(`{"apiVersion":"mirror.tagwarden.dev/v1alpha1","kind":"VulnerabilityException",`+
@@ -311,6 +319,8 @@ var _ = Describe("Upgrade from the last release", Ordered, Label(upgradeLabel), 
 		cutoff := metav1.NewTime(upgradedAt)
 		syncNow("app")
 		syncNow("chart")
+		syncNow("kubectl-app")
+		expectSynced("kubectl-app", &cutoff)
 		expectSynced("app", &cutoff)
 		expectSynced("chart", &cutoff)
 
