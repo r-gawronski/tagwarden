@@ -849,11 +849,12 @@ seconds or an HTTP date, at most 1 minute per wait. Without the header the
 wait starts at 2 s and doubles. A request is retried up to 4 times, so a
 throttled request costs 4 minutes at most. All waits of one run share a
 budget of 10 minutes; a wait that no longer fits ends the retries, and
-the request fails at once. The Job deadline of one hour is never at risk.
-The tag then fails as a transient error and the next scheduled run tries
+the request fails at once. Throttling alone uses at most 10 minutes of
+the one hour Job deadline. The tag then fails as a transient error and the next scheduled run tries
 again. The library also retries a failed blob or manifest upload as a
-whole up to 3 times, each with its own waits from the same budget. Other 5xx codes (500, 502, 504) and network errors go
-through the registry library's own retry: 3 attempts, 1 s and 3 s apart.
+whole up to 3 times, each with its own waits from the same budget.
+Other 5xx codes (500, 502, 504) and network errors go through the
+registry library's own retry: 3 attempts, 1 s and 3 s apart.
 Authentication failures (401, 403) are never retried. Retries apply to the
 source and the target, and every retry passes the same host and address
 checks as the first request.
