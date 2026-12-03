@@ -72,7 +72,9 @@ type testRegistry struct {
 	referrersFailing atomic.Bool
 	// refuseReferrers answers 400 to manifest PUTs with a subject.
 	refuseReferrers atomic.Bool
-	mu              stdsync.Mutex
+	// refuseAttestations answers 500 to manifest PUTs of a sigstore bundle.
+	refuseAttestations atomic.Bool
+	mu                 stdsync.Mutex
 	// puts lists the paths of manifest PUT requests.
 	puts []string
 	// flipBlob maps a blob digest to a byte offset inverted on GET.
@@ -109,6 +111,24 @@ func (r *testRegistry) failing(path string, o regOpts) bool {
 	return r.referrersFailing.Load() && strings.Contains(path, "/referrers/")
 }
 
+// refuse answers a manifest PUT that a test asked to fail: 400 for a
+// referrer (a manifest with a subject), 500 for a sigstore bundle. It puts
+// the body back for the registry. 0 lets the request through.
+func (r *testRegistry) refuse(req *http.Request) int {
+	if !r.refuseReferrers.Load() && !r.refuseAttestations.Load() {
+		return 0
+	}
+	body, _ := io.ReadAll(req.Body)
+	req.Body = io.NopCloser(bytes.NewReader(body))
+	switch {
+	case r.refuseAttestations.Load() && bytes.Contains(body, []byte("sigstore.bundle")):
+		return http.StatusInternalServerError
+	case r.refuseReferrers.Load() && bytes.Contains(body, []byte(`"subject"`)):
+		return http.StatusBadRequest
+	}
+	return 0
+}
+
 func newRegistry(t *testing.T, o regOpts) *testRegistry {
 	t.Helper()
 	r := &testRegistry{}
@@ -139,13 +159,11 @@ func newRegistry(t *testing.T, o regOpts) *testRegistry {
 			w.WriteHeader(int(code))
 			return
 		}
-		if req.Method == http.MethodPut && strings.Contains(req.URL.Path, "/manifests/") && r.refuseReferrers.Load() {
-			body, _ := io.ReadAll(req.Body)
-			if bytes.Contains(body, []byte(`"subject"`)) {
-				w.WriteHeader(http.StatusBadRequest)
+		if req.Method == http.MethodPut && strings.Contains(req.URL.Path, "/manifests/") {
+			if code := r.refuse(req); code != 0 {
+				w.WriteHeader(code)
 				return
 			}
-			req.Body = io.NopCloser(bytes.NewReader(body))
 		}
 		if req.Method == http.MethodPut && strings.Contains(req.URL.Path, "/manifests/") {
 			r.mu.Lock()

@@ -144,10 +144,10 @@ func validateJavaDB(mode v1alpha1.JavaDBMode, repo string, target name.Repositor
 var sbomReasons = []string{SBOMGenerationFailed, SBOMTooLarge, SBOMAttachFailed, SBOMSigningFailed, SBOMMissing}
 
 func validateSBOMFields(r Report) error {
-	if min(r.SBOMGenerated, r.SBOMUpstream, r.SBOMFailed) < 0 {
+	if min(r.SBOMGenerated, r.SBOMUpstream, r.SBOMFailed, r.SBOMSigned) < 0 {
 		return errors.New("report: negative count")
 	}
-	if r.V == ReportVersion && (r.SBOMGenerated+r.SBOMUpstream+r.SBOMFailed > 0 || len(r.SBOMFailures) > 0) {
+	if r.V == ReportVersion && (r.SBOMGenerated+r.SBOMUpstream+r.SBOMFailed+r.SBOMSigned > 0 || len(r.SBOMFailures) > 0) {
 		return errors.New("report: SBOM fields in version 1")
 	}
 	if len(r.SBOMFailures) > MaxSBOMFailures {

@@ -17,6 +17,11 @@ limitations under the License.
 package synccmd
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+
 	"github.com/google/go-containerregistry/pkg/name"
 
 	"github.com/r-gawronski/tagwarden/api/v1alpha1"
@@ -40,7 +45,39 @@ func newSBOM(spec syncspec.Spec, p options) (*sync.SBOM, error) {
 		}
 		out.JavaDB = &tag
 	}
+	if s.Signing {
+		signer, err := loadSigner(p.sbomKey, p.sbomPassword)
+		switch {
+		case err == nil:
+			out.Signer = signer
+		case s.Required:
+			// A retry cannot fix a key: fail the Job as a config error.
+			return nil, err
+		default:
+			out.SigningError = err.Error()
+		}
+	}
 	return out, nil
+}
+
+// loadSigner reads the SBOM signing key and its optional password from the
+// files of the Secret volume. Errors name the file, never its content.
+func loadSigner(keyFile, passwordFile string) (*sbom.Signer, error) {
+	key, err := os.ReadFile(keyFile) //nolint:gosec // fixed in-pod path
+	if err != nil {
+		return nil, fmt.Errorf("SBOM signing key: %w", err)
+	}
+	var password []byte
+	if b, err := os.ReadFile(passwordFile); err == nil { //nolint:gosec // fixed in-pod path
+		password = b
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("SBOM signing key password: %w", err)
+	}
+	signer, err := sbom.LoadSigner(key, password)
+	if err != nil {
+		return nil, fmt.Errorf("SBOM signing key: %w", err)
+	}
+	return signer, nil
 }
 
 // sbomSummary adds the version 2 SBOM fields of a run with an SBOM policy
@@ -71,6 +108,7 @@ func sbomSummary(r *report, res sync.Result) {
 		if !ok {
 			continue
 		}
+		r.SBOMSigned += e.a.SBOM.Signed
 		for _, p := range e.a.SBOM.Platforms {
 			switch p.Source {
 			case sync.SBOMSourceGenerated:
@@ -97,8 +135,12 @@ type auditSBOM struct {
 	Required  bool                `json:"required"`
 	Generator auditGenerator      `json:"generator"`
 	Platforms []auditSBOMPlatform `json:"platforms,omitempty"`
-	Failure   string              `json:"failure,omitempty"`
-	Detail    string              `json:"detail,omitempty"`
+	// Attested is true when every generated SBOM of the tag has an
+	// attestation by SigningKey on the target.
+	Attested   bool   `json:"attested,omitempty"`
+	SigningKey string `json:"signingKey,omitempty"`
+	Failure    string `json:"failure,omitempty"`
+	Detail     string `json:"detail,omitempty"`
 }
 
 type auditGenerator struct {
@@ -125,8 +167,15 @@ func newAuditSBOM(s *syncspec.SBOM, r *sync.SBOMResult) *auditSBOM {
 		Generator: auditGenerator{Version: s.Generator.Version, Image: s.Generator.Image},
 		Failure:   r.Reason, Detail: r.Detail,
 	}
+	a.SigningKey = r.SigningKey
+	attested := r.SigningKey != ""
 	for _, p := range r.Platforms {
-		a.Platforms = append(a.Platforms, auditSBOMPlatform(p))
+		a.Platforms = append(a.Platforms, auditSBOMPlatform{Platform: p.Platform, Digest: p.Digest, Source: p.Source,
+			Referrer: p.Referrer, Size: p.Size, JavaScanned: p.JavaScanned})
+		if p.Source != sync.SBOMSourceUpstream && !p.Attested {
+			attested = false
+		}
 	}
+	a.Attested = attested && r.Reason == ""
 	return a
 }

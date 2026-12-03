@@ -90,6 +90,9 @@ type options struct {
 	trustedRoot string
 	// scanDir, layoutDir and scannerCA are the gate paths; tests replace them.
 	scanDir, layoutDir, scannerCA string
+	// sbomKey and sbomPassword are the SBOM signing key files; tests
+	// replace them.
+	sbomKey, sbomPassword string
 }
 
 // transientError marks an error that may pass on the next run.
@@ -105,6 +108,7 @@ func Run(ctx context.Context, args []string, stdout io.Writer, termPath string) 
 		sourceAuth: syncspec.SourceAuthFile, sourceCA: syncspec.SourceCAFile, sourceKeyring: syncspec.SourceKeyringFile,
 		azureToken: syncspec.AzureTokenFile, awsToken: syncspec.AWSTokenFile, gcpToken: syncspec.GCPTokenFile,
 		scanDir: syncspec.ScanDir, layoutDir: syncspec.LayoutDir, scannerCA: syncspec.ScannerCAFile,
+		sbomKey: syncspec.SBOMSigningKeyFile, sbomPassword: syncspec.SBOMSigningPasswordFile,
 		lookup:      net.DefaultResolver.LookupIPAddr,
 		trustedRoot: syncspec.TrustedRootFile,
 	}

@@ -18,7 +18,12 @@ package synccmd
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -63,7 +68,11 @@ func (e *env) withSBOM(t *testing.T, source string, required bool, doc, exit str
 			time.Sleep(5 * time.Millisecond)
 		}
 	}()
-	policy := fmt.Sprintf(`{"mode":"Generate","format":"CycloneDX","required":%v,
+	signing := ""
+	if e.signing {
+		signing = `"signing":true,`
+	}
+	policy := fmt.Sprintf(`{"mode":"Generate","format":"CycloneDX","required":%v,`+signing+`
 		"generator":{"version":"0.76.2","image":"trivy@sha256:%s","timeout":"1s","javaDB":"Disabled"}}`, required, strings.Repeat("a", 64))
 	e.writeSpec(t, source, `"allowedSources":[`+strconv.Quote(strings.Split(source, "/")[0])+`],"sbom":`+policy)
 }
@@ -188,5 +197,88 @@ func TestSBOMSummaryRoundTrip(t *testing.T) {
 	if got.SBOMFailed != 12 || len(got.SBOMFailures) != syncspec.MaxSBOMFailures || got.SBOMGenerated != 15 || got.SBOMUpstream != 15 ||
 		got.SBOMFailures[2].Published || !got.SBOMFailures[0].Published {
 		t.Fatalf("report %s", b)
+	}
+}
+
+// writeSigningKey writes a fresh PKCS#8 key (or the given text) as the SBOM
+// signing key and returns the PEM of a real key.
+func (e *env) writeSigningKey(t *testing.T, content string) string {
+	t.Helper()
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	priv := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+	if content == "" {
+		content = priv
+	}
+	e.opts.sbomKey, e.opts.sbomPassword = filepath.Join(e.dir, "sbom-key"), filepath.Join(e.dir, "sbom-password")
+	e.write(t, e.opts.sbomKey, content)
+	e.signing = true
+	return priv
+}
+
+func TestRunSBOMSigning(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		key       string // "" is a good key
+		required  bool
+		code      int
+		published bool
+		failure   string
+	}{
+		{"signed", "", true, syncspec.ExitOK, true, ""},
+		{"bad key, required", "not a key", true, syncspec.ExitConfig, false, ""},
+		{"bad key, not required", "not a key", false, syncspec.ExitOK, true, syncspec.SBOMSigningFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src, dst := newRegistry(t, false), newRegistry(t, true)
+			pushImages(t, src, v110)
+			e := newEnv(t, src, dst, password)
+			priv := e.writeSigningKey(t, tc.key)
+			e.withSBOM(t, src.String(), tc.required, cdxDoc, "0")
+
+			code, out, msg := e.run(t)
+			if code != tc.code {
+				t.Fatalf("exit %d: %s\n%s", code, msg, out)
+			}
+			assertNoSecrets(t, out, msg)
+			for _, o := range []string{out, msg} {
+				if strings.Contains(o, priv) || strings.Contains(o, strings.Split(priv, "\n")[1]) {
+					t.Fatalf("key material in output: %s", o)
+				}
+			}
+			_, err := remote.Head(dst.Tag(v110), remote.WithAuth(&authn.Basic{Username: user, Password: password}))
+			if (err == nil) != tc.published {
+				t.Fatalf("target tag present %v, want %v", err == nil, tc.published)
+			}
+			if tc.code == syncspec.ExitConfig {
+				if !strings.Contains(msg, "SBOM signing key") {
+					t.Fatalf("message does not name the key: %s", msg)
+				}
+				return
+			}
+			r, err := syncspec.ParseReport(msg)
+			if err != nil {
+				t.Fatalf("%v: %s", err, msg)
+			}
+			lines := auditLines(t, out)
+			if len(lines) != 1 || lines[0].SBOM == nil {
+				t.Fatalf("audit %s", out)
+			}
+			if tc.failure != "" {
+				if lines[0].SBOM.Attested || r.SBOMSigned != 0 || len(r.SBOMFailures) != 1 || r.SBOMFailures[0].Reason != tc.failure || !r.SBOMFailures[0].Published {
+					t.Fatalf("report %s\naudit %s", msg, out)
+				}
+				return
+			}
+			if !lines[0].SBOM.Attested || !strings.HasPrefix(lines[0].SBOM.SigningKey, "sha256:") || r.SBOMSigned != 1 || r.SBOMFailed != 0 {
+				t.Fatalf("report %s\naudit %s", msg, out)
+			}
+		})
 	}
 }

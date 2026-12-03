@@ -636,10 +636,13 @@ type Report struct {
 	// SBOMFailures lists the first MaxSBOMFailures of them, newest first,
 	// and is cut before the synced tags when the report does not fit.
 	// JavaScanned is set too.
-	SBOMGenerated int           `json:"sbomGenerated,omitempty"`
-	SBOMUpstream  int           `json:"sbomUpstream,omitempty"`
-	SBOMFailed    int           `json:"sbomFailed,omitempty"`
-	SBOMFailures  []SBOMFailure `json:"sbomFailures,omitempty"`
+	SBOMGenerated int `json:"sbomGenerated,omitempty"`
+	// SBOMSigned counts the attestations the run pushed, child and index
+	// level.
+	SBOMSigned   int           `json:"sbomSigned,omitempty"`
+	SBOMUpstream int           `json:"sbomUpstream,omitempty"`
+	SBOMFailed   int           `json:"sbomFailed,omitempty"`
+	SBOMFailures []SBOMFailure `json:"sbomFailures,omitempty"`
 
 	// Verification is set in Jobs with a cosign policy (version 2).
 	Verification *VerifyReport `json:"verification,omitempty"`
