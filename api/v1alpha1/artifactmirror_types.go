@@ -121,6 +121,7 @@ type TagSelector struct {
 	// +kubebuilder:validation:items:Pattern=`^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$`
 	// +listType=set
 	// +optional
+	// +kubebuilder:validation:items:MaxLength=128
 	Tags []string `json:"tags,omitempty"`
 
 	// prune deletes the tags this mirror created on the target (status.owned)
@@ -173,6 +174,7 @@ type ArtifactMirrorSpec struct {
 	// +kubebuilder:validation:items:Pattern=`^[a-z0-9]+/[a-z0-9_]+(/[a-z0-9]+)?$`
 	// +listType=set
 	// +optional
+	// +kubebuilder:validation:items:MaxLength=64
 	RequiredPlatforms []string `json:"requiredPlatforms,omitempty"`
 
 	// onTagMutation is the action taken when an upstream tag of this mirror

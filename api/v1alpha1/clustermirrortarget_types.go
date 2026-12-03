@@ -228,6 +228,7 @@ type AWSIdentity struct {
 
 	// region is the AWS Region of the STS and ECR API endpoints, for
 	// example eu-west-1. Registries that use this role must be in it.
+	// +kubebuilder:validation:Type=string
 	// +kubebuilder:validation:MaxLength=32
 	// +kubebuilder:validation:Pattern=`^((us|eu|ap|sa|ca|me|af|il|mx|cn)-[a-z]+|us-gov-[a-z]+)-[0-9]{1,2}$`
 	// +required
@@ -239,11 +240,13 @@ type AzureIdentity struct {
 	// clientID is the application (client) ID of the identity.
 	// +kubebuilder:validation:Pattern=`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`
 	// +required
+	// +kubebuilder:validation:MaxLength=36
 	ClientID string `json:"clientID"`
 
 	// tenantID is the directory (tenant) ID of the identity.
 	// +kubebuilder:validation:Pattern=`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`
 	// +required
+	// +kubebuilder:validation:MaxLength=36
 	TenantID string `json:"tenantID"`
 
 	// authorityHost is the Microsoft Entra endpoint: one of
@@ -500,6 +503,8 @@ type TargetLimits struct {
 	// Ready=False with reason ScheduleTooFrequent. Defaults to 1h. At least 5m.
 	// +kubebuilder:validation:XValidation:rule="duration(self) >= duration('5m')",message="must be at least 5m"
 	// +optional
+	// +kubebuilder:validation:Type=string
+	// +kubebuilder:validation:MaxLength=32
 	MinSyncInterval *metav1.Duration `json:"minSyncInterval,omitempty"`
 
 	// maxMirrorsPerNamespace caps the ArtifactMirrors of one namespace that
@@ -681,6 +686,8 @@ type VulnerabilityGate struct {
 	// +kubebuilder:default="72h"
 	// +kubebuilder:validation:XValidation:rule="duration(self) >= duration('1h')",message="must be at least 1h"
 	// +optional
+	// +kubebuilder:validation:Type=string
+	// +kubebuilder:validation:MaxLength=32
 	MaxDBAge *metav1.Duration `json:"maxDBAge,omitempty"`
 
 	// onScanError is what happens to a tag the gate could not judge:
@@ -693,6 +700,8 @@ type VulnerabilityGate struct {
 	// often. No re-scan when unset. At least 1h.
 	// +kubebuilder:validation:XValidation:rule="duration(self) >= duration('1h')",message="must be at least 1h"
 	// +optional
+	// +kubebuilder:validation:Type=string
+	// +kubebuilder:validation:MaxLength=32
 	RescanInterval *metav1.Duration `json:"rescanInterval,omitempty"`
 
 	// onVulnerableTag is what a re-scan does with a mirrored tag that has
@@ -707,6 +716,8 @@ type VulnerabilityGate struct {
 	// +kubebuilder:default="2160h"
 	// +kubebuilder:validation:XValidation:rule="duration(self) >= duration('1h') && duration(self) <= duration('2160h')",message="must be between 1h and 2160h"
 	// +optional
+	// +kubebuilder:validation:Type=string
+	// +kubebuilder:validation:MaxLength=32
 	MaxExceptionDuration *metav1.Duration `json:"maxExceptionDuration,omitempty"`
 
 	// scanner configures the Trivy server and the client sidecar. All
@@ -769,6 +780,7 @@ type ScannerSpec struct {
 
 	// version is the Trivy version of image, for example 0.76.1. The
 	// server must have the same major and minor version.
+	// +kubebuilder:validation:Type=string
 	// +kubebuilder:validation:MaxLength=32
 	// +kubebuilder:validation:Pattern=`^[0-9]+\.[0-9]+\.[0-9]+$`
 	// +optional
@@ -792,6 +804,8 @@ type ScannerSpec struct {
 	// +kubebuilder:default="10m"
 	// +kubebuilder:validation:XValidation:rule="duration(self) >= duration('1m') && duration(self) <= duration('1h')",message="must be between 1m and 1h"
 	// +optional
+	// +kubebuilder:validation:Type=string
+	// +kubebuilder:validation:MaxLength=32
 	Timeout *metav1.Duration `json:"timeout,omitempty"`
 
 	// storage is the size limit of the emptyDir that holds the artifact
@@ -879,6 +893,7 @@ type SBOMGenerator struct {
 	Image string `json:"image,omitempty"`
 
 	// version is the Trivy version of image, for example 0.76.1.
+	// +kubebuilder:validation:Type=string
 	// +kubebuilder:validation:MaxLength=32
 	// +kubebuilder:validation:Pattern=`^[0-9]+\.[0-9]+\.[0-9]+$`
 	// +optional
@@ -903,6 +918,8 @@ type SBOMGenerator struct {
 	// +kubebuilder:default="10m"
 	// +kubebuilder:validation:XValidation:rule="duration(self) >= duration('1m') && duration(self) <= duration('1h')",message="must be between 1m and 1h"
 	// +optional
+	// +kubebuilder:validation:Type=string
+	// +kubebuilder:validation:MaxLength=32
 	Timeout *metav1.Duration `json:"timeout,omitempty"`
 
 	// storage is the size limit of the emptyDir that holds the image the

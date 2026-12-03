@@ -172,6 +172,7 @@ spec:
                         description: |-
                           maxDBAge is the oldest server vulnerability DB a scan may use. An
                           older DB is a scan error. At least 1h.
+                        maxLength: 32
                         type: string
                         x-kubernetes-validations:
                         - message: must be at least 1h
@@ -182,6 +183,7 @@ spec:
                           maxExceptionDuration caps how far after its creation a
                           VulnerabilityException for this target may expire. Longer ones are
                           ignored. Between 1h and 2160h (90 days).
+                        maxLength: 32
                         type: string
                         x-kubernetes-validations:
                         - message: must be between 1h and 2160h
@@ -209,6 +211,7 @@ spec:
                         description: |-
                           rescanInterval re-scans mirrored tags from the target registry this
                           often. No re-scan when unset. At least 1h.
+                        maxLength: 32
                         type: string
                         x-kubernetes-validations:
                         - message: must be at least 1h
@@ -347,6 +350,7 @@ spec:
                             default: 10m
                             description: timeout of one manifest scan. Between 1m
                               and 1h.
+                            maxLength: 32
                             type: string
                             x-kubernetes-validations:
                             - message: must be between 1m and 1h
@@ -537,6 +541,7 @@ spec:
                       minSyncInterval is the smallest allowed gap between two runs of a
                       mirror's schedule. A mirror whose schedule runs more often gets
                       Ready=False with reason ScheduleTooFrequent. Defaults to 1h. At least 5m.
+                    maxLength: 32
                     type: string
                     x-kubernetes-validations:
                     - message: must be at least 5m
@@ -865,6 +870,7 @@ spec:
                         default: 10m
                         description: timeout of SBOM generation for one platform child.
                           Between 1m and 1h.
+                        maxLength: 32
                         type: string
                         x-kubernetes-validations:
                         - message: must be between 1m and 1h
@@ -1289,11 +1295,13 @@ spec:
                       clientID:
                         description: clientID is the application (client) ID of the
                           identity.
+                        maxLength: 36
                         pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$
                         type: string
                       tenantID:
                         description: tenantID is the directory (tenant) ID of the
                           identity.
+                        maxLength: 36
                         pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$
                         type: string
                     required:

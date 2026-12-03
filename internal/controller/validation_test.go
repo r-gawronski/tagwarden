@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -836,5 +837,52 @@ var _ = Describe("ClusterMirrorTarget AWS region rule", func() {
 			cur.Labels = map[string]string{"example.com/touched": trueValue}
 			return k8sClient.Update(ctx, &cur)
 		}).Should(Succeed())
+	})
+})
+
+// Strings and lists under a CEL rule need a bound, or the API server
+// estimates an unbounded cost and rejects the CRD. Types that come from
+// Kubernetes cannot be annotated and are skipped.
+var _ = Describe("CRD cost bounds", func() {
+	It("bounds every string, list and map under a CEL rule", func() {
+		dir := os.DirFS(filepath.Join("..", "..", "config", "crd", "bases"))
+		files, err := fs.Glob(dir, "*.yaml")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(files).NotTo(BeEmpty())
+		var missing []string
+		var walk func(path string, n apiextensionsv1.JSONSchemaProps, under bool)
+		walk = func(path string, n apiextensionsv1.JSONSchemaProps, under bool) {
+			under = under || len(n.XValidations) > 0
+			k8sType := strings.Contains(path, ".resources.") || strings.Contains(path, "namespaceSelector.")
+			if under && !k8sType && n.Enum == nil && n.Format == "" {
+				switch {
+				case n.Type == "string" && n.MaxLength == nil:
+					missing = append(missing, path+" (maxLength)")
+				case n.Type == "array" && n.MaxItems == nil:
+					missing = append(missing, path+" (maxItems)")
+				case n.Type == "object" && n.AdditionalProperties != nil && n.MaxProperties == nil:
+					missing = append(missing, path+" (maxProperties)")
+				}
+			}
+			for name, c := range n.Properties {
+				walk(path+"."+name, c, under)
+			}
+			if n.Items != nil && n.Items.Schema != nil {
+				walk(path+"[]", *n.Items.Schema, under)
+			}
+			if n.AdditionalProperties != nil && n.AdditionalProperties.Schema != nil {
+				walk(path+"{}", *n.AdditionalProperties.Schema, under)
+			}
+		}
+		for _, f := range files {
+			b, err := fs.ReadFile(dir, f)
+			Expect(err).NotTo(HaveOccurred())
+			var crd apiextensionsv1.CustomResourceDefinition
+			Expect(yaml.Unmarshal(b, &crd)).To(Succeed())
+			for _, v := range crd.Spec.Versions {
+				walk(crd.Spec.Names.Kind, *v.Schema.OpenAPIV3Schema, false)
+			}
+		}
+		Expect(missing).To(BeEmpty())
 	})
 })

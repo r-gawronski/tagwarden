@@ -89,6 +89,7 @@ spec:
                   mirrored. The whole index is always mirrored so digests and
                   signatures stay valid.
                 items:
+                  maxLength: 64
                   pattern: ^[a-z0-9]+/[a-z0-9_]+(/[a-z0-9]+)?$
                   type: string
                 maxItems: 20
@@ -190,6 +191,7 @@ spec:
                       They bypass all filters. When include, semverRange and keepLatest are
                       unset, only these tags are mirrored.
                     items:
+                      maxLength: 128
                       pattern: ^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$
                       type: string
                     maxItems: 100

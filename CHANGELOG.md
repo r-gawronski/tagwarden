@@ -7,6 +7,15 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### API review before v1 (TW-15, TW-16)
+
+* Naming review: no field, condition type or reason is renamed. Every value has one meaning, and renaming would break users for no gain.
+* Condition types and reasons are exported from `api/v1alpha1/conditions.go` with unchanged values.
+* `status.observedGeneration` on ClusterMirrorTarget and VulnerabilityException. Every condition already carried `observedGeneration`.
+* `kubectl get tagwarden` lists all three kinds. ArtifactMirror shows Registry and Synced columns.
+* Upper bounds (`maxLength`) on duration strings, Azure IDs, digests, vulnerability IDs, platforms and exact tags, so CEL cost estimates stay in budget. Valid values are unchanged.
+* **May reject specs that were accepted before:** an ECR registry (target `registry` with `auth.awsWorkloadIdentity`, or a `sourceCredentials` entry with `awsWorkloadIdentity`) must be in `workloadIdentity.aws.region`. The sync Job already refused a mismatch at run time; now `kubectl apply` refuses it. Existing objects that violate it keep working until their `spec` changes.
+
 ## [0.1.1](https://github.com/r-gawronski/tagwarden/compare/v0.1.0...v0.1.1) (2026-11-30)
 
 ### Highlights
