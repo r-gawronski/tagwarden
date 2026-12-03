@@ -258,6 +258,12 @@ func TestLastResultSeries(t *testing.T) {
 	if !has(ReasonSynced) || has(ReasonSyncFailed) || count() != 1 {
 		t.Errorf("a changed result must replace the series: synced %v failed %v", has(ReasonSynced), has(ReasonSyncFailed))
 	}
+	set("NotInTheSet")
+	trackMirror(m)
+	if has("NotInTheSet") {
+		t.Error("exported a reason outside the closed set")
+	}
+	set(ReasonSynced)
 	// Failover: a new process starts with no series and reads the status.
 	lastResult.Reset()
 	trackMirror(m)

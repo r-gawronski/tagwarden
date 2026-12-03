@@ -73,8 +73,10 @@ func minGap(schedule string, from time.Time, stop time.Duration) (time.Duration,
 // maxGapHorizon is how far ahead maxGap looks: a year plus the longest gap.
 const (
 	maxGapHorizon = 400 * 24 * time.Hour
-	// maxGapRuns bounds the walk (about 20 ms): it covers 14 days of a
-	// schedule every minute and 2 years of an hourly one.
+	// maxGapRuns bounds the walk (about 20 ms). Inside a dense season of a
+	// schedule the result is a lower bound of the gap. It is recomputed every
+	// day, and 20000 runs reach at least 69 days ahead for every schedule
+	// minSyncInterval allows (5 minutes or more apart).
 	maxGapRuns = 20000
 )
 

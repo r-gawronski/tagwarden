@@ -17,6 +17,7 @@ limitations under the License.
 package controller
 
 import (
+	"slices"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -127,10 +128,15 @@ func trackMirror(m *mirrorv1alpha1.ArtifactMirror) {
 		scheduleMaxGap.DeleteLabelValues(m.Namespace, m.Name)
 		return
 	}
-	if c := meta.FindStatusCondition(m.Status.Conditions, ConditionSynced); c != nil {
-		// Replace the series: a changed result must not leave the old one at 1.
-		lastResult.DeletePartialMatch(prometheus.Labels{labelNamespace: m.Namespace, labelMirror: m.Name})
+	if c := meta.FindStatusCondition(m.Status.Conditions, ConditionSynced); c != nil && slices.Contains(syncResults, c.Reason) {
+		// Set the current result before deleting the others, so a scrape in
+		// between never sees the mirror without one.
 		lastResult.WithLabelValues(m.Namespace, m.Name, c.Reason).Set(1)
+		for _, r := range syncResults {
+			if r != c.Reason {
+				lastResult.DeleteLabelValues(m.Namespace, m.Name, r)
+			}
+		}
 	}
 	if t := m.Status.LastSuccessfulSyncTime; t != nil {
 		lastSuccess.WithLabelValues(m.Namespace, m.Name).Set(float64(t.Unix()))
