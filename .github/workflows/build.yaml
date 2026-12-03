@@ -99,7 +99,7 @@ jobs:
         env:
           OWNER: ${{ github.repository_owner }}
           SHA: ${{ github.sha }}
-        run: make chart-package CHART_VERSION="0.0.0-ci.${SHA::7}" CHART_IMAGE="ghcr.io/${OWNER,,}/tagwarden"
+        run: make chart-package CHART_VERSION="0.0.0-ci.g${SHA::7}" CHART_IMAGE="ghcr.io/${OWNER,,}/tagwarden"
 
   publish:
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref_type == 'tag')
