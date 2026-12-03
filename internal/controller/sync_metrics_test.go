@@ -17,12 +17,20 @@ limitations under the License.
 package controller
 
 import (
+	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
+	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
@@ -85,13 +93,13 @@ func TestSyncOutcomeMetrics(t *testing.T) {
 	if got := valueOf(syncTagsCopied.WithLabelValues(ns, name)); got != 5 {
 		t.Errorf("tags copied %v, want 5 (a re-scan copies nothing)", got)
 	}
-	if got := seriesCount(syncDuration); got != 1 {
-		t.Errorf("duration series %d", got)
+	if got := valueOf(lastDuration.WithLabelValues(ns, name)); got != 30 {
+		t.Errorf("last duration %v, want 30", got)
 	}
 
 	forgetMirror(ns, name)
 	all := func() int {
-		return seriesCount(syncRuns) + seriesCount(syncDuration) + seriesCount(syncTagsCopied) +
+		return seriesCount(syncRuns) + seriesCount(lastDuration) + seriesCount(syncTagsCopied) +
 			seriesCount(lastSuccess) + seriesCount(scheduleInterval)
 	}
 	base := all()
@@ -100,9 +108,9 @@ func TestSyncOutcomeMetrics(t *testing.T) {
 	m.Spec.Schedule = "0 */6 * * *"
 	m.Status.LastSuccessfulSyncTime = &ts
 	trackMirror(m)
-	// 5 run series at 0, last success, interval.
-	if got := all(); got != base+7 {
-		t.Errorf("%d series after trackMirror, want %d", got, base+7)
+	// 8 run series at 0, last success, interval.
+	if got := all(); got != base+10 {
+		t.Errorf("%d series after trackMirror, want %d", got, base+10)
 	}
 	if got := valueOf(scheduleInterval.WithLabelValues(ns, name)); got != 6*3600 {
 		t.Errorf("interval %v", got)
@@ -113,12 +121,59 @@ func TestSyncOutcomeMetrics(t *testing.T) {
 
 	m.Spec.Suspend = true
 	trackMirror(m)
-	if got := all(); got != base+5 {
-		t.Errorf("%d series for a suspended mirror, want %d", got, base+5)
+	if got := all(); got != base+8 {
+		t.Errorf("%d series for a suspended mirror, want %d", got, base+8)
 	}
 
 	forgetMirror(ns, name)
 	if got := all(); got != base {
 		t.Errorf("%d series after forgetMirror, want %d", got, base)
+	}
+}
+
+// A Job whose "applied" patch fails, or is not yet visible in the cache, is
+// applied again by the next reconcile. It is counted only once.
+func TestSyncMetricsCountOnceWhenJobIsReapplied(t *testing.T) {
+	const ns, name = "dedupe-ns", "dedupe-m"
+	t.Cleanup(func() { forgetMirror(ns, name) })
+	m := &mirrorv1alpha1.ArtifactMirror{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name}}
+	s := goldenScheme(t)
+	for _, add := range []func(*runtime.Scheme) error{batchv1.AddToScheme, corev1.AddToScheme} {
+		if err := add(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	job := finishedJobAt("j", "", time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC))
+	job.Annotations[AnnotationMirrorNamespace], job.Annotations[AnnotationMirrorName] = ns, name
+	job.Namespace, job.UID = opsNS, "j"
+	job.Labels = map[string]string{LabelMirror: mirrorHash(ns, name)}
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: opsNS, Name: "j-pod",
+		Labels:          map[string]string{batchv1.JobNameLabel: "j"},
+		OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(job, batchv1.SchemeGroupVersion.WithKind("Job"))}},
+		Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{Name: syncContainer, State: corev1.ContainerState{
+			Terminated: termination(t, syncspec.ExitOK, &syncspec.Report{V: syncspec.ReportVersion, Copied: 4})}}}}}
+	c := fake.NewClientBuilder().WithScheme(s).WithObjects(job, pod).WithInterceptorFuncs(interceptor.Funcs{
+		Patch: func(context.Context, client.WithWatch, client.Object, client.Patch, ...client.PatchOption) error {
+			return errors.New("patch failed")
+		},
+	}).Build()
+	r := &ArtifactMirrorReconciler{Client: c, Namespace: opsNS}
+
+	for range 3 {
+		var ev pending
+		var applied []appliedJob
+		if err := r.syncStatus(context.Background(), m, false, false, &ev, &applied); err != nil {
+			t.Fatal(err)
+		}
+		if len(applied) != 1 {
+			t.Fatalf("applied %d Jobs", len(applied))
+		}
+		r.markApplied(context.Background(), applied)
+	}
+	if got := valueOf(syncRuns.WithLabelValues(ns, name, ReasonSynced)); got != 1 {
+		t.Errorf("runs %v, want 1", got)
+	}
+	if got := valueOf(syncTagsCopied.WithLabelValues(ns, name)); got != 4 {
+		t.Errorf("tags copied %v, want 4", got)
 	}
 }

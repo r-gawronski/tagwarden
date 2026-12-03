@@ -72,6 +72,17 @@ func (r *ArtifactMirrorReconciler) syncStatus(ctx context.Context, m *mirrorv1al
 		return err
 	}
 	trackSyncStart(m, jobs.Items)
+	// last0 is the sync time already saved on the status. A sync Job that
+	// finished exactly then was recorded by an earlier reconcile whose
+	// "applied" mark the cache has not shown yet, or whose patch failed.
+	// It is applied again but never counted again. Taken before the loop so
+	// that two Jobs finishing in the same second are both counted.
+	// The price: a crash between saving the status and counting loses that
+	// run in the metrics; counters under-count rather than over-count.
+	var last0 *metav1.Time
+	if m.Status.LastSyncTime != nil {
+		last0 = m.Status.LastSyncTime.DeepCopy()
+	}
 	for _, f := range finishedJobs(jobs.Items, m) {
 		if _, done := f.job.Annotations[AnnotationApplied]; done {
 			continue
@@ -97,7 +108,11 @@ func (r *ArtifactMirrorReconciler) syncStatus(ctx context.Context, m *mirrorv1al
 		if sbom {
 			r.recordSBOM(m, f.job, term, ev)
 		}
-		*applied = append(*applied, appliedJob{f.job, syncMetrics(m, f.job, f.done, term)})
+		hook := syncMetrics(m, f.job, f.done, term)
+		if rank(f.job) == 0 && last0 != nil && last0.Equal(&f.done.LastTransitionTime) {
+			hook = nil
+		}
+		*applied = append(*applied, appliedJob{f.job, hook})
 	}
 	return nil
 }
@@ -124,11 +139,13 @@ func syncMetrics(m *mirrorv1alpha1.ArtifactMirror, job *batchv1.Job, done *batch
 			copied = rep.Copied
 		}
 	}
-	ns, name := m.Namespace, m.Name
+	ns, name, target := m.Namespace, m.Name, m.Spec.TargetRef
 	return func() {
 		syncRuns.WithLabelValues(ns, name, result).Inc()
 		if job.Status.StartTime != nil {
-			syncDuration.WithLabelValues(ns, name).Observe(done.LastTransitionTime.Sub(job.Status.StartTime.Time).Seconds())
+			d := done.LastTransitionTime.Sub(job.Status.StartTime.Time).Seconds()
+			lastDuration.WithLabelValues(ns, name).Set(d)
+			syncDuration.WithLabelValues(target).Observe(d)
 		}
 		syncTagsCopied.WithLabelValues(ns, name).Add(float64(copied))
 	}

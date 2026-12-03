@@ -64,19 +64,37 @@ var selectedTags = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 	Help: "Tags the last sync of an ArtifactMirror selected; 0 means the filters matched nothing (condition Synced, reason NoTagsSelected).",
 }, mirrorLabels)
 
-var mirrorLabels = []string{"namespace", "mirror"}
+const (
+	labelNamespace = "namespace"
+	labelMirror    = "mirror"
+)
 
-// Sync outcome metrics. Series per mirror: runs (5 results plus gate
-// reasons), tags copied, last success, and one histogram (12 series).
+var mirrorLabels = []string{labelNamespace, labelMirror}
+
+// syncResults is the closed set of Synced reasons a sync Job can end with
+// (applyResult; gate reasons are validated by syncspec). SyncFailed,
+// Crashed, ConfigRejected, DBStale and VersionMismatch are failures.
+// Every one is created at 0 per mirror, so increase() sees the first
+// failure, also after a restart or leader change.
+var syncResults = []string{ReasonSynced, ReasonTruncated, ReasonNoTagsSelected, ReasonSyncFailed,
+	ReasonConfigRejected, ReasonCrashed, ReasonDBStale, ReasonVersionMismatch}
+
+// Sync outcome metrics. Series per mirror: 8 runs, tags copied, last
+// success, last duration, schedule interval (12). The duration histogram is
+// per target, not per mirror, to keep the series count down.
 var (
 	syncRuns = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "tagwarden_sync_runs_total",
-		Help: "Finished sync Jobs of an ArtifactMirror by result: the Synced condition reason (Synced, NoTagsSelected, SyncFailed, ConfigRejected, Crashed, or a gate reason). Re-scans are not counted.",
-	}, append(mirrorLabels[:2:2], "result"))
+		Help: "Finished sync Jobs of an ArtifactMirror by result: Synced, Truncated, NoTagsSelected, SyncFailed, ConfigRejected, Crashed, DBStale or VersionMismatch. The last five are failures. Re-scans are not counted.",
+	}, []string{labelNamespace, labelMirror, "result"})
 	syncDuration = prometheus.NewHistogramVec(prometheus.HistogramOpts{
 		Name:    "tagwarden_sync_duration_seconds",
-		Help:    "Seconds from start to finish of a sync Job that started, of every result.",
-		Buckets: prometheus.ExponentialBuckets(5, 2, 10),
+		Help:    "Seconds from start to finish of sync Jobs that started, by ClusterMirrorTarget. The Job deadline is 3600.",
+		Buckets: []float64{10, 30, 60, 120, 300, 600, 1200, 1800, 2700, 3600},
+	}, []string{"target"})
+	lastDuration = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "tagwarden_sync_last_duration_seconds",
+		Help: "Seconds the last sync Job of an ArtifactMirror took from start to finish.",
 	}, mirrorLabels)
 	syncTagsCopied = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "tagwarden_sync_tags_copied_total",
@@ -91,10 +109,6 @@ var (
 		Help: "Shortest gap in seconds between two runs of the schedule of an ArtifactMirror. Absent while the mirror is suspended. Alert on time() - tagwarden_mirror_last_success_timestamp_seconds > N * this.",
 	}, mirrorLabels)
 )
-
-// syncResults are the results counted per mirror, created at 0 so that
-// increase() sees the first failure. Gate reasons appear when they occur.
-var syncResults = []string{ReasonSynced, ReasonNoTagsSelected, ReasonSyncFailed, ReasonConfigRejected, ReasonCrashed}
 
 // trackMirror creates the series of a mirror at 0 and sets its schedule
 // interval (exact from one hour up, else the first gap below it); a suspended mirror loses its time based series so they cannot
@@ -124,12 +138,12 @@ func forgetMirror(ns, name string) {
 	selectedTags.DeleteLabelValues(ns, name)
 	lastSuccess.DeleteLabelValues(ns, name)
 	scheduleInterval.DeleteLabelValues(ns, name)
-	syncDuration.DeleteLabelValues(ns, name)
+	lastDuration.DeleteLabelValues(ns, name)
 	syncTagsCopied.DeleteLabelValues(ns, name)
-	syncRuns.DeletePartialMatch(prometheus.Labels{"namespace": ns, "mirror": name})
+	syncRuns.DeletePartialMatch(prometheus.Labels{labelNamespace: ns, labelMirror: name})
 }
 
 func init() {
 	metrics.Registry.MustRegister(gateUnscanned, sbomNotConfigured, sbomFailures, scannerStartFailures, selectedTags,
-		syncRuns, syncDuration, syncTagsCopied, lastSuccess, scheduleInterval)
+		syncRuns, syncDuration, lastDuration, syncTagsCopied, lastSuccess, scheduleInterval)
 }
