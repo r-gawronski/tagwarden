@@ -18,7 +18,9 @@ package controller
 
 import (
 	"maps"
+	"slices"
 	"testing"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -79,5 +81,45 @@ func TestJobLimitsOf(t *testing.T) {
 		if got.capped() != (tc.global > 0 || got.perRegistry > 0) {
 			t.Errorf("%s: capped = %v", tc.name, got.capped())
 		}
+	}
+}
+
+func TestAdmit(t *testing.T) {
+	base := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	at := func(sec int) time.Time { return base.Add(time.Duration(sec) * time.Second) }
+	run := func(name, reg string) queuedJob {
+		return queuedJob{name: name, registry: reg, created: at(0), running: true}
+	}
+	wait := func(name, reg string, sec int) queuedJob {
+		return queuedJob{name: name, registry: reg, created: at(sec)}
+	}
+	for _, tc := range []struct {
+		name   string
+		jobs   []queuedJob
+		global int32
+		caps   map[string]int32
+		want   []string
+	}{
+		{"no cap admits everything", []queuedJob{wait("a", regA, 1), wait("b", regB, 2)}, 0, nil, []string{"a", "b"}},
+		{"global cap takes the oldest first",
+			[]queuedJob{wait("c", regA, 3), wait("a", regA, 1), wait("b", regA, 2)}, 2, nil, []string{"a", "b"}},
+		{"name breaks a tie", []queuedJob{wait("b", regA, 1), wait("a", regA, 1)}, 1, nil, []string{"a"}},
+		{"running Jobs fill slots", []queuedJob{run("r", regA), wait("a", regA, 1), wait("b", regA, 2)}, 2, nil, []string{"a"}},
+		{"a full global cap admits nothing", []queuedJob{run("r", regA), wait("a", regB, 1)}, 1, nil, nil},
+		{"registry cap", []queuedJob{wait("a", regA, 1), wait("b", regA, 2)}, 0, map[string]int32{regA: 1}, []string{"a"}},
+		{"a capped registry does not block others",
+			[]queuedJob{run("r", regA), wait("a", regA, 1), wait("b", regB, 2), wait("c", regB, 3)}, 0,
+			map[string]int32{regA: 1}, []string{"b", "c"}},
+		{"both caps", []queuedJob{wait("a", regA, 1), wait("b", regA, 2), wait("c", regB, 3), wait("d", regB, 4)}, 2,
+			map[string]int32{regA: 1}, []string{"a", "c"}},
+		{"unknown target counts globally only",
+			[]queuedJob{run("r", ""), wait("a", "", 1), wait("b", regA, 2)}, 2, map[string]int32{"": 1}, []string{"a"}},
+		{"nothing waits", []queuedJob{run("r", regA)}, 1, nil, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := admit(tc.jobs, tc.global, tc.caps); !slices.Equal(got, tc.want) {
+				t.Fatalf("admit = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
