@@ -101,6 +101,11 @@ test-scale: manifests generate setup-envtest ## Measure reconcile latency, API r
 # kubectl kuberc is disabled by default for test isolation; enable with:
 # - KUBECTL_KUBERC=true
 KIND_CLUSTER ?= tagwarden-test-e2e
+export KIND_CLUSTER
+# The kind targets use their own kubeconfig, never ~/.kube/config: kind rewrites
+# its current-context, and parallel runs or other contexts there must not be hit.
+E2E_TARGETS = setup-test-e2e test-e2e test-e2e-gate test-e2e-upgrade cleanup-test-e2e
+$(E2E_TARGETS): export KUBECONFIG = $(LOCALBIN)/kubeconfig-$(KIND_CLUSTER)
 
 .PHONY: setup-test-e2e
 setup-test-e2e: kind ## Set up a Kind cluster for e2e tests if it does not exist
@@ -118,7 +123,7 @@ setup-test-e2e: kind ## Set up a Kind cluster for e2e tests if it does not exist
 
 .PHONY: test-e2e
 test-e2e: setup-test-e2e manifests generate fmt vet ## Run the e2e tests. Expected an isolated environment using Kind.
-	KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e ./test/e2e/ -v -ginkgo.v -ginkgo.label-filter='!gate' -timeout 30m
+	KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e ./test/e2e/ -v -ginkgo.v -ginkgo.label-filter='!gate && !upgrade' -timeout 30m
 	$(MAKE) cleanup-test-e2e
 
 # The gate tests download the vulnerability DB (about 1.6 GiB unpacked) and
@@ -126,6 +131,13 @@ test-e2e: setup-test-e2e manifests generate fmt vet ## Run the e2e tests. Expect
 .PHONY: test-e2e-gate
 test-e2e-gate: setup-test-e2e manifests generate fmt vet ## Run the vulnerability gate e2e tests (large DB download, internet).
 	KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e ./test/e2e/ -v -ginkgo.v -ginkgo.label-filter=gate -timeout 60m
+	$(MAKE) cleanup-test-e2e
+
+# Installs the latest release, upgrades to this checkout. Needs the internet.
+.PHONY: test-e2e-upgrade
+test-e2e-upgrade: KIND_CLUSTER = tagwarden-upgrade-e2e
+test-e2e-upgrade: setup-test-e2e manifests generate fmt vet ## Run the upgrade e2e test (last release to this checkout).
+	KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e ./test/e2e/ -v -ginkgo.v -ginkgo.label-filter=upgrade -timeout 30m
 	$(MAKE) cleanup-test-e2e
 
 .PHONY: cleanup-test-e2e

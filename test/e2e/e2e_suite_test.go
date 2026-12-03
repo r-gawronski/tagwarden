@@ -66,18 +66,27 @@ var _ = BeforeSuite(func() {
 	ExpectWithOffset(1, err).NotTo(HaveOccurred(), "Failed to load the manager image into Kind")
 
 	configureKubectlKubeRC()
-	installOperator()
+	// The upgrade spec installs the last release itself and upgrades it.
+	if GinkgoLabelFilter() != upgradeLabel {
+		installOperator()
+	}
 })
 
 // deniedCIDRs are the kind pod and service CIDRs.
 var deniedCIDRs = []string{"10.244.0.0/16", "10.96.0.0/16"}
 
-// installOperator installs the chart in dist/chart with the image loaded
-// into kind, in a namespace that enforces the restricted Pod Security level.
-func installOperator() {
+// createOperatorNamespace creates the operator namespace with the restricted
+// Pod Security level.
+func createOperatorNamespace() {
 	By("creating the operator namespace with the restricted security policy")
 	kubectlApply([]byte(fmt.Sprintf(`{"apiVersion":"v1","kind":"Namespace","metadata":{"name":%q,`+
 		`"labels":{"pod-security.kubernetes.io/enforce":"restricted"}}}`, namespace)))
+}
+
+// installOperator installs the chart in dist/chart with the image loaded
+// into kind, in a namespace that enforces the restricted Pod Security level.
+func installOperator() {
+	createOperatorNamespace()
 
 	By("installing the operator with the Helm chart")
 	repo, tag, _ := strings.Cut(managerImage, ":")

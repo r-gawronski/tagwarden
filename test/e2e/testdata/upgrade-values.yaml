@@ -1,0 +1,44 @@
+# Values of the upgrade e2e: used unchanged for the released chart and for the
+# chart under test, so the objects come from the same values both times.
+# Keep to keys the last release knows.
+targets:
+  - name: e2e-upgrade
+    spec:
+      registry: target.e2e-infra.svc.cluster.local:5000
+      credentialsSecretRef: {name: target-push}
+      caBundleSecretRef: {name: e2e-ca}
+      proxy:
+        httpsProxy: http://proxy.e2e-infra.svc.cluster.local:3128
+        noProxy: [target.e2e-infra.svc.cluster.local]
+        credentialsSecretRef: {name: proxy-auth}
+      sourceCABundles:
+        - registry: source.example.internal:5000
+          secretRef: {name: e2e-ca}
+      allowedSources: [source.example.internal:5000]
+      # The smallest value: a sync-now waits this long after the sync that
+      # started when the mirrors were created.
+      limits: {minSyncInterval: 5m}
+      projects:
+        - name: mirror
+          namespaceSelector:
+            matchLabels: {e2e.tagwarden.dev/team: "true"}
+          allowRepositoryOverride: true
+mirrors:
+  - name: app
+    namespace: e2e-team
+    spec:
+      targetRef: e2e-upgrade
+      # Never due during a test run; the test starts syncs by hand.
+      schedule: "0 0 1 1 *"
+      source: {registry: source.example.internal:5000, repository: e2e/app}
+      target: {project: mirror, repository: e2e/app}
+      tags: {keepLatest: 2}
+  - name: chart
+    namespace: e2e-team
+    spec:
+      targetRef: e2e-upgrade
+      schedule: "0 0 1 1 *"
+      type: HelmOCI
+      source: {registry: source.example.internal:5000, repository: e2e/charts/demo}
+      target: {project: mirror, repository: e2e/charts/demo}
+      tags: {keepLatest: 2}
