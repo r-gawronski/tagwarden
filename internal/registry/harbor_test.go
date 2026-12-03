@@ -65,20 +65,25 @@ func TestHarborDeleteTag(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		status int
-		want   error // nil, ErrTagNotFound or errAny
+		want   error  // nil, ErrTagNotFound or errAny
+		msg    string // substring the error must carry
 	}{
 		{name: "deleted", status: http.StatusOK},
 		{name: "tag not on digest", status: http.StatusNotFound, want: ErrTagNotFound},
-		{name: "forbidden", status: http.StatusForbidden, want: errAny},
+		{name: "forbidden", status: http.StatusForbidden, want: errAny, msg: "lacks the delete tag permission on project mirror (HTTP 403)"},
+		{name: "unauthorized", status: http.StatusUnauthorized, want: errAny, msg: "credentials rejected (HTTP 401)"},
+		{name: "immutable tag", status: http.StatusPreconditionFailed, want: errAny, msg: "refused by a tag immutability rule (HTTP 412)"},
+		{name: "other status", status: http.StatusInternalServerError, want: errAny, msg: "HTTP 500"},
 		{name: "redirect is not followed", status: http.StatusFound, want: errAny},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var method, path, user, pass string
+			var method, path, user, pass, isName string
 			var calls int
 			rt := harborServer(t, func(w http.ResponseWriter, r *http.Request) {
 				calls++
 				method, path = r.Method, r.URL.EscapedPath()
 				user, pass, _ = r.BasicAuth()
+				isName = r.Header.Get("X-Is-Resource-Name")
 				if tc.status == http.StatusFound {
 					http.Redirect(w, r, "https://elsewhere.example.com/", http.StatusFound)
 					return
@@ -94,6 +99,12 @@ func TestHarborDeleteTag(t *testing.T) {
 				t.Fatalf("err = %v, want ErrTagNotFound", err)
 			case tc.want == errAny && (err == nil || errors.Is(err, ErrTagNotFound)):
 				t.Fatalf("err = %v, want a non-sentinel error", err)
+			}
+			if tc.msg != "" && (err == nil || !strings.Contains(err.Error(), tc.msg)) {
+				t.Errorf("err = %v, want it to contain %q", err, tc.msg)
+			}
+			if isName != "true" {
+				t.Errorf("X-Is-Resource-Name = %q, want true", isName)
 			}
 			if err != nil {
 				for _, s := range []string{robotPass, "hunter2"} {

@@ -464,6 +464,14 @@ A periodic re-scan found findings in a tag already on the target.
 `VulnerableTagFound` says it stayed. `status.vulnerable` lists them. See
 [Re-scan and untag](features.md#re-scan-and-untag).
 
+### Untag on Harbor reports UntagFailed (HTTP 401, 403, 412)
+
+The tag is still on the target. Check `registryFlavor: Harbor` on the
+`ClusterMirrorTarget` first. Then read the HTTP code in the message: 401
+is a rejected robot secret, 403 means the robot lacks Tag delete on the
+named project, 412 means a tag immutability rule matches the tag. The
+permission list is in [install, Harbor](install.md#7-harbor).
+
 ### VulnerabilityException: Active=False
 
 Reason on the exception, and the Warning Event beside it:

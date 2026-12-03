@@ -655,3 +655,27 @@ finds the bundle referrer.
    decided. The spike checked a single-platform image only; Kyverno resolves a
    pod image to the digest in the pod spec, so the index case is covered by the
    same code path, but the e2e should confirm it.
+
+## Harbor tag delete (TW-4, issue #71) -- WORKS
+
+Date: 2026-12-03. Harbor v2.15.4, publicly trusted certificate. A throwaway
+project and two project-level robot accounts, all deleted afterwards.
+
+- Robot A: repository pull and push, artifact read, tag create, tag delete.
+  No artifact delete.
+- Robot B: the same without tag delete.
+- Opt-in test: `go test -tags harbor -run TestHarborIntegration
+  ./internal/registry` (env variables in the test header). Run from a
+  golang container on the same network as the Harbor.
+
+| Check | Result |
+|---|---|
+| Two tags (`vuln`, `keep`) on one digest, `HarborDeleteTag(vuln, digest)` | no error; `vuln` gone, `keep` still resolves to the digest, artifact still present |
+| `keep` moved to a second digest, delete `keep` with the old digest | `ErrTagNotFound` (404); `keep` unchanged, so a concurrent overwrite is never undone |
+| Robot B deletes a tag | HTTP 403, tag kept |
+| Wrong robot secret | HTTP 401 |
+| Immutability rule matching the tag, robot A deletes it | HTTP 412, tag kept |
+
+Not run: a project named with digits only (the account cannot create
+one). The `X-Is-Resource-Name` header is asserted in the unit tests.
+Test repositories were removed with the project.

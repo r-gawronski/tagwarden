@@ -66,6 +66,9 @@ func HarborDeleteTag(rt http.RoundTripper, auth authn.Authenticator, repo name.R
 		if err != nil {
 			return fmt.Errorf("harbor: delete tag: %w", err)
 		}
+		// Harbor reads an all-digit project name as a project ID unless told
+		// the segment is a name.
+		req.Header.Set("X-Is-Resource-Name", "true")
 		req.SetBasicAuth(cfg.Username, cfg.Password)
 		resp, err := client.Do(req)
 		if err != nil {
@@ -80,6 +83,12 @@ func HarborDeleteTag(rt http.RoundTripper, auth authn.Authenticator, repo name.R
 			return nil
 		case http.StatusNotFound:
 			return ErrTagNotFound
+		case http.StatusUnauthorized:
+			return errors.New("harbor: delete tag: credentials rejected (HTTP 401)")
+		case http.StatusForbidden:
+			return fmt.Errorf("harbor: delete tag: the robot account lacks the delete tag permission on project %s (HTTP 403)", project)
+		case http.StatusPreconditionFailed:
+			return errors.New("harbor: delete tag: refused by a tag immutability rule (HTTP 412)")
 		default:
 			return fmt.Errorf("harbor: delete tag: HTTP %d", resp.StatusCode)
 		}
