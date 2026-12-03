@@ -126,7 +126,12 @@ manager:
   converges to the same result. The Auto-mirror controller counts mirrors before
   it creates one and always runs one worker.
 - Mirrors with the same `schedule` start their Jobs at the same minute.
-  Spread the schedules when many mirrors share a registry.
+  Spread the schedules, or cap the Jobs that run at once. A starting value
+  is `manager.maxRunningJobs: 20`; set `spec.limits.maxRunningJobs` on a
+  target to protect a slower registry. Jobs over the cap wait, so a cap
+  trades latency for load. It puts the manager on the sync path: with no
+  leader, waiting Jobs do not start, so run two replicas. See
+  [Sync Job concurrency limit](features.md#sync-job-concurrency-limit).
 
 ## Run the test
 

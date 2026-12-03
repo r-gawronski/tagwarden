@@ -22,6 +22,11 @@ manager:
   ## the other controllers stay at 1). Rendered as --max-concurrent-reconciles.
   maxConcurrentReconciles: 1
 
+  ## Most sync Jobs that run at once; the others wait. 0 means no cap.
+  ## With a cap the manager is on the sync path: Jobs wait while it has no
+  ## leader. Rendered as --max-running-jobs. See docs/sizing.md.
+  maxRunningJobs: 0
+
   image:
     ## Released images are on ghcr.io/r-gawronski/tagwarden. Set another
     ## registry when you mirror the image or build it yourself.
@@ -40,6 +45,7 @@ manager:
     - --denied-cidrs={{ join "," .Values.deniedCIDRs }}
     - --cluster-domain={{ .Values.clusterDomain }}
     - --max-concurrent-reconciles={{ .Values.manager.maxConcurrentReconciles }}
+    - --max-running-jobs={{ .Values.manager.maxRunningJobs }}
     - --argocd-tracking={{ .Values.argocd.tracking }}
     - --argocd-instance-label={{ .Values.argocd.instanceLabel }}
     - --job-ttl-seconds={{ .Values.syncJob.ttlSecondsAfterFinished }}
