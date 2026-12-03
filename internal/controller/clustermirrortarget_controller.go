@@ -143,6 +143,9 @@ func (r *ClusterMirrorTargetReconciler) Reconcile(ctx context.Context, req ctrl.
 		return ctrl.Result{}, err
 	}
 	changed = sbomChanged || changed
+	if t.Status.ObservedGeneration != t.Generation {
+		t.Status.ObservedGeneration, changed = t.Generation, true
+	}
 	if !changed {
 		return res, nil
 	}

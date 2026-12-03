@@ -937,6 +937,8 @@ const RegistryFlavorHarbor RegistryFlavor = "Harbor"
 // +kubebuilder:validation:XValidation:rule=`!has(self.auth) || !has(self.auth.azureWorkloadIdentity) || self.registry.lowerAscii().matches(r'^[a-z0-9]+(-[a-z0-9]+)?\.azurecr\.(io|us|cn)(:443)?$')`,message="auth.azureWorkloadIdentity needs an Azure Container Registry host (*.azurecr.io, *.azurecr.us or *.azurecr.cn)"
 // +kubebuilder:validation:XValidation:rule=`!has(self.auth) || !has(self.auth.awsWorkloadIdentity) || self.registry.lowerAscii().matches(r'^[0-9]{12}\.dkr\.ecr(-fips)?\.[a-z0-9-]+\.amazonaws\.com(\.cn)?(:443)?$')`,message="auth.awsWorkloadIdentity needs an Amazon ECR private registry host (<account>.dkr.ecr.<region>.amazonaws.com)"
 // +kubebuilder:validation:XValidation:rule=`!has(self.auth) || !has(self.auth.gcpWorkloadIdentity) || self.registry.lowerAscii().matches(r'^([a-z0-9]+(-[a-z0-9]+)*-docker\.pkg\.dev|((us|eu|asia)\.)?gcr\.io)(:443)?$')`,message="auth.gcpWorkloadIdentity needs a Google Artifact Registry host (<location>-docker.pkg.dev, gcr.io, us.gcr.io, eu.gcr.io or asia.gcr.io)"
+// +kubebuilder:validation:XValidation:rule=`!has(self.auth) || !has(self.auth.awsWorkloadIdentity) || !has(self.workloadIdentity) || !has(self.workloadIdentity.aws) || self.registry.lowerAscii().contains('.' + self.workloadIdentity.aws.region + '.amazonaws.com')`,message="auth.awsWorkloadIdentity: the ECR registry must be in the region of workloadIdentity.aws.region, set both to the same region"
+// +kubebuilder:validation:XValidation:rule=`!has(self.sourceCredentials) || !has(self.workloadIdentity) || !has(self.workloadIdentity.aws) || self.sourceCredentials.all(c, !has(c.awsWorkloadIdentity) || c.registry.lowerAscii().contains('.' + self.workloadIdentity.aws.region + '.amazonaws.com'))`,message="sourceCredentials: an entry with awsWorkloadIdentity must name an ECR registry in the region of workloadIdentity.aws.region"
 // +kubebuilder:validation:XValidation:rule="!has(self.sourceVerification) || !self.sourceVerification.exists(v, has(v.cosign) && has(v.cosign.keyless) && size(v.cosign.keyless) > 0) || has(self.trustedRoot)",message="keyless verification needs trustedRoot"
 type ClusterMirrorTargetSpec struct {
 	// registry is the target registry as host[:port], without a scheme.
@@ -1064,6 +1066,10 @@ type ClusterMirrorTargetSpec struct {
 
 // ClusterMirrorTargetStatus defines the observed state of ClusterMirrorTarget.
 type ClusterMirrorTargetStatus struct {
+	// observedGeneration is the spec generation the status refers to.
+	// +optional
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+
 	// conditions represent the current state. The Ready condition reports
 	// whether the resource is usable.
 	// +listType=map
@@ -1074,7 +1080,7 @@ type ClusterMirrorTargetStatus struct {
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// +kubebuilder:resource:scope=Cluster
+// +kubebuilder:resource:scope=Cluster,categories=tagwarden
 // +kubebuilder:printcolumn:name="Registry",type=string,JSONPath=`.spec.registry`
 // +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].status`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`

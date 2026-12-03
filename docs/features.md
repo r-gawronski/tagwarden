@@ -22,6 +22,7 @@ feature; the other lines are the minimum the object needs.
 
 | Feature | Owner | Default | Where |
 | --- | --- | --- | --- |
+| [Status and listing](#status-and-listing) | none | on | `kubectl get tagwarden`, `status.observedGeneration` |
 | [Image mirror](#image-mirror) | team | on | `ArtifactMirror` |
 | [Helm OCI chart mirror](#helm-oci-chart-mirror) | team | off | ArtifactMirror `spec.type: HelmOCI` |
 | [Helm repository mirror](#helm-repository-mirror) | team | off | ArtifactMirror `spec.type: HelmRepo` |
@@ -1060,6 +1061,21 @@ registry library's own retry: 3 attempts, 1 s and 3 s apart.
 Authentication failures (401, 403) are never retried. Retries apply to the
 source and the target, and every retry passes the same host and address
 checks as the first request.
+
+### Status and listing
+
+Owner: none. On. `kubectl get tagwarden` lists all three kinds. Every kind
+has `status.observedGeneration`, and every condition carries
+`observedGeneration`: a status whose value is lower than
+`metadata.generation` has not seen the latest spec yet. Condition types and
+reasons are fixed strings, listed in `api/v1alpha1/conditions.go`; naming
+rules and which checks run at admission are in
+[design/admission-checks.md](design/admission-checks.md).
+
+```sh
+kubectl get tagwarden -A   # <- all kinds
+kubectl get clustermirrortarget registry -o jsonpath='{.status.observedGeneration}'
+```
 
 ### Audit log
 

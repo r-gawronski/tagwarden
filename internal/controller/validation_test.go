@@ -25,6 +25,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -75,6 +76,7 @@ func useAzure(t *mirrorv1alpha1.ClusterMirrorTarget) {
 }
 
 const (
+	otherRegionECR = "123456789012.dkr.ecr.us-east-1.amazonaws.com"
 	exampleRoleARN = "arn:aws:iam::123456789012:role/tagwarden-sync"
 	exampleRegion  = "eu-west-1"
 	exampleECR     = "123456789012.dkr.ecr." + exampleRegion + ".amazonaws.com"
@@ -250,7 +252,7 @@ var _ = Describe("API validation", func() {
 			useAWS(o)
 			o.Spec.SourceCredentials = []mirrorv1alpha1.SourceCredential{
 				{Registry: "210987654321.dkr.ecr.eu-west-1.amazonaws.com", AWSWorkloadIdentity: &mirrorv1alpha1.AWSWorkloadIdentityAuth{}},
-				{Registry: "123456789012.DKR.ECR-FIPS.us-gov-west-1.amazonaws.com:443", AWSWorkloadIdentity: &mirrorv1alpha1.AWSWorkloadIdentityAuth{}},
+				{Registry: "123456789012.DKR.ECR-FIPS.eu-west-1.amazonaws.com:443", AWSWorkloadIdentity: &mirrorv1alpha1.AWSWorkloadIdentityAuth{}},
 				{Registry: "other.azurecr.io", AzureWorkloadIdentity: &mirrorv1alpha1.AzureWorkloadIdentityAuth{}},
 			}
 			o.Spec.WorkloadIdentity.Azure = &mirrorv1alpha1.AzureIdentity{ClientID: zeroGUID, TenantID: zeroGUID}
@@ -618,6 +620,16 @@ var _ = Describe("API validation", func() {
 				AWSWorkloadIdentity: &mirrorv1alpha1.AWSWorkloadIdentityAuth{},
 			}}
 		}),
+		Entry("AWS push to an ECR registry of another region", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
+			useAWS(o)
+			o.Spec.Registry = otherRegionECR
+		}),
+		Entry("AWS pull from an ECR registry of another region", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
+			useAWS(o)
+			o.Spec.SourceCredentials = []mirrorv1alpha1.SourceCredential{
+				{Registry: "210987654321.dkr.ecr.us-east-1.amazonaws.com", AWSWorkloadIdentity: &mirrorv1alpha1.AWSWorkloadIdentityAuth{}},
+			}
+		}),
 		Entry("role ARN of a user", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
 			useAWS(o)
 			o.Spec.WorkloadIdentity.AWS.RoleARN = "arn:aws:iam::123456789012:user/sync"
@@ -766,4 +778,63 @@ var _ = Describe("API validation", func() {
 			o.Spec.RequiredPlatforms = []string{"linux"}
 		}),
 	)
+})
+
+var _ = Describe("ClusterMirrorTarget AWS region rule", func() {
+	// A rule added in a later release must not block updates of other
+	// fields on objects stored before it (CRD validation ratcheting).
+	It("lets an object that violates the rule be updated outside spec", func() {
+		crdName := "clustermirrortargets.mirror.tagwarden.dev"
+		var crd apiextensionsv1.CustomResourceDefinition
+		Expect(k8sClient.Get(ctx, client.ObjectKey{Name: crdName}, &crd)).To(Succeed())
+		orig := crd.DeepCopy()
+		spec := crd.Spec.Versions[0].Schema.OpenAPIV3Schema.Properties["spec"]
+		kept := spec.XValidations[:0:0]
+		for _, v := range spec.XValidations {
+			if !strings.Contains(v.Message, "region of workloadIdentity.aws.region") {
+				kept = append(kept, v)
+			}
+		}
+		Expect(kept).To(HaveLen(len(spec.XValidations) - 2))
+		spec.XValidations = kept
+		crd.Spec.Versions[0].Schema.OpenAPIV3Schema.Properties["spec"] = spec
+		Expect(k8sClient.Update(ctx, &crd)).To(Succeed())
+		restored := false
+		restore := func() {
+			if restored {
+				return
+			}
+			restored = true
+			var cur apiextensionsv1.CustomResourceDefinition
+			Expect(k8sClient.Get(ctx, client.ObjectKey{Name: crdName}, &cur)).To(Succeed())
+			cur.Spec = orig.Spec
+			Expect(k8sClient.Update(ctx, &cur)).To(Succeed())
+		}
+		DeferCleanup(restore)
+
+		obj := validTarget("tgt-ratchet")
+		useAWS(obj)
+		obj.Spec.Registry = otherRegionECR
+		Eventually(func() error { return k8sClient.Create(ctx, obj) }).Should(Succeed())
+		DeferCleanup(func() { deleteAndWait(obj) })
+		restore()
+
+		// The restored rule is enforced once the API server has the new CRD.
+		fresh := validTarget("tgt-ratchet-new")
+		useAWS(fresh)
+		fresh.Spec.Registry = otherRegionECR
+		Eventually(func() bool { return apierrors.IsInvalid(k8sClient.Create(ctx, fresh)) }).Should(BeTrue())
+
+		Eventually(func() error {
+			var cur mirrorv1alpha1.ClusterMirrorTarget
+			if err := k8sClient.Get(ctx, client.ObjectKey{Name: obj.Name}, &cur); err != nil {
+				return err
+			}
+			// Ratcheting is per schema node: a rule on spec runs again when
+			// any field under spec changes, so only an update outside spec
+			// is exempt.
+			cur.Labels = map[string]string{"example.com/touched": trueValue}
+			return k8sClient.Update(ctx, &cur)
+		}).Should(Succeed())
+	})
 })

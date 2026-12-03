@@ -11,6 +11,8 @@ metadata:
 spec:
   group: mirror.tagwarden.dev
   names:
+    categories:
+    - tagwarden
     kind: ArtifactMirror
     listKind: ArtifactMirrorList
     plural: artifactmirrors
@@ -21,12 +23,18 @@ spec:
     - jsonPath: .spec.type
       name: Type
       type: string
+    - jsonPath: .spec.source.registry
+      name: Registry
+      type: string
     - jsonPath: .spec.source.repository
       name: Source
       type: string
     - jsonPath: .status.lastSyncTime
       name: Last Sync
       type: date
+    - jsonPath: .status.conditions[?(@.type=="Synced")].status
+      name: Synced
+      type: string
     - jsonPath: .status.conditions[?(@.type=="Ready")].status
       name: Ready
       type: string

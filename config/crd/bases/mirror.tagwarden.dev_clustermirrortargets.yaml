@@ -8,6 +8,8 @@ metadata:
 spec:
   group: mirror.tagwarden.dev
   names:
+    categories:
+    - tagwarden
     kind: ClusterMirrorTarget
     listKind: ClusterMirrorTargetList
     plural: clustermirrortargets
@@ -1373,6 +1375,17 @@ spec:
             - message: auth.gcpWorkloadIdentity needs a Google Artifact Registry host
                 (<location>-docker.pkg.dev, gcr.io, us.gcr.io, eu.gcr.io or asia.gcr.io)
               rule: '!has(self.auth) || !has(self.auth.gcpWorkloadIdentity) || self.registry.lowerAscii().matches(r''^([a-z0-9]+(-[a-z0-9]+)*-docker\.pkg\.dev|((us|eu|asia)\.)?gcr\.io)(:443)?$'')'
+            - message: 'auth.awsWorkloadIdentity: the ECR registry must be in the
+                region of workloadIdentity.aws.region, set both to the same region'
+              rule: '!has(self.auth) || !has(self.auth.awsWorkloadIdentity) || !has(self.workloadIdentity)
+                || !has(self.workloadIdentity.aws) || self.registry.lowerAscii().contains(''.''
+                + self.workloadIdentity.aws.region + ''.amazonaws.com'')'
+            - message: 'sourceCredentials: an entry with awsWorkloadIdentity must
+                name an ECR registry in the region of workloadIdentity.aws.region'
+              rule: '!has(self.sourceCredentials) || !has(self.workloadIdentity) ||
+                !has(self.workloadIdentity.aws) || self.sourceCredentials.all(c, !has(c.awsWorkloadIdentity)
+                || c.registry.lowerAscii().contains(''.'' + self.workloadIdentity.aws.region
+                + ''.amazonaws.com''))'
             - message: keyless verification needs trustedRoot
               rule: '!has(self.sourceVerification) || !self.sourceVerification.exists(v,
                 has(v.cosign) && has(v.cosign.keyless) && size(v.cosign.keyless) >
@@ -1442,6 +1455,11 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              observedGeneration:
+                description: observedGeneration is the spec generation the status
+                  refers to.
+                format: int64
+                type: integer
             type: object
         required:
         - spec
