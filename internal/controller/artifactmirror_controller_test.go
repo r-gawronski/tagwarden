@@ -525,6 +525,18 @@ var _ = Describe("ArtifactMirror Controller", func() {
 		Expect(notFound(err)).To(BeTrue())
 	})
 
+	It("lets an Image and a HelmOCI mirror of one source share a target repository", func() {
+		first := newMirror(teamA, "type-a")
+		first.Spec.Target.Repository = sharedRepo + "-type"
+		createMirror(first)
+		Eventually(mirrorReady(first)).Should(HaveField("Status", metav1.ConditionTrue))
+		oci := newMirror(teamA, "type-b")
+		oci.Spec.Type = mirrorv1alpha1.ArtifactTypeHelmOCI
+		oci.Spec.Target.Repository = sharedRepo + "-type"
+		createMirror(oci)
+		Eventually(mirrorReady(oci)).Should(HaveField("Status", metav1.ConditionTrue))
+	})
+
 	It("re-checks the other mirrors of a path when an older mirror moves onto it", func() {
 		older := newMirror(teamA, "move-a")
 		older.Spec.Target.Repository = "moved/before"
