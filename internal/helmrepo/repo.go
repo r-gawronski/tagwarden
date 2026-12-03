@@ -49,7 +49,13 @@ const (
 	DefaultMaxChartBytes = 32 << 20
 	// MaxProvBytes caps a .prov file.
 	MaxProvBytes = 64 << 10
-	maxRedirects = 10
+	// MaxIndexNodes bounds the structure of an index. Bytes alone do not
+	// bound memory: a dense flow sequence of 16 MiB costs about 190 B per
+	// node and would need over 1 GiB. A realistic 16 MiB index has about
+	// 740,000 structural bytes; the limit allows twice that, at most about
+	// 290 MiB of heap.
+	MaxIndexNodes = 1_500_000
+	maxRedirects  = 10
 	// requestTimeout bounds one download, redirects included.
 	requestTimeout = 5 * time.Minute
 )
@@ -63,7 +69,8 @@ type Repo struct {
 	// Username and Password are sent as basic auth to the repository host
 	// only, never to a redirect target or another chart host.
 	Username, Password string
-	// MaxChartBytes caps a chart download; zero means DefaultMaxChartBytes.
+	// MaxChartBytes lowers the chart download cap below DefaultMaxChartBytes;
+	// zero or more keeps the default.
 	MaxChartBytes int64
 	// Keyring, when not empty, requires a valid .prov for every chart.
 	Keyring Keyring
@@ -241,6 +248,10 @@ func (r *Repo) Versions(ctx context.Context, maxVersions int) ([]Version, error)
 	if err != nil {
 		return nil, err
 	}
+	if n := structuralBytes(data); n > MaxIndexNodes {
+		return nil, fmt.Errorf("index.yaml of %s is too complex: %d structural characters, the limit is %d",
+			redact(r.IndexURL), n, MaxIndexNodes)
+	}
 	// The YAML tree of a large index is several times its size. Collect
 	// more eagerly while it lives, so the peak stays well inside the
 	// memory limit of the sync container.
@@ -280,6 +291,19 @@ func (r *Repo) Versions(ctx context.Context, maxVersions int) ([]Version, error)
 		out = append(out, v)
 	}
 	return out, nil
+}
+
+// structuralBytes counts the bytes that start a YAML node: line breaks,
+// commas, colons and flow brackets. It is a cheap upper bound of the nodes.
+func structuralBytes(b []byte) int {
+	n := 0
+	for _, c := range b {
+		switch c {
+		case '\n', ',', ':', '[', ']', '{', '}':
+			n++
+		}
+	}
+	return n
 }
 
 // resolve checks the digest and URL of an index entry.
@@ -333,9 +357,10 @@ func (r *Repo) Fetch(ctx context.Context, v Version) (*Chart, error) {
 	if v.Err != nil {
 		return nil, v.Err
 	}
-	limit := r.MaxChartBytes
-	if limit <= 0 {
-		limit = DefaultMaxChartBytes
+	// The .tgz is held in memory, so maxArtifactSize can only lower the cap.
+	limit := int64(DefaultMaxChartBytes)
+	if r.MaxChartBytes > 0 {
+		limit = min(limit, r.MaxChartBytes)
 	}
 	tgz, err := r.get(ctx, v.URL, limit)
 	if err != nil {

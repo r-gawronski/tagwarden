@@ -165,6 +165,10 @@ refuses the unknown field (spec.go:331-336) and fails loudly.
   ponytail: fixed cap; add `limits.maxIndexSize` if a real repository
   needs more. The sync container limit is 512Mi; a unit test measures
   peak heap for a 16 MiB index.
+- Bytes alone do not bound memory: a dense 16 MiB flow sequence peaks at
+  +1.5 GiB, about 190 B per node. Before parsing, count the bytes
+  `\n , : [ ] { }` and refuse more than 1,500,000 (worst case +291 MiB;
+  a realistic 16 MiB index has about 740,000).
 - Parse with `sigs.k8s.io/yaml` into
   `struct{APIVersion string; Entries map[string]json.RawMessage}`, then
   decode only `entries[<chart>]`. The YAML library refuses excessive
@@ -198,7 +202,8 @@ team allows `github.com` for every mirror.
 
 ### Download and check
 
-- GET the chart through a cap: `maxArtifactSize` when set, else 32 MiB.
+- GET the chart through a cap: the smaller of `maxArtifactSize` and
+  32 MiB (the `.tgz` is held in memory).
   sha256 must equal the index digest, or the tag fails with
   "chart digest mismatch" and nothing is pushed.
 - Read `Chart.yaml` from the tar: the first entry named `<dir>/Chart.yaml`

@@ -630,3 +630,27 @@ func TestRequestsAreRewindable(t *testing.T) {
 		t.Error("requests cannot be retried by the source transport")
 	}
 }
+
+// A dense flow sequence is small in bytes and large in nodes.
+func TestIndexNodeLimit(t *testing.T) {
+	f := newFake(t)
+	f.files["/index.yaml"] = []byte("apiVersion: v1\nentries: {}\nx: [" + strings.Repeat("1,", MaxIndexNodes) + "1]\n")
+	if len(f.files["/index.yaml"]) > MaxIndexBytes {
+		t.Fatal("test index is over the byte cap")
+	}
+	_, err := f.repo(t, "app").Versions(context.Background(), 0)
+	if err == nil || !strings.Contains(err.Error(), "too complex") {
+		t.Errorf("dense index: %v", err)
+	}
+}
+
+// maxArtifactSize can lower the chart cap but not raise it above 32 MiB.
+func TestChartCapIsAtMost32MiB(t *testing.T) {
+	f := newFake(t)
+	r, v := fetchFixture(t, f, nil)
+	f.files["/app-1.0.0.tgz"] = make([]byte, DefaultMaxChartBytes+1)
+	r.MaxChartBytes = 1 << 40
+	if _, err := r.Fetch(context.Background(), v); err == nil || !strings.Contains(err.Error(), "larger than 33554432 bytes") {
+		t.Errorf("chart over 32 MiB: %v", err)
+	}
+}
