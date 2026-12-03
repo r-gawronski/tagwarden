@@ -32,14 +32,25 @@ permissions:
 
 jobs:
   test-e2e:
+    name: test-e2e (k8s ${{ matrix.k8s }})
     if: >-
       github.event_name != 'pull_request' ||
       (contains(github.event.pull_request.labels.*.name, 'e2e') &&
       (github.event.action != 'labeled' || github.event.label.name == 'e2e'))
     # Job level, so a run that skips the job does not cancel a running one.
     concurrency:
-      group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+      group: ${{ github.workflow }}-${{ matrix.k8s }}-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: true
+    strategy:
+      fail-fast: false
+      # Oldest and newest supported Kubernetes, see docs/kubernetes-versions.md.
+      # An empty node-image uses KIND_NODE_IMAGE_OLDEST from the Makefile.
+      matrix:
+        include:
+          - k8s: "1.33"
+            node-image: ""
+          - k8s: "1.37"
+            node-image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -79,6 +90,7 @@ jobs:
       - run: make test-e2e
         env:
           E2E_SKIP_IMAGE_BUILD: "1"
+          KIND_NODE_IMAGE: ${{ matrix.node-image }}
 
   # Installs the latest release, upgrades to this checkout and checks that the
   # stored objects survive and keep syncing. No label gate: it runs on every

@@ -122,10 +122,9 @@ guide. See [Storage version](upgrade.md#storage-version).
 
 ## Kubernetes versions
 
-From 1.0.0, supported Kubernetes versions run from 1.33 up to the newest minor
-the project tests. Before 1.0.0 the floor is the one in the
-[install guide](install.md), which also gives the tested range once 1.0.0 is
-out. From 1.0.0 the chart declares the floor in `kubeVersion`, so Helm refuses to
+Supported Kubernetes versions run from 1.33 up to the newest minor the project
+tests. [Supported versions](kubernetes-versions.md) lists them and the CI
+matrix. The chart declares the floor in `kubeVersion`, so Helm refuses to
 install on an older cluster.
 
 1.33 is the floor because CRD validation ratcheting is generally available

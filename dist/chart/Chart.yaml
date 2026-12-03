@@ -2,6 +2,9 @@ apiVersion: v2
 name: tagwarden
 description: Mirrors selected container images and Helm charts into an OCI registry.
 type: application
+# Floor: docs/kubernetes-versions.md. The -0 suffix lets pre-release and
+# distro versions such as v1.33.4+k3s1 or v1.33.0-eks-abc match.
+kubeVersion: ">=1.33.0-0"
 # Hand-maintained: make helm never overwrites this file.
 version: 0.1.0
 appVersion: "0.1.0"

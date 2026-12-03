@@ -102,6 +102,12 @@ test-scale: manifests generate setup-envtest ## Measure reconcile latency, API r
 # - KUBECTL_KUBERC=true
 KIND_CLUSTER ?= tagwarden-test-e2e
 export KIND_CLUSTER
+# Node image of every e2e cluster. The default is the oldest supported
+# Kubernetes (docs/kubernetes-versions.md), the one place its digest lives.
+# An empty value, as in the CI leg of the newest version, falls back to it too;
+# set a full kindest/node:<tag>@sha256:<digest> to test another version.
+KIND_NODE_IMAGE_OLDEST := kindest/node:v1.33.12@sha256:3f5c8443c620245e4d355cfe09e96a91ead32ceaa569d3f1ca9edf0cb2fe2ff4
+KIND_NODE_IMAGE ?= $(KIND_NODE_IMAGE_OLDEST)
 # The kind targets use their own kubeconfig, never ~/.kube/config: kind rewrites
 # its current-context, and parallel runs or other contexts there must not be hit.
 E2E_TARGETS = setup-test-e2e test-e2e test-e2e-gate test-e2e-upgrade cleanup-test-e2e
@@ -118,7 +124,7 @@ setup-test-e2e: kind ## Set up a Kind cluster for e2e tests if it does not exist
 			echo "Kind cluster '$(KIND_CLUSTER)' already exists. Skipping creation." ;; \
 		*) \
 			echo "Creating Kind cluster '$(KIND_CLUSTER)'..."; \
-			$(KIND) create cluster --name $(KIND_CLUSTER) ;; \
+			$(KIND) create cluster --name $(KIND_CLUSTER) --image $(or $(KIND_NODE_IMAGE),$(KIND_NODE_IMAGE_OLDEST)) ;; \
 	esac
 
 .PHONY: test-e2e
