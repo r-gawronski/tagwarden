@@ -1,7 +1,9 @@
 # Upgrade
 
 Tagwarden is `v1alpha1` and below 1.0. Read the changelog before every
-upgrade, and upgrade one release at a time when you can.
+upgrade, and upgrade one release at a time when you can. What stays stable
+between releases, and for how long, is in
+[Compatibility and support policy](compatibility.md).
 
 ## Before you upgrade
 
@@ -148,9 +150,34 @@ If a new chart adds alert rules or dashboards, they are off until you set
   testing. The final release has the same code as its last candidate.
   Do not run a release candidate on a cluster you cannot roll back.
 - Kubernetes: the minimum version is in [Install](install.md). A release
-  can raise it; the changelog says so.
+  can raise it; the changelog says so
+  ([policy](compatibility.md#kubernetes-versions)).
 - The sync image and the manager image have the same version. The chart sets
   both from `appVersion`.
+
+## Storage version
+
+From 1.0.0 the CRDs serve `v1alpha1` and `v1`, and `v1` is the stored
+version. The first start of a 1.x manager rewrites every mirror, target and
+exception in `v1`, then records it in the CRD's `status.storedVersions`. Check
+it with:
+
+```sh
+kubectl get crd artifactmirrors.mirror.tagwarden.dev \
+  -o jsonpath='{.status.storedVersions}'
+```
+
+Rollback inside 1.x works. Downgrade from 1.x to 0.x is not supported: once an
+object is stored as `v1`, the API server refuses the 0.x CRD, which has no
+`v1`. Before the upgrade to 1.0.0, save your objects:
+
+```sh
+kubectl get artifactmirror -A -o yaml > mirrors-backup.yaml
+kubectl get clustermirrortarget,vulnerabilityexception -o yaml > targets-backup.yaml
+```
+
+You can skip minor versions within 1.x. The upgrade test covers the previous
+release to the new one only.
 
 ## Roll back
 

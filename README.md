@@ -18,7 +18,8 @@ It's made for clusters that can't pull from the internet directly. Maybe
 all you have is an HTTPS proxy, and someone wants to know exactly which
 images got in. Tagwarden handles both.
 
-> **Status: alpha.** The API is `v1alpha1`, and APIs may change before v1. Images
+> **Status: alpha.** The API is `v1alpha1`, and APIs may change before v1
+> ([compatibility policy](docs/compatibility.md)). Images
 > and OCI charts work today. Classic Helm repositories and signature
 > verification come next.
 
@@ -666,6 +667,7 @@ You need Kubernetes 1.30 or newer and a registry you can push to.
 - [Helm values](docs/helm-values.md): every chart value with type, default and constraints.
 - [Troubleshooting](docs/troubleshooting.md): condition reasons and Events, with cause and fix.
 - [Upgrade](docs/upgrade.md): chart and CRD upgrades, rollback, checks afterwards.
+- [Compatibility](docs/compatibility.md): API levels, deprecation windows, versioning, support.
 - [Metrics](docs/metrics.md): every metric the operator exports.
 - [Network policies](docs/network-policies.md): sync pod labels and
   example egress policies.

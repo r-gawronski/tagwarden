@@ -6,7 +6,7 @@ mode.
 
 ## Requirements
 
-- Kubernetes 1.30 or newer.
+- Kubernetes 1.30 or newer. Support policy from 1.0: [Compatibility](compatibility.md#kubernetes-versions).
 - An OCI registry to mirror into (Harbor, zot, distribution, a cloud
   registry) and credentials that can push to it.
 - Optional: an HTTPS proxy for upstream traffic.
