@@ -847,9 +847,12 @@ A registry that answers 429 or 503 (Docker Hub anonymous pull limits, for
 example) is asked again after the wait its `Retry-After` header names, as
 seconds or an HTTP date, at most 1 minute per wait. Without the header the
 wait starts at 2 s and doubles. A request is retried up to 4 times, so a
-throttled request costs 4 minutes at most, far inside the Job deadline of
-one hour. Then the tag fails as a transient error and the next scheduled
-run tries again. Other 5xx codes (500, 502, 504) and network errors go
+throttled request costs 4 minutes at most. All waits of one run share a
+budget of 10 minutes; a wait that no longer fits ends the retries, and
+the request fails at once. The Job deadline of one hour is never at risk.
+The tag then fails as a transient error and the next scheduled run tries
+again. The library also retries a failed blob or manifest upload as a
+whole up to 3 times, each with its own waits from the same budget. Other 5xx codes (500, 502, 504) and network errors go
 through the registry library's own retry: 3 attempts, 1 s and 3 s apart.
 Authentication failures (401, 403) are never retried. Retries apply to the
 source and the target, and every retry passes the same host and address

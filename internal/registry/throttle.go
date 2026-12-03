@@ -26,11 +26,15 @@ import (
 
 // MaxThrottleWait caps one wait for a throttled request, whatever
 // Retry-After says. ThrottleRetries bounds the retries of one request, so a
-// request waits 4 minutes at most, far inside the Job deadline of one hour.
+// request waits 4 minutes at most; ThrottleBudget bounds a whole run.
 // Both are hooks for tests only, like Backoff.
 var (
 	MaxThrottleWait = time.Minute
 	ThrottleRetries = 4
+	// ThrottleBudget is the total wait for throttled requests in one run,
+	// shared by every transport of the run through its Window. When a
+	// wait does not fit in what is left, the 429 or 503 goes back at once.
+	ThrottleBudget = 10 * time.Minute
 )
 
 // throttleTransport retries a request that the registry answered with 429
@@ -39,7 +43,10 @@ var (
 // the whole transport, so every retry passes the host and connect checks
 // again. Only requests that can be sent again are retried. Other status
 // codes, authentication failures included, go back to the caller.
-type throttleTransport struct{ next http.RoundTripper }
+type throttleTransport struct {
+	next   http.RoundTripper
+	window *Window
+}
 
 func (t throttleTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	rewindable := r.Body == nil || r.Body == http.NoBody || r.GetBody != nil
@@ -50,6 +57,9 @@ func (t throttleTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 			return resp, err
 		}
 		d := min(retryAfter(resp.Header.Get("Retry-After"), time.Now(), time.Second<<(i+1)), MaxThrottleWait)
+		if !t.window.spend(d) {
+			return resp, nil
+		}
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		_ = resp.Body.Close()
 		if err := Wait(r.Context(), d); err != nil {
@@ -72,6 +82,9 @@ func (t throttleTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 func retryAfter(v string, now time.Time, def time.Duration) time.Duration {
 	v = strings.TrimSpace(v)
 	if s, err := strconv.Atoi(v); err == nil && s >= 0 {
+		if s > int(MaxThrottleWait/time.Second) {
+			return MaxThrottleWait
+		}
 		return time.Duration(s) * time.Second
 	}
 	if at, err := http.ParseTime(v); err == nil {

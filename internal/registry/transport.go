@@ -93,9 +93,9 @@ func NewTransport(o Options) (http.RoundTripper, error) {
 		o.Window = NewWindow()
 	}
 	if o.CheckHost != nil {
-		return throttleTransport{retryTransport{&checkedTransport{t, o.CheckHost}, o.Window}}, nil
+		return throttleTransport{retryTransport{&checkedTransport{t, o.CheckHost}, o.Window}, o.Window}, nil
 	}
-	return throttleTransport{retryTransport{t, o.Window}}, nil
+	return throttleTransport{retryTransport{t, o.Window}, o.Window}, nil
 }
 
 // PolicyError wraps an error from CheckHost or CheckDial. It is never retried.
@@ -116,11 +116,13 @@ type Window struct {
 	mu    sync.Mutex
 	until time.Time
 	now   func() time.Time
+	// throttle is what is left of ThrottleBudget.
+	throttle time.Duration
 }
 
 // NewWindow starts a window of StartupWindow.
 func NewWindow() *Window {
-	return &Window{until: time.Now().Add(StartupWindow), now: time.Now}
+	return &Window{until: time.Now().Add(StartupWindow), now: time.Now, throttle: ThrottleBudget}
 }
 
 // Open reports whether a failure may still be retried.
@@ -128,6 +130,17 @@ func (w *Window) Open() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.now().Before(w.until)
+}
+
+// spend takes d from the throttle budget and reports whether it fit.
+func (w *Window) spend(d time.Duration) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if d > w.throttle {
+		return false
+	}
+	w.throttle -= d
+	return true
 }
 
 func (w *Window) end() {

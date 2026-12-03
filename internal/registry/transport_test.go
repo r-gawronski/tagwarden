@@ -762,6 +762,7 @@ func TestThrottleRetryAfter(t *testing.T) {
 		want         []time.Duration
 	}{
 		{"429 seconds", "7", 429, []time.Duration{7 * time.Second, 7 * time.Second}},
+		{"429 overflow", "99999999999", 429, []time.Duration{time.Minute, time.Minute}},
 		{"429 capped", "86400", 429, []time.Duration{time.Minute, time.Minute}},
 		{"503 without header backs off", "", 503, []time.Duration{2 * time.Second, 4 * time.Second}},
 		{"429 garbage header backs off", "soon", 429, []time.Duration{2 * time.Second, 4 * time.Second}},
@@ -880,5 +881,25 @@ func TestThrottleRealWait(t *testing.T) {
 	throttleGet(t, srv, Options{NoEnvProxy: true})
 	if d := time.Since(start); d < time.Second || d > 5*time.Second {
 		t.Fatalf("waited %v, want about 1s", d)
+	}
+}
+
+func TestThrottleBudgetSharedByRun(t *testing.T) {
+	orig := ThrottleBudget
+	ThrottleBudget = 10 * time.Second
+	t.Cleanup(func() { ThrottleBudget = orig })
+	srv, n := throttleServer(t, 429, "6", 100)
+	waits := 0
+	stubWait(t, func(context.Context, int, time.Duration) error { waits++; return nil })
+	w := NewWindow()
+	for range 2 {
+		if resp := throttleGet(t, srv, Options{NoEnvProxy: true, Window: w}); resp.StatusCode != 429 {
+			t.Fatalf("status %d, want 429", resp.StatusCode)
+		}
+	}
+	// First request waits once (6 of 10 s), then 6 s no longer fits;
+	// the second gets no wait at all.
+	if waits != 1 || *n != 3 {
+		t.Fatalf("%d waits, %d requests, want 1 and 3", waits, *n)
 	}
 }
