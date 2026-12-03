@@ -54,6 +54,19 @@ The SBOM tests (Ginkgo label `sbom`) use the same infrastructure. Each kind
 node pulls the pinned Trivy image from ghcr.io as the generator. They need
 no vulnerability DB.
 
+The upgrade test (Ginkgo label `upgrade`, `make test-e2e-upgrade`) installs
+the latest final release of the chart and image from ghcr.io, creates a
+target, an image mirror, a Helm OCI mirror and a `VulnerabilityException`,
+lets them sync, then runs `helm upgrade` to the chart and image of this
+checkout. It checks that the CRDs equal the ones of the checkout, that the
+objects are unchanged and Ready, that a `sync-now` of both mirrors copies a
+new tag and that the manager logs no errors. It needs internet access and
+uses its own kind cluster and kubeconfig (`bin/kubeconfig-upgrade-e2e`), so
+it can run next to `make test-e2e`. The release is the highest non-prerelease
+tag of `oci://ghcr.io/r-gawronski/charts/tagwarden`, so no variable needs a
+bump at release time; `E2E_UPGRADE_FROM=<version>` pins it. `make test-e2e`
+skips this test.
+
 `E2E_INTERNET=1 make test-e2e` also mirrors `registry.k8s.io/pause`
 through the proxy. `E2E_SKIP_IMAGE_BUILD=1` skips `make docker-build` and
 loads an image you built as `example.com/tagwarden:v0.0.1`. CI uses it to
@@ -84,6 +97,9 @@ On pull requests the e2e workflow runs only when the pull request has the
 `e2e` label: when the label is added and on every push after that. Without
 the label the job is skipped, and a skipped check shows as success in the
 pull request. It always runs on pushes to `main` and weekly.
+
+The upgrade test is a separate job of the e2e workflow. It runs on every
+pull request, label or not, and in parallel with the labelled job.
 
 The vulnerability gate tests download the scanner database (about 1.6 GiB)
 and pull images from the internet, so they run separately: `make
