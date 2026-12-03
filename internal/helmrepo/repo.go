@@ -33,6 +33,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -240,6 +241,10 @@ func (r *Repo) Versions(ctx context.Context, maxVersions int) ([]Version, error)
 	if err != nil {
 		return nil, err
 	}
+	// The YAML tree of a large index is several times its size. Collect
+	// more eagerly while it lives, so the peak stays well inside the
+	// memory limit of the sync container.
+	defer debug.SetGCPercent(debug.SetGCPercent(25))
 	var idx indexFile
 	if err := yaml.Unmarshal(data, &idx); err != nil {
 		return nil, fmt.Errorf("index.yaml of %s: %w", redact(r.IndexURL), err)
