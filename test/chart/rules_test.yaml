@@ -211,6 +211,52 @@ tests:
         alertname: TagwardenScannerStartFailures
       - eval_time: 5m
         alertname: TagwardenSBOMFailures
+  # A NotReady mirror has no sync series. A new reason starts a new wait, and
+  # the alert clears when the mirror is Ready.
+  - name: mirror that is not ready
+    interval: 1m
+    input_series:
+      - series: 'tagwarden_mirror_ready{namespace="ns",mirror="a",reason="LimitExceeded",pod="p1"}'
+        values: "0x40 _x20"
+      - series: 'tagwarden_mirror_ready{namespace="ns",mirror="a",reason="TargetConflict",pod="p1"}'
+        values: "_x40 0x5 _x15"
+      - series: 'tagwarden_mirror_ready{namespace="ns",mirror="a",reason="Ready",pod="p1"}'
+        values: "_x40 1x20"
+      - series: 'tagwarden_mirror_ready{namespace="ns",mirror="b",reason="Ready",pod="p1"}'
+        values: "1x60"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: TagwardenMirrorNotReady
+      - eval_time: 35m
+        alertname: TagwardenMirrorNotReady
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: ns, mirror: a, reason: LimitExceeded}
+            exp_annotations:
+              summary: "Mirror ns/a is not Ready (LimitExceeded)"
+              description: "ArtifactMirror ns/a has had Ready=False with reason LimitExceeded for 30 minutes. No sync Job runs for it, so the sync alerts stay silent."
+              runbook_url: "https://github.com/r-gawronski/tagwarden/blob/main/docs/alerts.md#tagwardenmirrornotready"
+      - eval_time: 55m
+        alertname: TagwardenMirrorNotReady
+  # Waiting Jobs for an hour mean a low cap or a stuck admitter; a short
+  # queue that drains does not alert.
+  - name: sync jobs queued for an hour
+    interval: 1m
+    input_series:
+      - series: 'tagwarden_sync_jobs_waiting{registry="r1",pod="p1"}'
+        values: "0x5 2x100"
+      - series: 'tagwarden_sync_jobs_waiting{registry="r2",pod="p1"}'
+        values: "0x5 1x30 0x70"
+    alert_rule_test:
+      - eval_time: 50m
+        alertname: TagwardenSyncJobsQueued
+      - eval_time: 70m
+        alertname: TagwardenSyncJobsQueued
+        exp_alerts:
+          - exp_labels: {severity: warning, registry: r1}
+            exp_annotations:
+              summary: "Sync Jobs for registry r1 have waited for a slot for 1 hour"
+              description: "Sync Jobs of registry r1 have waited for a free slot under the concurrency cap for an hour. The cap is too low for the schedules, or the admitter is stuck."
+              runbook_url: "https://github.com/r-gawronski/tagwarden/blob/main/docs/alerts.md#tagwardensyncjobsqueued"
   # The follower reports 0, the leader 1; when the leader vanishes and nobody
   # takes over (or nothing is scraped) the alert fires after 10m.
   - name: operator down and leader lease

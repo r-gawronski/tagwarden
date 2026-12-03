@@ -18,11 +18,15 @@ package controller
 
 import (
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
 	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/metrics"
 
 	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
@@ -51,7 +55,7 @@ var sbomNotConfigured = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 var scannerStartFailures = prometheus.NewCounterVec(prometheus.CounterOpts{
 	Name: "tagwarden_scanner_start_failures_total",
 	Help: "Gated sync Jobs deleted because the scanner sidecar did not start (image pull failure, bad config, crash loop), by target and waiting reason. Nothing is copied by such a run.",
-}, []string{labelTarget, "reason"})
+}, []string{labelTarget, labelReason})
 
 // sbomFailures counts the SBOM failures that sync Jobs report, by target,
 // failure reason and whether the tag was published.
@@ -69,6 +73,7 @@ var selectedTags = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 const (
 	labelNamespace = "namespace"
 	labelMirror    = "mirror"
+	labelReason    = "reason"
 )
 
 var mirrorLabels = []string{labelNamespace, labelMirror}
@@ -115,6 +120,41 @@ var (
 		Help: "Longest gap in seconds between two runs of the schedule of an ArtifactMirror within the next 400 days. Absent while the mirror is suspended or runs fewer than twice in that time. Alert on time() - tagwarden_mirror_last_success_timestamp_seconds > N * this.",
 	}, mirrorLabels)
 )
+
+// readyGauge (tagwarden_mirror_ready) is 1 while the Ready condition of an ArtifactMirror is True and
+// 0 otherwise, labelled with its reason. It exists from the first reconcile,
+// so a mirror that is NotReady from the start (no sync series) can alert.
+var readyGauge = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+	Name: "tagwarden_mirror_ready",
+	Help: "1 while the Ready condition of an ArtifactMirror is True, 0 otherwise; the reason label is the reason of that condition. One series per mirror, from its first reconcile; also while suspended.",
+}, []string{labelNamespace, labelMirror, labelReason})
+
+// readyReasons holds the reason of each mirror's current readyGauge series.
+// Reasons are an open set, so the old series is found here, not by a list.
+var (
+	readyReasonsMu sync.Mutex
+	readyReasons   = map[types.NamespacedName]string{}
+)
+
+// setReadySeries sets the series for the new reason, then drops the old one.
+func setReadySeries(m *mirrorv1alpha1.ArtifactMirror) {
+	c := meta.FindStatusCondition(m.Status.Conditions, ConditionReady)
+	if c == nil {
+		return
+	}
+	v := 0.0
+	if c.Status == metav1.ConditionTrue {
+		v = 1
+	}
+	k := client.ObjectKeyFromObject(m)
+	readyReasonsMu.Lock()
+	defer readyReasonsMu.Unlock()
+	readyGauge.WithLabelValues(m.Namespace, m.Name, c.Reason).Set(v)
+	if old, ok := readyReasons[k]; ok && old != c.Reason {
+		readyGauge.DeleteLabelValues(m.Namespace, m.Name, old)
+	}
+	readyReasons[k] = c.Reason
+}
 
 // Admission metrics, set by the admitter on the leader (threat model T10).
 var (
@@ -178,6 +218,7 @@ func setQueueGauges(queue []queuedJob, admitted []string) {
 // max gap; a suspended mirror loses its time based series so they cannot
 // alert.
 func trackMirror(m *mirrorv1alpha1.ArtifactMirror) {
+	setReadySeries(m)
 	for _, r := range syncResults {
 		syncRuns.WithLabelValues(m.Namespace, m.Name, r)
 	}
@@ -210,6 +251,10 @@ func trackMirror(m *mirrorv1alpha1.ArtifactMirror) {
 
 // forgetMirror drops every per-mirror series.
 func forgetMirror(ns, name string) {
+	readyReasonsMu.Lock()
+	delete(readyReasons, types.NamespacedName{Namespace: ns, Name: name})
+	readyGauge.DeletePartialMatch(prometheus.Labels{labelNamespace: ns, labelMirror: name})
+	readyReasonsMu.Unlock()
 	selectedTags.DeleteLabelValues(ns, name)
 	lastResult.DeletePartialMatch(prometheus.Labels{labelNamespace: ns, labelMirror: name})
 	lastSuccess.DeleteLabelValues(ns, name)
@@ -221,7 +266,7 @@ func forgetMirror(ns, name string) {
 
 func init() {
 	metrics.Registry.MustRegister(gateUnscanned, sbomNotConfigured, sbomFailures, scannerStartFailures, selectedTags,
-		syncRuns, syncDuration, lastDuration, syncTagsCopied, lastSuccess, scheduleMaxGap, lastResult,
+		readyGauge, syncRuns, syncDuration, lastDuration, syncTagsCopied, lastSuccess, scheduleMaxGap, lastResult,
 		jobsRunning, jobsWaiting, queueWait)
 }
 
