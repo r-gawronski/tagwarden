@@ -100,12 +100,15 @@ to change. Common reasons: `LimitExceeded` (the spec is over a limit of the
 target), `TargetConflict` (another mirror writes the same repository),
 `TargetNotReady` (see the target's conditions), `SecretNotFound`,
 `InvalidSpec`, `ProjectNotAllowed`, `SourceNotAllowed`. The alert clears when
-the mirror is Ready again or is deleted.
+the mirror is Ready again or is deleted. A change of reason starts the 30
+minutes again, because `reason` is a label of the alert.
 
 ### TagwardenSyncJobsQueued
 
-Sync Jobs of one target registry have waited for a free slot for an hour
-(`tagwarden_sync_jobs_waiting` above 0). Either the concurrency cap
+At least one sync Job of a target registry has been queued for a free slot
+without a break for an hour (`tagwarden_sync_jobs_waiting` above 0 the whole
+time). It does not mean every Job waited an hour: Jobs may come and go, as
+long as the queue never empties. Either the concurrency cap
 (`--max-running-jobs`, `limits.maxRunningJobs`) is too low for the schedules,
 or the admitter is stuck. Compare `tagwarden_sync_jobs_running` with the cap.
 If the running Jobs sit at the cap, raise it or spread the schedules. If
