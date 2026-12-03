@@ -69,8 +69,8 @@ type Repo struct {
 	// Username and Password are sent as basic auth to the repository host
 	// only, never to a redirect target or another chart host.
 	Username, Password string
-	// MaxChartBytes lowers the chart download cap below DefaultMaxChartBytes;
-	// zero or more keeps the default.
+	// MaxChartBytes lowers the chart download cap below DefaultMaxChartBytes.
+	// Zero keeps the default; a positive value can only lower it.
 	MaxChartBytes int64
 	// Keyring, when not empty, requires a valid .prov for every chart.
 	Keyring Keyring

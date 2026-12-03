@@ -18,7 +18,11 @@ package controller
 
 import (
 	"bytes"
+	"context"
 	"testing"
+
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
 	. "github.com/onsi/ginkgo/v2"
@@ -233,3 +237,28 @@ var _ = Describe("HelmRepo mirrors", func() {
 		}, ReasonInvalidSpec, "sourceVerification has two entries"),
 	)
 })
+
+// A HelmRepo user mirror on the default path of an image is not that
+// image's user mirror, so auto-mirror must not defer to it.
+func TestUserMirrorIgnoresHelmRepo(t *testing.T) {
+	scheme := goldenScheme(t)
+	idx := func(o client.Object) []string { return []string{targetKey(o.(*mirrorv1alpha1.ArtifactMirror))} }
+	user := helmMirror("ns", "user", chartsHostA, chartRepo)
+	user.Spec.TargetRef, user.Spec.Target.Project = "t", labelMirror
+	r := &AutoMirrorReconciler{Client: fake.NewClientBuilder().WithScheme(scheme).
+		WithIndex(&mirrorv1alpha1.ArtifactMirror{}, indexTargetKey, idx).WithObjects(user).Build()}
+	desired := newMirror("ns", "desired")
+	desired.Spec.Type = mirrorv1alpha1.ArtifactTypeImage
+	desired.Spec.Source = user.Spec.Source
+	desired.Spec.TargetRef, desired.Spec.Target = "t", mirrorv1alpha1.Target{Project: labelMirror}
+	if got, err := r.userMirror(context.Background(), desired); err != nil || got != nil {
+		t.Fatalf("HelmRepo mirror taken for an image mirror: %v, %v", got, err)
+	}
+	user.Spec.Type = mirrorv1alpha1.ArtifactTypeHelmOCI
+	if err := r.Update(context.Background(), user); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := r.userMirror(context.Background(), desired); got == nil {
+		t.Error("a HelmOCI mirror of the same source is the user's mirror")
+	}
+}
