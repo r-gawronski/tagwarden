@@ -173,26 +173,26 @@ func TestSBOMCondition(t *testing.T) {
 	strict.Generation = 3
 	open := sbomTarget("open", nil, "shared")
 
-	c := sbomCondition(strict, []mirrorv1alpha1.ClusterMirrorTarget{*strict}, suiteScanner)
+	c := sbomCondition(strict, []mirrorv1alpha1.ClusterMirrorTarget{*strict}, suiteScanner, nil)
 	if c.Status != metav1.ConditionTrue || c.Reason != ReasonReady || c.ObservedGeneration != 3 ||
 		c.Message != "mode Generate, format CycloneDX, required true, generator trivy/"+trivyVersion {
 		t.Errorf("ready: %+v", c)
 	}
-	c = sbomCondition(strict, nil, ScannerConfig{})
+	c = sbomCondition(strict, nil, ScannerConfig{}, nil)
 	if c.Status != metav1.ConditionFalse || c.Reason != ReasonNotConfigured || !strings.Contains(c.Message, "sbom.generator.image") ||
 		!strings.HasSuffix(c.Message, "; image mirrors get no CronJob") {
 		t.Errorf("not configured: %+v", c)
 	}
 	optional := sbomTarget("optional", &mirrorv1alpha1.SBOMPolicy{Mode: mirrorv1alpha1.SBOMModeGenerate}, "shared")
-	if c = sbomCondition(optional, nil, ScannerConfig{}); !strings.HasSuffix(c.Message, "; Jobs run without the generator") {
+	if c = sbomCondition(optional, nil, ScannerConfig{}, nil); !strings.HasSuffix(c.Message, "; Jobs run without the generator") {
 		t.Errorf("not configured, optional: %+v", c)
 	}
 	// Not configured wins over a weaker target.
-	c = sbomCondition(strict, []mirrorv1alpha1.ClusterMirrorTarget{*strict, *open}, ScannerConfig{})
+	c = sbomCondition(strict, []mirrorv1alpha1.ClusterMirrorTarget{*strict, *open}, ScannerConfig{}, nil)
 	if c.Reason != ReasonNotConfigured {
 		t.Errorf("not configured and weaker: %+v", c)
 	}
-	c = sbomCondition(strict, []mirrorv1alpha1.ClusterMirrorTarget{*strict, *open}, suiteScanner)
+	c = sbomCondition(strict, []mirrorv1alpha1.ClusterMirrorTarget{*strict, *open}, suiteScanner, nil)
 	if c.Status != metav1.ConditionFalse || c.Reason != ReasonWeakerTargetOnRegistry ||
 		!strings.Contains(c.Message, "registry sbom.example.internal") || !strings.Contains(c.Message, "open (projects shared: no SBOM policy)") {
 		t.Errorf("weaker: %+v", c)
@@ -204,7 +204,7 @@ func TestSBOMCondition(t *testing.T) {
 	for i := range 100 {
 		many = append(many, *sbomTarget(strings.Repeat("x", 40)+string(rune('a'+i%26))+string(rune('a'+i/26)), nil, "shared"))
 	}
-	c = sbomCondition(strict, many, suiteScanner)
+	c = sbomCondition(strict, many, suiteScanner, nil)
 	if len(c.Message) > maxGateMessage || !strings.HasSuffix(c.Message, "...") {
 		t.Errorf("message of %d bytes: %q", len(c.Message), c.Message)
 	}
@@ -396,6 +396,18 @@ var _ = Describe("SBOM policy", func() {
 		Entry("required with mode Disabled", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
 			o.Spec.SBOM = required(mirrorv1alpha1.SBOMModeDisabled, "")
 		}, "required needs mode PreferUpstream or Generate"),
+		Entry("signing with mode Disabled", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
+			o.Spec.SBOM = &mirrorv1alpha1.SBOMPolicy{Mode: mirrorv1alpha1.SBOMModeDisabled, Signing: signingPolicy("").Signing}
+		}, "signing needs mode PreferUpstream or Generate"),
+		Entry("signing without a mode", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
+			o.Spec.SBOM = &mirrorv1alpha1.SBOMPolicy{Signing: signingPolicy("").Signing}
+		}, "signing needs mode PreferUpstream or Generate"),
+		Entry("signing without a key name", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
+			o.Spec.SBOM.Signing = &mirrorv1alpha1.SBOMSigning{KeySecretRef: mirrorv1alpha1.SBOMKeyRef{Key: keyFile}}
+		}, "spec.sbom.signing.keySecretRef.name"),
+		Entry("signing without a key", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
+			o.Spec.SBOM.Signing = &mirrorv1alpha1.SBOMSigning{KeySecretRef: mirrorv1alpha1.SBOMKeyRef{Name: signingKeyName}}
+		}, "spec.sbom.signing.keySecretRef.key"),
 		Entry("unknown mode", func(o *mirrorv1alpha1.ClusterMirrorTarget) { o.Spec.SBOM.Mode = "Always" }, "spec.sbom.mode"),
 		Entry("Trivy flag name as format", func(o *mirrorv1alpha1.ClusterMirrorTarget) { o.Spec.SBOM.Format = "spdx-json" }, "spec.sbom.format"),
 		Entry("image without version", func(o *mirrorv1alpha1.ClusterMirrorTarget) {
@@ -525,6 +537,120 @@ var _ = Describe("SBOM policy", func() {
 		By("removing the condition when the policy is turned off")
 		update(tg.Name, func(t *mirrorv1alpha1.ClusterMirrorTarget) { t.Spec.SBOM = nil })
 		Eventually(mirrorCond(ConditionSBOM)).Should(BeNil())
+	})
+
+	It("publishes the public key and follows the key Secret", func() {
+		_, enc := signingKeys(GinkgoT())
+		plain, _ := signingKeys(GinkgoT())
+		keyHolder := "sbom-signing-env"
+		sec := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: keyHolder, Namespace: operatorNamespace},
+			Data: map[string][]byte{keyFile: []byte(notAKey)}}
+		Expect(k8sClient.Create(ctx, sec)).To(Succeed())
+		DeferCleanup(k8sClient.Delete, ctx, sec)
+		tg := sbomTarget("sbom-signing", required(mirrorv1alpha1.SBOMModeGenerate, ""), "solo")
+		tg.Spec.SBOM.Signing = &mirrorv1alpha1.SBOMSigning{KeySecretRef: mirrorv1alpha1.SBOMKeyRef{Name: keyHolder, Key: keyFile}, PasswordKey: "pw"}
+		Expect(k8sClient.Create(ctx, tg)).To(Succeed())
+		DeferCleanup(k8sClient.Delete, ctx, tg)
+		sbomStatus := func() *mirrorv1alpha1.SBOMStatus {
+			var got mirrorv1alpha1.ClusterMirrorTarget
+			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: tg.Name}, &got)).To(Succeed())
+			return got.Status.SBOM
+		}
+
+		By("refusing a key that does not parse, with no public key")
+		Eventually(sbomReady(tg.Name)).Should(And(HaveField("Status", metav1.ConditionFalse), HaveField("Reason", ReasonInvalidSecret),
+			HaveField("Message", ContainSubstring("Secret "+keyHolder+" has no key pw"))))
+		Expect(sbomStatus()).To(BeNil())
+
+		By("publishing the public key of an encrypted key")
+		setSecret := func(data map[string][]byte) {
+			ExpectWithOffset(1, retry.RetryOnConflict(retry.DefaultRetry, func() error {
+				var cur corev1.Secret
+				if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: operatorNamespace, Name: keyHolder}, &cur); err != nil {
+					return err
+				}
+				cur.Data = data
+				return k8sClient.Update(ctx, &cur)
+			})).To(Succeed())
+		}
+		setSecret(map[string][]byte{keyFile: enc, "pw": []byte(signingPhrase)})
+		Eventually(sbomReady(tg.Name)).Should(And(HaveField("Status", metav1.ConditionTrue), HaveField("Message", ContainSubstring(", signing key sha256:"))))
+		st := sbomStatus()
+		Expect(st).NotTo(BeNil())
+		Expect(st.SigningPublicKey).To(HavePrefix("-----BEGIN PUBLIC KEY-----"))
+		Expect(st.SigningKeyFingerprint).To(HavePrefix("sha256:"))
+		fp := st.SigningKeyFingerprint
+
+		By("following a rotated key")
+		setSecret(map[string][]byte{keyFile: plain, "pw": nil})
+		Eventually(func() string {
+			if s := sbomStatus(); s != nil {
+				return s.SigningKeyFingerprint
+			}
+			return ""
+		}).ShouldNot(Or(Equal(fp), BeEmpty()))
+
+		By("never putting key material into status, conditions or Events")
+		var got mirrorv1alpha1.ClusterMirrorTarget
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: tg.Name}, &got)).To(Succeed())
+		all := got.Status.SBOM.SigningPublicKey + strings.Join(recorder.Events("", tg.Name), "\n")
+		for _, c := range got.Status.Conditions {
+			all += c.Message
+		}
+		for _, secret := range []string{string(plain), string(enc), signingPhrase, pemPrivate} {
+			Expect(all).NotTo(ContainSubstring(secret))
+		}
+
+		By("dropping the public key when signing is turned off")
+		update(tg.Name, func(t *mirrorv1alpha1.ClusterMirrorTarget) { t.Spec.SBOM.Signing = nil })
+		Eventually(sbomStatus).Should(BeNil())
+	})
+
+	It("refuses the mirrors of a required policy whose key is unusable, and mounts the key once it is", func() {
+		_, enc := signingKeys(GinkgoT())
+		keyHolder := "sbom-signing-mirror"
+		sec := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: keyHolder, Namespace: operatorNamespace},
+			Data: map[string][]byte{keyFile: []byte(notAKey), "pw": []byte("x")}}
+		Expect(k8sClient.Create(ctx, sec)).To(Succeed())
+		DeferCleanup(k8sClient.Delete, ctx, sec)
+		tg := createReadyTarget("sbom-signing-mirror", func(t *mirrorv1alpha1.ClusterMirrorTarget) {
+			t.Spec.SBOM = required(mirrorv1alpha1.SBOMModeGenerate, "")
+			t.Spec.SBOM.Signing = &mirrorv1alpha1.SBOMSigning{KeySecretRef: mirrorv1alpha1.SBOMKeyRef{Name: keyHolder, Key: keyFile}, PasswordKey: "pw"}
+		})
+		DeferCleanup(k8sClient.Delete, ctx, tg)
+		Eventually(sbomReady(tg.Name)).Should(HaveField("Reason", ReasonInvalidSecret))
+		m := newMirror(teamA, "sbom-signing")
+		m.Spec.TargetRef = tg.Name
+		createMirror(m)
+		Eventually(mirrorReady(m)).Should(And(HaveField("Status", metav1.ConditionFalse), HaveField("Reason", ReasonSBOMNotConfigured),
+			HaveField("Message", ContainSubstring("not a usable signing key"))))
+
+		By("rendering the Job with the key once the Secret is fixed")
+		ExpectWithOffset(0, retry.RetryOnConflict(retry.DefaultRetry, func() error {
+			var cur corev1.Secret
+			if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: operatorNamespace, Name: keyHolder}, &cur); err != nil {
+				return err
+			}
+			cur.Data = map[string][]byte{keyFile: enc, "pw": []byte(signingPhrase)}
+			return k8sClient.Update(ctx, &cur)
+		})).To(Succeed())
+		Eventually(mirrorReady(m)).Should(HaveField("Status", metav1.ConditionTrue))
+		Eventually(func() []string {
+			cj, err := cronJob(m)()
+			if err != nil {
+				return nil
+			}
+			var names []string
+			for _, v := range cj.Spec.JobTemplate.Spec.Template.Spec.Volumes {
+				names = append(names, v.Name)
+			}
+			return names
+		}).Should(ContainElement(signingVolumeName))
+		var cm corev1.ConfigMap
+		Expect(k8sClient.Get(ctx, objectKey(m), &cm)).To(Succeed())
+		spec, err := syncspec.Decode(strings.NewReader(cm.Data[specKey]))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(spec.SBOM.Signing).To(BeTrue())
 	})
 
 	It("accepts a full policy with a matching scanner image", func() {

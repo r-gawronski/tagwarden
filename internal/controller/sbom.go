@@ -33,6 +33,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
+	"github.com/r-gawronski/tagwarden/internal/sbom"
 	"github.com/r-gawronski/tagwarden/internal/syncspec"
 )
 
@@ -128,10 +129,50 @@ func weakerTargets(t *mirrorv1alpha1.ClusterMirrorTarget, targets []mirrorv1alph
 	return out
 }
 
+// signingKey is what the controller found out about the signing key of a
+// policy: the Signer, or why there is none. It never holds key material
+// beyond the Signer.
+type signingKey struct {
+	signer *sbom.Signer
+	// reason and msg are set when the policy has signing and the key cannot
+	// be used.
+	reason, msg string
+}
+
+// signingKeyOf reads the key Secret of p and checks that the key parses. It
+// returns nil without signing. Messages name the Secret and key, never
+// their content.
+func (r *ClusterMirrorTargetReconciler) signingKeyOf(ctx context.Context, p *mirrorv1alpha1.SBOMPolicy) (*signingKey, error) {
+	sg := p.Signing
+	if sg == nil {
+		return nil, nil
+	}
+	s, reason, msg, err := r.secret(ctx, sg.KeySecretRef.Name)
+	if s == nil {
+		return &signingKey{reason: reason, msg: msg}, err
+	}
+	key, ok := s.Data[sg.KeySecretRef.Key]
+	if !ok {
+		return &signingKey{reason: ReasonInvalidSecret, msg: fmt.Sprintf("Secret %s has no key %s", s.Name, sg.KeySecretRef.Key)}, nil
+	}
+	var pw []byte
+	if sg.PasswordKey != "" {
+		if pw, ok = s.Data[sg.PasswordKey]; !ok {
+			return &signingKey{reason: ReasonInvalidSecret, msg: fmt.Sprintf("Secret %s has no key %s", s.Name, sg.PasswordKey)}, nil
+		}
+	}
+	signer, err := sbom.LoadSigner(key, pw)
+	if err != nil {
+		return &signingKey{reason: ReasonInvalidSecret,
+			msg: fmt.Sprintf("Secret %s key %s is not a usable signing key: %s", s.Name, sg.KeySecretRef.Key, strings.TrimPrefix(err.Error(), "sbom: "))}, nil
+	}
+	return &signingKey{signer: signer}, nil
+}
+
 // sbomCondition returns the SBOMReady condition of a target with an SBOM
 // policy. targets are all targets, t included; they are only read when the
-// policy is required.
-func sbomCondition(t *mirrorv1alpha1.ClusterMirrorTarget, targets []mirrorv1alpha1.ClusterMirrorTarget, defaults ScannerConfig) metav1.Condition {
+// policy is required. key is nil without signing.
+func sbomCondition(t *mirrorv1alpha1.ClusterMirrorTarget, targets []mirrorv1alpha1.ClusterMirrorTarget, defaults ScannerConfig, key *signingKey) metav1.Condition {
 	p := sbomOf(t)
 	c := metav1.Condition{Type: ConditionSBOMReady, Status: metav1.ConditionFalse, ObservedGeneration: t.Generation}
 	_, version, problem := effectiveGenerator(p, defaults)
@@ -143,6 +184,14 @@ func sbomCondition(t *mirrorv1alpha1.ClusterMirrorTarget, targets []mirrorv1alph
 		c.Reason, c.Message = ReasonNotConfigured, fmt.Sprintf("mode %s but %s; %s", p.Mode, problem, effect)
 		return c
 	}
+	if key != nil && key.signer == nil {
+		effect := "SBOMs are generated without a signature"
+		if p.Required {
+			effect = "image mirrors get no CronJob"
+		}
+		c.Reason, c.Message = key.reason, capCondition(fmt.Sprintf("signing: %s; %s", key.msg, effect))
+		return c
+	}
 	if weak := weakerTargets(t, targets); len(weak) > 0 {
 		msg := fmt.Sprintf("other ClusterMirrorTargets on registry %s publish to the same projects with a weaker SBOM policy: %s",
 			t.Spec.Registry, strings.Join(weak, "; "))
@@ -152,6 +201,9 @@ func sbomCondition(t *mirrorv1alpha1.ClusterMirrorTarget, targets []mirrorv1alph
 	c.Status, c.Reason = metav1.ConditionTrue, ReasonReady
 	c.Message = fmt.Sprintf("mode %s, format %s, required %t, generator trivy/%s",
 		p.Mode, sbomFormat(p), p.Required, version)
+	if key != nil {
+		c.Message += ", signing key " + key.signer.Fingerprint()
+	}
 	return c
 }
 
@@ -219,7 +271,30 @@ func sbomSidecar(t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.Artifa
 	}
 	s.SBOM = &syncspec.SBOM{Mode: p.Mode, Format: sbomFormat(p), Required: p.Required, Generator: g}
 	sc.sbom, sc.generator = &s.SBOM.Generator, p.Generator
+	if p.Signing == nil {
+		return sc, ""
+	}
+	// The key was checked by the target controller. A key it cannot use is
+	// never mounted: a required policy refuses the mirror, an optional one
+	// attaches unsigned SBOMs.
+	if msg := signingProblem(t); msg != "" {
+		if p.Required {
+			return sc, fmt.Sprintf("ClusterMirrorTarget %s: %s; SBOMs are required, images are not copied", t.Name, msg)
+		}
+		return sc, fmt.Sprintf("ClusterMirrorTarget %s: %s; SBOMs are attached without a signature", t.Name, msg)
+	}
+	s.SBOM.Signing, sc.signing = true, p.Signing
 	return sc, ""
+}
+
+// signingProblem returns the message of the SBOMReady condition of t when
+// the signing key is missing or unusable, or "".
+func signingProblem(t *mirrorv1alpha1.ClusterMirrorTarget) string {
+	c := meta.FindStatusCondition(t.Status.Conditions, ConditionSBOMReady)
+	if c != nil && c.Status == metav1.ConditionFalse && (c.Reason == ReasonInvalidSecret || c.Reason == ReasonSecretNotFound) {
+		return c.Message
+	}
+	return ""
 }
 
 // ConditionSBOM reports on an image mirror of a target with an SBOM policy

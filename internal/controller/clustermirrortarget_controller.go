@@ -27,6 +27,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -186,7 +187,12 @@ func (r *ClusterMirrorTargetReconciler) setSBOMCondition(ctx context.Context, t 
 	p := sbomOf(t)
 	if p == nil {
 		sbomNotConfigured.DeleteLabelValues(t.Name)
-		return nil, meta.RemoveStatusCondition(&t.Status.Conditions, ConditionSBOMReady), nil
+		removed := meta.RemoveStatusCondition(&t.Status.Conditions, ConditionSBOMReady)
+		return nil, setSBOMStatus(t, nil) || removed, nil
+	}
+	key, err := r.signingKeyOf(ctx, p)
+	if err != nil {
+		return nil, false, err
 	}
 	var targets []mirrorv1alpha1.ClusterMirrorTarget
 	if p.Required {
@@ -196,7 +202,7 @@ func (r *ClusterMirrorTargetReconciler) setSBOMCondition(ctx context.Context, t 
 		}
 		targets = list.Items
 	}
-	c := sbomCondition(t, targets, r.Scanner)
+	c := sbomCondition(t, targets, r.Scanner, key)
 	if c.Reason == ReasonNotConfigured {
 		sbomNotConfigured.WithLabelValues(t.Name).Set(1)
 	} else {
@@ -206,7 +212,22 @@ func (r *ClusterMirrorTargetReconciler) setSBOMCondition(ctx context.Context, t 
 	if prev := meta.FindStatusCondition(t.Status.Conditions, c.Type); prev == nil || prev.Status != c.Status || prev.Reason != c.Reason {
 		change = &c
 	}
-	return change, meta.SetStatusCondition(&t.Status.Conditions, c), nil
+	changed := meta.SetStatusCondition(&t.Status.Conditions, c)
+	return change, setSBOMStatus(t, key) || changed, nil
+}
+
+// setSBOMStatus publishes the public key of the signing key, or removes it
+// when there is none or it cannot be used. It reports whether t changed.
+func setSBOMStatus(t *mirrorv1alpha1.ClusterMirrorTarget, key *signingKey) bool {
+	var want *mirrorv1alpha1.SBOMStatus
+	if key != nil && key.signer != nil {
+		want = &mirrorv1alpha1.SBOMStatus{SigningPublicKey: key.signer.PublicKeyPEM(), SigningKeyFingerprint: key.signer.Fingerprint()}
+	}
+	if equality.Semantic.DeepEqual(t.Status.SBOM, want) {
+		return false
+	}
+	t.Status.SBOM = want
+	return true
 }
 
 // scanner returns the ScannerReady and VulnerabilityDBReady conditions of
@@ -521,6 +542,9 @@ func referencesSecret(t *mirrorv1alpha1.ClusterMirrorTarget, name string) bool {
 	}
 	if g := gateOf(t); g != nil && g.Scanner != nil && g.Scanner.CABundleSecretRef != nil {
 		names = append(names, g.Scanner.CABundleSecretRef.Name)
+	}
+	if p := sbomOf(t); p != nil && p.Signing != nil {
+		names = append(names, p.Signing.KeySecretRef.Name)
 	}
 	if p := t.Spec.Proxy; p != nil {
 		if p.CABundleSecretRef != nil {

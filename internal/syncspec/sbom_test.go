@@ -53,6 +53,10 @@ func TestDecodeSBOM(t *testing.T) {
 		s.SBOM.Generator.Timeout.Minutes() != 10 {
 		t.Fatalf("spec %+v, err %v", s.SBOM, err)
 	}
+	s, err = Decode(strings.NewReader(base(policy(func(p, _ map[string]any) { p["signing"] = true }))))
+	if err != nil || s.SBOM == nil || !s.SBOM.Signing {
+		t.Fatalf("signing: %+v, %v", s.SBOM, err)
+	}
 	if s, err := Decode(strings.NewReader(base(""))); err != nil || s.SBOM != nil {
 		t.Fatalf("no policy: %+v, %v", s.SBOM, err)
 	}

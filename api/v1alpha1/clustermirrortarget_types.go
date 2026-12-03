@@ -851,6 +851,7 @@ const (
 // user-defined and generated. Mirrors carry no SBOM field of their own, so
 // tenants cannot turn it off. Helm chart mirrors are not affected.
 // +kubebuilder:validation:XValidation:rule="!has(self.required) || !self.required || (has(self.mode) && self.mode != 'Disabled')",message="required needs mode PreferUpstream or Generate"
+// +kubebuilder:validation:XValidation:rule="!has(self.signing) || (has(self.mode) && self.mode != 'Disabled')",message="signing needs mode PreferUpstream or Generate"
 type SBOMPolicy struct {
 	// mode selects where the SBOM of each platform child comes from:
 	// Disabled attaches none, PreferUpstream uses a valid upstream SBOM
@@ -875,6 +876,48 @@ type SBOMPolicy struct {
 	// no Secret. All fields are optional with the chart's Trivy image.
 	// +optional
 	Generator *SBOMGenerator `json:"generator,omitempty"`
+
+	// signing signs each SBOM that Tagwarden generates as an in-toto
+	// attestation, so that consumers can require it at admission (Kyverno)
+	// or check it with cosign. Upstream SBOMs under PreferUpstream are not
+	// signed. Needs mode PreferUpstream or Generate.
+	// +optional
+	Signing *SBOMSigning `json:"signing,omitempty"`
+}
+
+// SBOMSigning is the key that signs SBOM attestations. Signing is offline:
+// no Fulcio, no transparency log, so the key is the only trust anchor and
+// consumers pin its public key (status.sbom.signingPublicKey).
+type SBOMSigning struct {
+	// keySecretRef names the private key in a Secret in the operator
+	// namespace: an unencrypted PKCS#8 ECDSA P-256 key (PRIVATE KEY) or the
+	// cosign encrypted key (ENCRYPTED SIGSTORE PRIVATE KEY, from cosign
+	// generate-key-pair). The controller only checks that it parses; the
+	// key is mounted into the sync container only.
+	// +required
+	KeySecretRef SBOMKeyRef `json:"keySecretRef"`
+
+	// passwordKey is the key in the same Secret that holds the password of
+	// an encrypted private key.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +optional
+	PasswordKey string `json:"passwordKey,omitempty"`
+}
+
+// SBOMKeyRef names a key in a Secret in the operator namespace.
+type SBOMKeyRef struct {
+	// name of the Secret.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +required
+	Name string `json:"name"`
+
+	// key in the Secret that holds the PEM private key.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +required
+	Key string `json:"key"`
 }
 
 // SBOMGenerator is the Trivy image and the sidecar settings that generate
@@ -1093,6 +1136,25 @@ type ClusterMirrorTargetStatus struct {
 	// +listMapKey=type
 	// +optional
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
+
+	// sbom reports the SBOM signing key of the policy. Absent without
+	// sbom.signing, and while the key cannot be read.
+	// +optional
+	SBOM *SBOMStatus `json:"sbom,omitempty"`
+}
+
+// SBOMStatus is the public side of the SBOM signing key.
+type SBOMStatus struct {
+	// signingPublicKey is the PEM public key that verifies the SBOM
+	// attestations. Consumers pin it in their admission policy.
+	// +optional
+	SigningPublicKey string `json:"signingPublicKey,omitempty"`
+
+	// signingKeyFingerprint is sha256:<hex> of the DER public key. It is the
+	// value of the annotation dev.tagwarden.signing.key on the attestations
+	// of this key.
+	// +optional
+	SigningKeyFingerprint string `json:"signingKeyFingerprint,omitempty"`
 }
 
 // +kubebuilder:object:root=true

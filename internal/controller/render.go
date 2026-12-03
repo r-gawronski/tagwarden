@@ -301,6 +301,26 @@ func renderConfigMap(cm *corev1.ConfigMap, m *mirrorv1alpha1.ArtifactMirror, spe
 	cm.Data = map[string]string{specKey: string(spec)}
 }
 
+// signingVolumeName is the Secret volume of the SBOM signing key.
+const signingVolumeName = "sbom-signing-key"
+
+// signingKeyVolume is the Secret volume and mount of the SBOM signing key of
+// a Job that signs, or nil.
+func signingKeyVolume(sc *sidecar) (*corev1.Volume, *corev1.VolumeMount) {
+	if sc == nil || sc.signing == nil {
+		return nil, nil
+	}
+	ref := sc.signing.KeySecretRef
+	items := []corev1.KeyToPath{{Key: ref.Key, Path: filepath.Base(syncspec.SBOMSigningKeyFile)}}
+	if sc.signing.PasswordKey != "" {
+		items = append(items, corev1.KeyToPath{Key: sc.signing.PasswordKey, Path: filepath.Base(syncspec.SBOMSigningPasswordFile)})
+	}
+	return &corev1.Volume{Name: signingVolumeName, VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{
+			SecretName: ref.Name, Items: items, DefaultMode: new(int32(0o440)),
+		}}},
+		&corev1.VolumeMount{Name: signingVolumeName, MountPath: syncspec.SBOMSigningDir, ReadOnly: true}
+}
+
 // sidecar is the Trivy sidecar of a sync pod: the scanner of a gated pod,
 // which also generates SBOMs when the pod needs them, or the sbom sidecar
 // of an ungated pod that generates SBOMs.
@@ -317,6 +337,9 @@ type sidecar struct {
 	scanner *mirrorv1alpha1.ScannerSpec
 	// token is the Secret with the server token, nil for none.
 	token *mirrorv1alpha1.TokenSecretKeyRef
+	// signing is the SBOM signing key of the spec. It is mounted into the
+	// sync container only, never into the sidecar.
+	signing *mirrorv1alpha1.SBOMSigning
 }
 
 // Scan volume sizes: TMPDIR and reports need little, the Java DB of
@@ -424,6 +447,11 @@ func renderCronJob(cj *batchv1.CronJob, t *mirrorv1alpha1.ClusterMirrorTarget, m
 		volumes = append(volumes, secretVolume("trusted-root", ref.Name,
 			corev1.KeyToPath{Key: ref.Key, Path: filepath.Base(syncspec.TrustedRootFile)}))
 		mounts = append(mounts, readOnly("trusted-root", filepath.Dir(syncspec.TrustedRootFile)))
+	}
+	// The SBOM signing key goes only into the sync container of a Job that
+	// signs (threat model T41).
+	if v, vm := signingKeyVolume(sc); v != nil {
+		volumes, mounts = append(volumes, *v), append(mounts, *vm)
 	}
 	// Cloud auth gets a projected token for the cloud audience only, never
 	// a Kubernetes API token.
