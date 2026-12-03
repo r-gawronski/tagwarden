@@ -338,15 +338,29 @@ helm: manifests kustomize kubebuilder ## Regenerate the Helm chart in dist/chart
 KUBECONFORM_K8S_VERSION ?= 1.35.0
 CHART_API_VERSIONS = --api-versions mirror.tagwarden.dev/v1alpha1
 
+# promtool runs the PrometheusRule unit tests. The release tarball is checked
+# against test/chart/promtool.sha256 (from the release's sha256sums.txt).
+PROMETHEUS_VERSION ?= 3.16.0
+PROMTOOL ?= $(LOCALBIN)/promtool-$(PROMETHEUS_VERSION)
+
+$(PROMTOOL): $(LOCALBIN)
+	@set -e; os=$$(uname -s | tr A-Z a-z); arch=$$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/'); \
+	tar="prometheus-$(PROMETHEUS_VERSION).$$os-$$arch.tar.gz"; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	curl -fsSL -o "$$tmp/$$tar" "https://github.com/prometheus/prometheus/releases/download/v$(PROMETHEUS_VERSION)/$$tar"; \
+	grep " $$tar$$" test/chart/promtool.sha256 > "$$tmp/sum"; \
+	(cd "$$tmp" && { sha256sum -c sum 2>/dev/null || shasum -a 256 -c sum; }); \
+	tar -xzf "$$tmp/$$tar" -C "$$tmp" --strip-components=1 "prometheus-$(PROMETHEUS_VERSION).$$os-$$arch/promtool"; \
+	mv "$$tmp/promtool" "$@"
+
 .PHONY: chart-check
-chart-check: ## Lint the chart and validate its rendered output.
+chart-check: $(PROMTOOL) ## Lint the chart and validate its rendered output.
 	$(HELM) lint --strict $(HELM_CHART_DIR)
-	for values in $(HELM_CHART_DIR)/values.yaml test/chart/example-values.yaml test/chart/trivy-values.yaml; do \
+	for values in $(HELM_CHART_DIR)/values.yaml test/chart/example-values.yaml test/chart/trivy-values.yaml test/chart/monitoring-values.yaml; do \
 		$(HELM) template tagwarden $(HELM_CHART_DIR) -n tagwarden-system -f "$$values" $(CHART_API_VERSIONS) | \
 		go tool kubeconform -strict -summary -kubernetes-version $(KUBECONFORM_K8S_VERSION) \
-			-skip CustomResourceDefinition,ClusterMirrorTarget,ArtifactMirror,ServiceMonitor - ; \
+			-skip CustomResourceDefinition,ClusterMirrorTarget,ArtifactMirror,ServiceMonitor,PrometheusRule - ; \
 	done
-	go test -tags=chart ./test/chart/
+	PROMTOOL="$(PROMTOOL)" go test -tags=chart ./test/chart/
 
 ## Release chart version (also the appVersion) and default manager image.
 CHART_VERSION ?= 0.0.0-dev

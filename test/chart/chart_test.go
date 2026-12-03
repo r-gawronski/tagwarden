@@ -385,3 +385,66 @@ func TestManagerPodDisruptionBudget(t *testing.T) {
 		t.Error("Trivy renders a PodDisruptionBudget")
 	}
 }
+
+// TestPrometheusRules runs the promtool unit tests of rules_test.yaml against
+// the rendered PrometheusRule. PROMTOOL names the binary (make chart-check
+// pins and verifies one); without it the test needs promtool on PATH.
+func TestPrometheusRules(t *testing.T) {
+	promtool := os.Getenv("PROMTOOL")
+	if promtool == "" {
+		var err error
+		if promtool, err = exec.LookPath("promtool"); err != nil {
+			t.Skip("promtool not found; set PROMTOOL or run make chart-check")
+		}
+	}
+	out, err := render(t, "--set", "prometheus.rules.enabled=true", "--show-only", "templates/prometheus/prometheus-rule.yaml")
+	if err != nil {
+		t.Fatalf("helm template: %v\n%s", err, out)
+	}
+	var rule struct {
+		Spec json.RawMessage `json:"spec"`
+	}
+	if err := yaml.Unmarshal([]byte(out), &rule); err != nil {
+		t.Fatalf("decode PrometheusRule: %v\n%s", err, out)
+	}
+	spec, err := yaml.JSONToYAML(rule.Spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests, err := os.ReadFile("rules_test.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	for name, data := range map[string][]byte{"rules.yaml": spec, "rules_test.yaml": tests} {
+		if err := os.WriteFile(dir+"/"+name, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out, err := exec.Command(promtool, "check", "rules", dir+"/rules.yaml").CombinedOutput(); err != nil { //nolint:gosec
+		t.Fatalf("promtool check rules: %v\n%s", err, out)
+	}
+	if out, err := exec.Command(promtool, "test", "rules", dir+"/rules_test.yaml").CombinedOutput(); err != nil { //nolint:gosec
+		t.Fatalf("promtool test rules: %v\n%s", err, out)
+	}
+}
+
+// TestDashboardJSON checks that the dashboard ConfigMap holds valid JSON.
+func TestDashboardJSON(t *testing.T) {
+	out, err := render(t, "--set", "prometheus.dashboard.enabled=true", "--show-only", "templates/prometheus/grafana-dashboard.yaml")
+	if err != nil {
+		t.Fatalf("helm template: %v\n%s", err, out)
+	}
+	var cm struct {
+		Data map[string]string `json:"data"`
+	}
+	if err := yaml.Unmarshal([]byte(out), &cm); err != nil {
+		t.Fatal(err)
+	}
+	var dash struct {
+		Panels []json.RawMessage `json:"panels"`
+	}
+	if err := json.Unmarshal([]byte(cm.Data["tagwarden.json"]), &dash); err != nil || len(dash.Panels) == 0 {
+		t.Fatalf("dashboard is not valid JSON with panels: %v", err)
+	}
+}

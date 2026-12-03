@@ -1,0 +1,90 @@
+{{- if .Values.prometheus.rules.enabled }}
+{{- $r := .Values.prometheus.rules }}
+{{- $fail := "SyncFailed|Crashed|ConfigRejected|DBStale|VersionMismatch" }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    app.kubernetes.io/name: {{ include "tagwarden.name" . }}
+    helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version | replace "+" "_" }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    {{- with $r.labels }}
+    {{- with omit . "app.kubernetes.io/managed-by" "app.kubernetes.io/name" "helm.sh/chart" "app.kubernetes.io/instance" }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+    {{- end }}
+  name: {{ include "tagwarden.resourceName" (dict "suffix" "alerts" "context" $) }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  groups:
+  - name: tagwarden
+    rules:
+    - alert: TagwardenSyncFailing
+      expr: |
+        sum by (namespace, mirror) (increase(tagwarden_sync_runs_total{result=~"{{ $fail }}"}[{{ $r.failureWindow }}])) > 0
+        unless
+        sum by (namespace, mirror) (increase(tagwarden_sync_runs_total{result!~"{{ $fail }}"}[{{ $r.failureWindow }}])) > 0
+      for: {{ $r.for }}
+      labels:
+        severity: warning
+      annotations:
+        summary: {{ `Mirror {{ $labels.namespace }}/{{ $labels.mirror }} sync is failing` | quote }}
+        description: {{ printf `Sync Jobs of ArtifactMirror {{ $labels.namespace }}/{{ $labels.mirror }} failed and none succeeded in the last %s. See the Synced condition and the Job logs.` $r.failureWindow | quote }}
+        runbook_url: {{ printf "%s#tagwardensyncfailing" $r.runbookUrl | quote }}
+    - alert: TagwardenNoRecentSuccess
+      expr: |
+        (
+          time() - max by (namespace, mirror) (tagwarden_mirror_last_success_timestamp_seconds)
+        ) > {{ $r.noSuccessRuns }} * max by (namespace, mirror) (tagwarden_mirror_schedule_max_gap_seconds)
+      for: {{ $r.for }}
+      labels:
+        severity: warning
+      annotations:
+        summary: {{ printf `Mirror {{ $labels.namespace }}/{{ $labels.mirror }} has not synced successfully for %v runs` $r.noSuccessRuns | quote }}
+        description: {{ printf `No successful sync of {{ $labels.namespace }}/{{ $labels.mirror }} for {{ $value | humanizeDuration }}, more than %v times the longest gap of its schedule. Suspended mirrors are not reported.` $r.noSuccessRuns | quote }}
+        runbook_url: {{ printf "%s#tagwardennorecentsuccess" $r.runbookUrl | quote }}
+    - alert: TagwardenNoTagsSelected
+      expr: max by (namespace, mirror) (tagwarden_mirror_selected_tags) == 0
+      for: {{ $r.for }}
+      labels:
+        severity: warning
+      annotations:
+        summary: {{ `Mirror {{ $labels.namespace }}/{{ $labels.mirror }} selects no tags` | quote }}
+        description: The last sync matched no tag. Check the include, exclude and semver filters against the source repository.
+        runbook_url: {{ printf "%s#tagwardennotagsselected" $r.runbookUrl | quote }}
+    - alert: TagwardenVulnerabilityGateUnscanned
+      expr: max by (target) (tagwarden_vulnerability_gate_unscanned) == 1
+      for: {{ $r.for }}
+      labels:
+        severity: warning
+      annotations:
+        summary: {{ `Target {{ $labels.target }} has the vulnerability gate on but no scanner` | quote }}
+        description: Mirrors of the target are copied unscanned (onScanError Report) or not at all (Block).
+        runbook_url: {{ printf "%s#tagwardenvulnerabilitygateunscanned" $r.runbookUrl | quote }}
+    - alert: TagwardenScannerStartFailures
+      expr: sum by (target, reason) (increase(tagwarden_scanner_start_failures_total[1h])) > 0
+      labels:
+        severity: warning
+      annotations:
+        summary: {{ `Scanner sidecar of target {{ $labels.target }} fails to start (reason {{ $labels.reason }})` | quote }}
+        description: Gated sync Jobs were deleted because the scanner did not start. Nothing was copied by those runs.
+        runbook_url: {{ printf "%s#tagwardenscannerstartfailures" $r.runbookUrl | quote }}
+    - alert: TagwardenSBOMFailures
+      expr: sum by (target, reason) (increase(tagwarden_sbom_failures_total[1h])) > 0
+      labels:
+        severity: warning
+      annotations:
+        summary: {{ `SBOM failures on target {{ $labels.target }} (reason {{ $labels.reason }})` | quote }}
+        description: Tags could not get an SBOM. With published=false in the metric the tag was not published.
+        runbook_url: {{ printf "%s#tagwardensbomfailures" $r.runbookUrl | quote }}
+    - alert: TagwardenSBOMNotConfigured
+      expr: max by (target) (tagwarden_sbom_not_configured) == 1
+      for: {{ $r.for }}
+      labels:
+        severity: warning
+      annotations:
+        summary: {{ `Target {{ $labels.target }} has an SBOM policy but no generator image` | quote }}
+        description: Set spec.sbom.generator on the target or enable trivy in the chart.
+        runbook_url: {{ printf "%s#tagwardensbomnotconfigured" $r.runbookUrl | quote }}
+{{- end }}

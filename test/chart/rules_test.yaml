@@ -1,0 +1,162 @@
+# promtool unit tests of the chart's PrometheusRule (default values:
+# noSuccessRuns 3, failureWindow 6h, for 15m). Run by TestPrometheusRules.
+rule_files:
+  - rules.yaml
+evaluation_interval: 1m
+tests:
+  # A mirror that never succeeded has no last-success series. The failure
+  # counter is born at 0 (pre-created), so the first failure is an increase.
+  - name: first failure of a mirror that never succeeded
+    interval: 1m
+    input_series:
+      - series: 'tagwarden_sync_runs_total{namespace="ns",mirror="a",result="SyncFailed",pod="p1"}'
+        values: "0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1"
+      - series: 'tagwarden_sync_runs_total{namespace="ns",mirror="a",result="Synced",pod="p1"}'
+        values: "0x39"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: TagwardenSyncFailing
+      - eval_time: 25m
+        alertname: TagwardenSyncFailing
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: ns, mirror: a}
+            exp_annotations:
+              summary: "Mirror ns/a sync is failing"
+              description: "Sync Jobs of ArtifactMirror ns/a failed and none succeeded in the last 6h. See the Synced condition and the Job logs."
+              runbook_url: "https://github.com/r-gawronski/tagwarden/blob/main/docs/alerts.md#tagwardensyncfailing"
+  - name: a later success clears the failing alert
+    interval: 1m
+    input_series:
+      - series: 'tagwarden_sync_runs_total{namespace="ns",mirror="a",result="Crashed"}'
+        values: "0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1"
+      - series: 'tagwarden_sync_runs_total{namespace="ns",mirror="a",result="Synced"}'
+        values: "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: TagwardenSyncFailing
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: ns, mirror: a}
+            exp_annotations:
+              summary: "Mirror ns/a sync is failing"
+              description: "Sync Jobs of ArtifactMirror ns/a failed and none succeeded in the last 6h. See the Synced condition and the Job logs."
+              runbook_url: "https://github.com/r-gawronski/tagwarden/blob/main/docs/alerts.md#tagwardensyncfailing"
+      - eval_time: 39m
+        alertname: TagwardenSyncFailing
+  # Leader change: the old pod's series ends, the new pod's counters restart at 0.
+  - name: counter restart after a leader change still counts a failure once
+    interval: 1m
+    input_series:
+      - series: 'tagwarden_sync_runs_total{namespace="ns",mirror="a",result="SyncFailed",pod="p1"}'
+        values: "0 0 0 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _"
+      - series: 'tagwarden_sync_runs_total{namespace="ns",mirror="a",result="SyncFailed",pod="p2"}'
+        values: "_ _ _ 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: TagwardenSyncFailing
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: ns, mirror: a}
+            exp_annotations:
+              summary: "Mirror ns/a sync is failing"
+              description: "Sync Jobs of ArtifactMirror ns/a failed and none succeeded in the last 6h. See the Synced condition and the Job logs."
+              runbook_url: "https://github.com/r-gawronski/tagwarden/blob/main/docs/alerts.md#tagwardensyncfailing"
+  - name: no recent success scales with the schedule gap
+    interval: 1m
+    input_series:
+      # Daily mirror, last success at t=0: fires after 3 days (+ for 15m).
+      - series: 'tagwarden_mirror_last_success_timestamp_seconds{namespace="ns",mirror="daily"}'
+        values: "0x7200"
+      - series: 'tagwarden_mirror_schedule_max_gap_seconds{namespace="ns",mirror="daily"}'
+        values: "86400x7200"
+      # Mon-Fri mirror: longest gap 72h, so 3 runs = 9 days.
+      - series: 'tagwarden_mirror_last_success_timestamp_seconds{namespace="ns",mirror="weekdays"}'
+        values: "0x7200"
+      - series: 'tagwarden_mirror_schedule_max_gap_seconds{namespace="ns",mirror="weekdays"}'
+        values: "259200x7200"
+      # Suspended: both series are dropped, so no alert.
+      - series: 'tagwarden_mirror_last_success_timestamp_seconds{namespace="ns",mirror="paused"}'
+        values: "0 _x7199"
+      - series: 'tagwarden_mirror_schedule_max_gap_seconds{namespace="ns",mirror="paused"}'
+        values: "86400 _x7199"
+    alert_rule_test:
+      - eval_time: 71h
+        alertname: TagwardenNoRecentSuccess
+      - eval_time: 74h
+        alertname: TagwardenNoRecentSuccess
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: ns, mirror: daily}
+            exp_annotations:
+              summary: "Mirror ns/daily has not synced successfully for 3 runs"
+              description: "No successful sync of ns/daily for 3d 2h 0m 0s, more than 3 times the longest gap of its schedule. Suspended mirrors are not reported."
+              runbook_url: "https://github.com/r-gawronski/tagwarden/blob/main/docs/alerts.md#tagwardennorecentsuccess"
+      - eval_time: 100h
+        alertname: TagwardenNoRecentSuccess
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: ns, mirror: daily}
+            exp_annotations:
+              summary: "Mirror ns/daily has not synced successfully for 3 runs"
+              description: "No successful sync of ns/daily for 4d 4h 0m 0s, more than 3 times the longest gap of its schedule. Suspended mirrors are not reported."
+              runbook_url: "https://github.com/r-gawronski/tagwarden/blob/main/docs/alerts.md#tagwardennorecentsuccess"
+  - name: no tags selected
+    interval: 1m
+    input_series:
+      - series: 'tagwarden_mirror_selected_tags{namespace="ns",mirror="a",pod="p1"}'
+        values: "0x30"
+      - series: 'tagwarden_mirror_selected_tags{namespace="ns",mirror="b",pod="p1"}'
+        values: "5x30"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: TagwardenNoTagsSelected
+      - eval_time: 20m
+        alertname: TagwardenNoTagsSelected
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: ns, mirror: a}
+            exp_annotations:
+              summary: "Mirror ns/a selects no tags"
+              description: "The last sync matched no tag. Check the include, exclude and semver filters against the source repository."
+              runbook_url: "https://github.com/r-gawronski/tagwarden/blob/main/docs/alerts.md#tagwardennotagsselected"
+  - name: gate and sbom configuration gauges
+    interval: 1m
+    input_series:
+      - series: 'tagwarden_vulnerability_gate_unscanned{target="t1",pod="p1"}'
+        values: "1x30"
+      - series: 'tagwarden_vulnerability_gate_unscanned{target="t1",pod="p2"}'
+        values: "1x30"
+      - series: 'tagwarden_sbom_not_configured{target="t2"}'
+        values: "1x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: TagwardenVulnerabilityGateUnscanned
+        exp_alerts:
+          - exp_labels: {severity: warning, target: t1}
+            exp_annotations:
+              summary: "Target t1 has the vulnerability gate on but no scanner"
+              description: "Mirrors of the target are copied unscanned (onScanError Report) or not at all (Block)."
+              runbook_url: "https://github.com/r-gawronski/tagwarden/blob/main/docs/alerts.md#tagwardenvulnerabilitygateunscanned"
+      - eval_time: 20m
+        alertname: TagwardenSBOMNotConfigured
+        exp_alerts:
+          - exp_labels: {severity: warning, target: t2}
+            exp_annotations:
+              summary: "Target t2 has an SBOM policy but no generator image"
+              description: "Set spec.sbom.generator on the target or enable trivy in the chart."
+              runbook_url: "https://github.com/r-gawronski/tagwarden/blob/main/docs/alerts.md#tagwardensbomnotconfigured"
+  - name: scanner start and SBOM failure counters
+    interval: 1m
+    input_series:
+      - series: 'tagwarden_scanner_start_failures_total{target="t1",reason="ImagePullBackOff"}'
+        values: "0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1"
+      - series: 'tagwarden_sbom_failures_total{target="t1",reason="AttachFailed",published="true"}'
+        values: "0x39"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: TagwardenScannerStartFailures
+        exp_alerts:
+          - exp_labels: {severity: warning, target: t1, reason: ImagePullBackOff}
+            exp_annotations:
+              summary: "Scanner sidecar of target t1 fails to start (reason ImagePullBackOff)"
+              description: "Gated sync Jobs were deleted because the scanner did not start. Nothing was copied by those runs."
+              runbook_url: "https://github.com/r-gawronski/tagwarden/blob/main/docs/alerts.md#tagwardenscannerstartfailures"
+      - eval_time: 90m
+        alertname: TagwardenScannerStartFailures
+      - eval_time: 5m
+        alertname: TagwardenSBOMFailures

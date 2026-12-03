@@ -1,0 +1,9 @@
+# ServiceMonitor, alert rules and dashboard on, for the chart checks.
+prometheus:
+  enabled: true
+  rules:
+    enabled: true
+    labels:
+      release: prometheus
+  dashboard:
+    enabled: true
