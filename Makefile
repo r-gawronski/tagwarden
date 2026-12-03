@@ -82,6 +82,20 @@ vet: ## Run go vet against code.
 test: manifests generate fmt vet setup-envtest ## Run tests.
 	KUBEBUILDER_ASSETS="$(shell "$(ENVTEST)" use $(ENVTEST_K8S_VERSION) --bin-dir "$(LOCALBIN)" -p path)" go test $$(go list ./... | grep -v /e2e) -coverprofile cover.out
 
+# One process per (mirrors, workers) pair, so the metrics and the heap of a
+# run stay separate. Envtest has no CronJob controller: it measures the
+# manager only. Takes several minutes. Narrow it with SCALE_MIRRORS and
+# SCALE_WORKERS, for example: make test-scale SCALE_MIRRORS="1000" SCALE_WORKERS="4".
+SCALE_MIRRORS ?= 1000 2000
+SCALE_WORKERS ?= 1 4 8
+
+.PHONY: test-scale
+test-scale: manifests generate setup-envtest ## Measure reconcile latency, API requests and memory at SCALE_MIRRORS x SCALE_WORKERS (not part of test).
+	@for n in $(SCALE_MIRRORS); do for w in $(SCALE_WORKERS); do \
+		KUBEBUILDER_ASSETS="$(shell "$(ENVTEST)" use $(ENVTEST_K8S_VERSION) --bin-dir "$(LOCALBIN)" -p path)" \
+		SCALE_MIRRORS=$$n SCALE_WORKERS=$$w go test -v -tags=scale -run '^TestScale$$' -count=1 -timeout 60m ./internal/controller/ | grep '^SCALE\|^---\|^FAIL\|^ok' || exit 1; \
+	done; done
+
 # TODO(user): To use a different vendor for e2e tests, modify the setup under 'tests/e2e'.
 # The default setup assumes Kind is pre-installed and builds/loads the Manager Docker image locally.
 # kubectl kuberc is disabled by default for test isolation; enable with:
