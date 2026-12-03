@@ -331,7 +331,7 @@ func (r *ArtifactMirrorReconciler) reconcile(ctx context.Context, m *mirrorv1alp
 	}
 	r.reportTrackingMismatch(m, mismatch, ev)
 	if op == controllerutil.OperationResultCreated {
-		ev.add(corev1.EventTypeNormal, "Created", "Reconcile", fmt.Sprintf("Created CronJob %s/%s", key.Namespace, key.Name))
+		ev.add(corev1.EventTypeNormal, mirrorv1alpha1.EventReasonCreated, "Reconcile", fmt.Sprintf("Created CronJob %s/%s", key.Namespace, key.Name))
 	}
 	r.setReady(m, metav1.ConditionTrue, ReasonReady, fmt.Sprintf("CronJob %s/%s mirrors to %s", key.Namespace, key.Name, targetRepo(&t, m)))
 	if err := r.syncStatus(ctx, m, gated, s.SBOM != nil, verificationAction(s.Verification), lim, ev, applied); err != nil {

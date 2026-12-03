@@ -77,11 +77,11 @@ func recordRequest(m *mirrorv1alpha1.ArtifactMirror, ev *pending, value string, 
 	m.Status.LastSyncRequest = &mirrorv1alpha1.SyncRequest{Value: value, HandledAt: metav1.Now(), Result: result, Message: msg}
 	switch result {
 	case mirrorv1alpha1.SyncRequestStarted:
-		ev.add(corev1.EventTypeNormal, "SyncRequested", "SyncNow", msg)
+		ev.add(corev1.EventTypeNormal, mirrorv1alpha1.EventReasonSyncRequested, "SyncNow", msg)
 	case mirrorv1alpha1.SyncRequestDeferred:
-		ev.add(corev1.EventTypeNormal, "SyncDeferred", "SyncNow", msg)
+		ev.add(corev1.EventTypeNormal, mirrorv1alpha1.EventReasonSyncDeferred, "SyncNow", msg)
 	default:
-		ev.add(corev1.EventTypeWarning, "SyncRefused", "SyncNow", msg)
+		ev.add(corev1.EventTypeWarning, mirrorv1alpha1.EventReasonSyncRefused, "SyncNow", msg)
 	}
 }
 

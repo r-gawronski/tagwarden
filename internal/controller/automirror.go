@@ -62,16 +62,16 @@ const (
 
 // Event reasons on pods.
 const (
-	reasonMirrorRequested    = "MirrorRequested"
-	reasonMirrorRefused      = "MirrorRefused"
-	reasonAutoMirrorDisabled = "AutoMirrorDisabled"
-	reasonAlreadyMirrored    = "AlreadyMirrored"
-	reasonTooManyTags        = "TooManyTags"
-	reasonQuotaExceeded      = "QuotaExceeded"
-	reasonNameConflict       = "NameConflict"
-	reasonSyncFailed         = "SyncFailed"
+	reasonMirrorRequested    = mirrorv1alpha1.EventReasonMirrorRequested
+	reasonMirrorRefused      = mirrorv1alpha1.EventReasonMirrorRefused
+	reasonAutoMirrorDisabled = mirrorv1alpha1.EventReasonAutoMirrorDisabled
+	reasonAlreadyMirrored    = mirrorv1alpha1.EventReasonAlreadyMirrored
+	reasonTooManyTags        = mirrorv1alpha1.EventReasonTooManyTags
+	reasonQuotaExceeded      = mirrorv1alpha1.EventReasonQuotaExceeded
+	reasonNameConflict       = mirrorv1alpha1.EventReasonNameConflict
+	reasonSyncFailed         = mirrorv1alpha1.EventReasonSyncFailed
 	reasonProjectNotAllowed  = ReasonProjectNotAllowed
-	reasonImplicitLatest     = "ImplicitLatestNotSupported"
+	reasonImplicitLatest     = mirrorv1alpha1.EventReasonImplicitLatestNotSupported
 )
 
 // AutoMirrorReconciler turns the tagwarden.dev/auto-mirror annotation of a

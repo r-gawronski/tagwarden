@@ -38,15 +38,15 @@ import (
 
 // ConditionSBOMReady reports on a target with an SBOM policy whether the
 // policy can run and is not undercut by another target.
-const ConditionSBOMReady = "SBOMReady"
+const ConditionSBOMReady = mirrorv1alpha1.ConditionSBOMReady
 
 // ReasonWeakerTargetOnRegistry: another target on the same registry lists
 // a project of a target with required: true under a weaker SBOM policy.
-const ReasonWeakerTargetOnRegistry = "WeakerTargetOnRegistry"
+const ReasonWeakerTargetOnRegistry = mirrorv1alpha1.ReasonWeakerTargetOnRegistry
 
 // ReasonSBOMNotConfigured: the target requires SBOMs but has no generator
 // image, so its image mirrors get no CronJob.
-const ReasonSBOMNotConfigured = "SBOMNotConfigured"
+const ReasonSBOMNotConfigured = mirrorv1alpha1.ReasonSBOMNotConfigured
 
 // defaultSBOMTimeout is the generation timeout of one platform child
 // without sbom.generator.timeout.
@@ -224,19 +224,19 @@ func sbomSidecar(t *mirrorv1alpha1.ClusterMirrorTarget, m *mirrorv1alpha1.Artifa
 
 // ConditionSBOM reports on an image mirror of a target with an SBOM policy
 // whether every selected tag on the target has an SBOM.
-const ConditionSBOM = "SBOM"
+const ConditionSBOM = mirrorv1alpha1.ConditionSBOM
 
 // Reasons of the SBOM condition.
 const (
-	ReasonSBOMAttached         = "Attached"
-	ReasonSBOMGenerationFailed = "GenerationFailed"
-	ReasonSBOMAttachFailed     = "AttachFailed"
-	ReasonSBOMMissing          = "Missing"
+	ReasonSBOMAttached         = mirrorv1alpha1.ReasonSBOMAttached
+	ReasonSBOMGenerationFailed = mirrorv1alpha1.ReasonSBOMGenerationFailed
+	ReasonSBOMAttachFailed     = mirrorv1alpha1.ReasonSBOMAttachFailed
+	ReasonSBOMMissing          = mirrorv1alpha1.ReasonSBOMMissing
 	// reasonSBOMFailed is the Event of a tag whose SBOM failed.
-	reasonSBOMFailed = "SBOMFailed"
+	reasonSBOMFailed = mirrorv1alpha1.EventReasonSBOMFailed
 	// reasonSBOMMissingRelay is the pod Event reason of a generated mirror
 	// that did not publish a tag for its SBOM.
-	reasonSBOMMissingRelay = "SBOMMissing"
+	reasonSBOMMissingRelay = mirrorv1alpha1.EventReasonSBOMMissing
 )
 
 // sbomNotPublished starts an SBOM condition message that lists tags the

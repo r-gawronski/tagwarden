@@ -399,8 +399,9 @@ address, and the sync Job refuses link-local addresses by design (T16).
   most). The CRD refuses other hosts. The sync Job checks again before it
   sends a token, and also refuses a registry whose region differs from
   `workloadIdentity.aws.region`, so a token for one region never goes to
-  another. Only the Job checks the region, not the CRD: a mismatch shows
-  at run time as a failed sync with a config error (exit 3).
+  another. The CRD refuses a mismatch too when `workloadIdentity.aws` is
+  set (target `registry` with `auth.awsWorkloadIdentity`, and every
+  `sourceCredentials` entry with `awsWorkloadIdentity`).
 - The STS session is `tagwarden-<hash of the mirror>` and lasts one
   hour, as long as a sync Job may run, because the ECR token may expire
   with the session. The role's maximum session duration must be at least

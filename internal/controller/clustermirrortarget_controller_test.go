@@ -32,6 +32,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/util/retry"
 
 	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
 )
@@ -146,6 +147,34 @@ var _ = Describe("ClusterMirrorTarget Controller", func() {
 			HaveField("Reason", ReasonReady),
 			HaveField("ObservedGeneration", t.Generation),
 		))
+		var got mirrorv1alpha1.ClusterMirrorTarget
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: t.Name}, &got)).To(Succeed())
+		Expect(got.Status.ObservedGeneration).To(Equal(got.Generation))
+		Expect(got.Generation).NotTo(BeZero())
+		for _, c := range got.Status.Conditions {
+			Expect(c.ObservedGeneration).To(Equal(got.Generation), "condition %s", c.Type)
+		}
+	})
+
+	It("follows the spec generation in status.observedGeneration", func() {
+		t := newTarget("tgt-observed-gen")
+		Expect(k8sClient.Create(ctx, t)).To(Succeed())
+		DeferCleanup(k8sClient.Delete, ctx, t)
+		observed := func() int64 {
+			var got mirrorv1alpha1.ClusterMirrorTarget
+			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: t.Name}, &got)).To(Succeed())
+			return got.Status.ObservedGeneration
+		}
+		Eventually(observed).Should(Equal(t.Generation))
+		Expect(retry.RetryOnConflict(retry.DefaultRetry, func() error {
+			var cur mirrorv1alpha1.ClusterMirrorTarget
+			if err := k8sClient.Get(ctx, types.NamespacedName{Name: t.Name}, &cur); err != nil {
+				return err
+			}
+			cur.Spec.AllowedSources = append(cur.Spec.AllowedSources, "quay.io")
+			return k8sClient.Update(ctx, &cur)
+		})).To(Succeed())
+		Eventually(observed).Should(Equal(t.Generation + 1))
 	})
 
 	DescribeTable("reports an invalid Secret",

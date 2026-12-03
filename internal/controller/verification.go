@@ -37,20 +37,20 @@ import (
 const (
 	// ConditionTrustedRootReady reports on a target with keyless
 	// verification whether its trusted root can be used.
-	ConditionTrustedRootReady = "TrustedRootReady"
+	ConditionTrustedRootReady = mirrorv1alpha1.ConditionTrustedRootReady
 	// ConditionSignatureVerified reports on a mirror with a matching
 	// cosign policy whether the tags of its last run verified.
-	ConditionSignatureVerified = "SignatureVerified"
+	ConditionSignatureVerified = mirrorv1alpha1.ConditionSignatureVerified
 
-	ReasonInvalidVerificationPolicy = "InvalidVerificationPolicy"
-	ReasonVerificationUnsupported   = "VerificationUnsupported"
-	ReasonVerified                  = "Verified"
-	ReasonUnverified                = "Unverified"
+	ReasonInvalidVerificationPolicy = mirrorv1alpha1.ReasonInvalidVerificationPolicy
+	ReasonVerificationUnsupported   = mirrorv1alpha1.ReasonVerificationUnsupported
+	ReasonVerified                  = mirrorv1alpha1.ReasonVerified
+	ReasonUnverified                = mirrorv1alpha1.ReasonUnverified
 	// ReasonReportedUnverified is the SignatureVerified reason of tags
 	// that failed under action Report and were copied.
-	ReasonReportedUnverified = "Reported"
+	ReasonReportedUnverified = mirrorv1alpha1.ReasonReportedUnverified
 
-	reasonSignatureUnverified = "SignatureUnverified"
+	reasonSignatureUnverified = mirrorv1alpha1.EventReasonSignatureUnverified
 	// maxSignatureEvents caps the Events of one run.
 	maxSignatureEvents = 5
 	// maxRootLifetime is the longest trusted root lifetime the controller

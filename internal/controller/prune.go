@@ -66,7 +66,7 @@ func notePruneHeld(m *mirrorv1alpha1.ArtifactMirror) {
 }
 
 // reasonTagPruned is the Event reason for a tag a sync deleted.
-const reasonTagPruned = "TagPruned"
+const reasonTagPruned = mirrorv1alpha1.EventReasonTagPruned
 
 // checkPruned refuses a report that prunes what the controller did not
 // offer (threat model T12): prune must be on, and every pruned tag must be

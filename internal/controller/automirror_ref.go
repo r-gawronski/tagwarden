@@ -28,8 +28,8 @@ import (
 
 // Reasons of pod Events that have no mirror condition behind them.
 const (
-	reasonDigestOnly   = "DigestOnlyNotSupported"
-	reasonInvalidImage = "InvalidImage"
+	reasonDigestOnly   = mirrorv1alpha1.EventReasonDigestOnlyNotSupported
+	reasonInvalidImage = mirrorv1alpha1.EventReasonInvalidImage
 )
 
 var errDigestOnly = errors.New("image is pinned by digest only, which auto-mirror does not support yet")
