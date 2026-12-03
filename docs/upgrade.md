@@ -39,8 +39,10 @@ helm upgrade tagwarden oci://ghcr.io/r-gawronski/charts/tagwarden \
   --version <new> --namespace tagwarden-system -f values.yaml
 ```
 
-Reuse your values file. `--reuse-values` keeps old defaults for values the new
-chart adds, which hides the new ones; avoid it.
+Reuse your values file. Avoid `--reuse-values`: it replaces the new chart's
+defaults with the old release's values, so keys the new chart adds are
+missing. `--reset-then-reuse-values` (Helm 3.14 and later) is the safe
+alternative.
 
 ### CRDs are chart templates
 
@@ -161,12 +163,24 @@ helm -n tagwarden-system rollback tagwarden <revision>
 
 What to know:
 
-- `helm rollback` re-applies the old CRD templates. The API server then
-  prunes fields the old schema does not know. If you used a new field, delete it from the mirror before the
-  rollback, or keep a copy of the manifest, because the old release cannot
-  see it.
-- Status written by the new manager stays in the objects. An older manager
-  rewrites the conditions it knows on its next reconcile.
+- `helm rollback` re-applies the old CRD templates, and the API server prunes
+  on every decode, including reads from etcd. Spec and status fields the old
+  schema does not know vanish from `kubectl get` at once. etcd keeps them
+  until the object's next write (a finalizer update, a status update by the
+  old manager, an Argo CD sync), which makes the loss permanent. Keep a copy
+  of every manifest that uses a new field and re-apply it after you roll
+  forward again.
+- Known fields and new condition reasons stay, because reasons are free
+  strings. Status fields the old schema does not know are lost like spec
+  fields.
+- A new enum value, or a value outside a tightened bound, in a field the old
+  schema knows is not pruned, it is rejected: every write of that object
+  fails validation. The old manager's status updates and finalizer removal
+  then fail in a loop until you edit the object. The changelog's Breaking
+  changes name such fields; change them before you roll back.
+- Helm sends the CRDs first, so for a few seconds the old schema is served
+  while the new manager pod still runs. Errors in its log during that time
+  are expected.
 - Jobs that the new manager created keep running with their image. CronJobs
   are rendered again by the old manager.
 - Tags the new release copied or pruned stay as they are on the target. A

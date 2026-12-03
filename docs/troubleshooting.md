@@ -383,7 +383,7 @@ platform owner has to act, not the mirror's owner.
 
 Warning Event on the mirror and its target:
 `scanner sidecar did not start (ImagePullBackOff); sync Job deleted, nothing copied`.
-After 5 minutes in `Pending` the operator deletes the Job (nothing was copied)
+After `trivy.scannerStartTimeout` (default 5 minutes) in `Pending` the operator deletes the Job (nothing was copied)
 and the CronJob tries again on its next run. The reason in brackets is the
 waiting reason of the sidecar:
 

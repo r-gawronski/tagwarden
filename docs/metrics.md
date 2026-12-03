@@ -20,9 +20,11 @@ the manager derives the series from Job results and object status.
   controller-runtime series only. After a leader change the new leader
   starts its counters at zero. Use `increase()` and `rate()`, and aggregate
   with `max by` or `sum by` when you query across replicas.
-- The series of a mirror are created when the mirror is reconciled, so after
-  a restart they appear within a few minutes, in a large install later
-  ([Sizing](sizing.md)).
+- After a restart, `sync_runs_total`, `last_success`, `last_result` and
+  `max_gap` are set again when each mirror is reconciled, within a few
+  minutes, in a large install later ([Sizing](sizing.md)).
+  `selected_tags`, `tags_copied_total` and `last_duration` are absent until
+  each mirror's next sync.
 
 ## Per mirror
 
@@ -44,10 +46,10 @@ When each series appears and goes away:
 | Metric | Appears | Absent when |
 |---|---|---|
 | `tagwarden_sync_runs_total` | all 8 results at 0 when the mirror is first reconciled, so `increase()` sees the first failure | mirror deleted |
-| `tagwarden_sync_last_duration_seconds`, `tagwarden_sync_tags_copied_total` | after the first finished sync | mirror deleted |
-| `tagwarden_mirror_selected_tags` | after the first finished sync that reported a selection | mirror deleted |
+| `tagwarden_sync_last_duration_seconds`, `tagwarden_sync_tags_copied_total` | after the first finished sync, and again after the next sync following a restart | mirror deleted |
+| `tagwarden_mirror_selected_tags` | after the first finished sync that reported a selection, and again only after the next sync following a restart | mirror deleted |
 | `tagwarden_mirror_last_success_timestamp_seconds` | after the first success | mirror suspended, deleted |
-| `tagwarden_mirror_last_result` | after the first finished sync | mirror suspended, deleted, or the last reason is not one of the results above |
+| `tagwarden_mirror_last_result` | after the first finished sync, and on every reconcile after a restart | mirror suspended, deleted, or the last reason is not one of the results above |
 | `tagwarden_mirror_schedule_max_gap_seconds` | after the first reconcile | mirror suspended, deleted, an invalid schedule, or a schedule that runs once in 400 days |
 
 A suspended mirror loses `last_success`, `last_result` and `max_gap` on
@@ -95,7 +97,7 @@ series. These are the ones worth watching:
 | `workqueue_work_duration_seconds{name}` | How long a reconcile takes. |
 | `workqueue_retries_total{name}` | Retries after an error. A steady rise points to a failing reconcile; check the manager log. |
 | `controller_runtime_reconcile_total{controller,result}` | Reconciles by result: `success`, `error`, `requeue`, `requeue_after`. |
-| `controller_runtime_reconcile_errors_total{controller}` | Reconcile errors. API conflicts are retried and are not errors. |
+| `controller_runtime_reconcile_errors_total{controller}` | Reconcile errors. Status update conflicts are retried and not counted; other API conflicts are. |
 | `controller_runtime_reconcile_time_seconds{controller}` | Reconcile duration histogram. |
 | `controller_runtime_active_workers{controller}` | Workers busy right now. At the value of `controller_runtime_max_concurrent_reconciles` for long periods, add workers. |
 | `rest_client_requests_total{code,method}` | Calls to the Kubernetes API, by status code. |
