@@ -22,6 +22,15 @@ images got in. Tagwarden handles both.
 > and OCI charts work today. Classic Helm repositories and signature
 > verification come next.
 
+**Docs:** [Install](docs/install.md) |
+[Features](docs/features.md) |
+[Helm values](docs/helm-values.md) |
+[Network policies](docs/network-policies.md) |
+[Argo CD](docs/argocd.md) |
+[Threat model](docs/threat-model.md) |
+[Changelog](CHANGELOG.md) |
+[All docs](#documentation)
+
 ## Why you might want it
 
 Registry replication rules match tags with globs and copy everything
@@ -660,17 +669,28 @@ You need Kubernetes 1.30 or newer and a registry you can push to.
 
 ## Documentation
 
+Guides:
+
+- [Install](docs/install.md): Helm, Kustomize, private sources, cloud
+  registries, vulnerability gate, uninstall.
 - [Features](docs/features.md): how to enable each feature, defaults and checks.
-- [Install](docs/install.md): Helm, Kustomize, uninstall, vulnerability gate.
 - [Helm values](docs/helm-values.md): every chart value with type, default and constraints.
 - [Network policies](docs/network-policies.md): sync pod labels and
   example egress policies.
 - [Argo CD](docs/argocd.md): a Sync now button, health checks and sync Jobs in the app tree.
 - [Threat model](docs/threat-model.md): what Tagwarden trusts, and how it
   handles each threat.
-- [Helm chart design](docs/design/helm-chart.md),
-  [vulnerability gate design](docs/design/vulnerability-gate.md) and
-  [spike results](docs/design/spikes.md).
+- [Changelog](CHANGELOG.md): what changed in each release.
+
+Design notes:
+
+- [Auto-mirror](docs/design/auto-mirror.md): mirroring images from pod annotations.
+- [Vulnerability gate](docs/design/vulnerability-gate.md): Trivy scans of auto-mirrored images.
+- [SBOM](docs/design/sbom.md): SBOM generation and enforcement for mirrored images.
+- [Prune](docs/design/prune.md): removing tags a mirror no longer selects.
+- [Helm chart](docs/design/helm-chart.md) and [release](docs/design/release.md):
+  how the image and chart are built and published.
+- [Spike results](docs/design/spikes.md): what the early prototypes proved.
 
 ## Contributing
 
