@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"sigs.k8s.io/controller-runtime/pkg/metrics"
 
 	mirrorv1alpha1 "github.com/r-gawronski/tagwarden/api/v1alpha1"
@@ -79,7 +80,7 @@ var syncResults = []string{ReasonSynced, ReasonTruncated, ReasonNoTagsSelected, 
 	ReasonConfigRejected, ReasonCrashed, ReasonDBStale, ReasonVersionMismatch}
 
 // Sync outcome metrics. Series per mirror: 8 runs, tags copied, last
-// success, last duration, schedule max gap (12). The duration histogram is
+// success, last duration, last result, schedule max gap (13). The duration histogram is
 // per target, not per mirror, to keep the series count down.
 var (
 	syncRuns = prometheus.NewCounterVec(prometheus.CounterOpts{
@@ -103,6 +104,10 @@ var (
 		Name: "tagwarden_mirror_last_success_timestamp_seconds",
 		Help: "Unix time the last successful sync Job of an ArtifactMirror finished (status.lastSuccessfulSyncTime). Absent until the first success. Alert on time() - this > N.",
 	}, mirrorLabels)
+	lastResult = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "tagwarden_mirror_last_result",
+		Help: "1 on the series whose result label is the Synced condition reason of the last sync of an ArtifactMirror; one series per mirror. Absent before the first sync and while suspended. Failures: SyncFailed, Crashed, ConfigRejected, DBStale, VersionMismatch.",
+	}, []string{labelNamespace, labelMirror, "result"})
 	scheduleMaxGap = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "tagwarden_mirror_schedule_max_gap_seconds",
 		Help: "Longest gap in seconds between two runs of the schedule of an ArtifactMirror within the next 400 days. Absent while the mirror is suspended or runs fewer than twice in that time. Alert on time() - tagwarden_mirror_last_success_timestamp_seconds > N * this.",
@@ -117,9 +122,15 @@ func trackMirror(m *mirrorv1alpha1.ArtifactMirror) {
 		syncRuns.WithLabelValues(m.Namespace, m.Name, r)
 	}
 	if m.Spec.Suspend {
+		lastResult.DeletePartialMatch(prometheus.Labels{labelNamespace: m.Namespace, labelMirror: m.Name})
 		lastSuccess.DeleteLabelValues(m.Namespace, m.Name)
 		scheduleMaxGap.DeleteLabelValues(m.Namespace, m.Name)
 		return
+	}
+	if c := meta.FindStatusCondition(m.Status.Conditions, ConditionSynced); c != nil {
+		// Replace the series: a changed result must not leave the old one at 1.
+		lastResult.DeletePartialMatch(prometheus.Labels{labelNamespace: m.Namespace, labelMirror: m.Name})
+		lastResult.WithLabelValues(m.Namespace, m.Name, c.Reason).Set(1)
 	}
 	if t := m.Status.LastSuccessfulSyncTime; t != nil {
 		lastSuccess.WithLabelValues(m.Namespace, m.Name).Set(float64(t.Unix()))
@@ -135,6 +146,7 @@ func trackMirror(m *mirrorv1alpha1.ArtifactMirror) {
 // forgetMirror drops every per-mirror series.
 func forgetMirror(ns, name string) {
 	selectedTags.DeleteLabelValues(ns, name)
+	lastResult.DeletePartialMatch(prometheus.Labels{labelNamespace: ns, labelMirror: name})
 	lastSuccess.DeleteLabelValues(ns, name)
 	scheduleMaxGap.DeleteLabelValues(ns, name)
 	lastDuration.DeleteLabelValues(ns, name)
@@ -144,5 +156,5 @@ func forgetMirror(ns, name string) {
 
 func init() {
 	metrics.Registry.MustRegister(gateUnscanned, sbomNotConfigured, sbomFailures, scannerStartFailures, selectedTags,
-		syncRuns, syncDuration, lastDuration, syncTagsCopied, lastSuccess, scheduleMaxGap)
+		syncRuns, syncDuration, lastDuration, syncTagsCopied, lastSuccess, scheduleMaxGap, lastResult)
 }

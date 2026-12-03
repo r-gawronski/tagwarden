@@ -26,6 +26,7 @@ import (
 	dto "github.com/prometheus/client_model/go"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -102,7 +103,7 @@ func TestSyncOutcomeMetrics(t *testing.T) {
 	forgetMirror(ns, name)
 	all := func() int {
 		return seriesCount(syncRuns) + seriesCount(lastDuration) + seriesCount(syncTagsCopied) +
-			seriesCount(lastSuccess) + seriesCount(scheduleMaxGap)
+			seriesCount(lastSuccess) + seriesCount(scheduleMaxGap) + seriesCount(lastResult)
 	}
 	base := all()
 
@@ -110,9 +111,9 @@ func TestSyncOutcomeMetrics(t *testing.T) {
 	m.Spec.Schedule = "0 3 * * 1-5"
 	m.Status.LastSuccessfulSyncTime = &ts
 	trackMirror(m)
-	// 8 run series at 0, last success, interval.
-	if got := all(); got != base+10 {
-		t.Errorf("%d series after trackMirror, want %d", got, base+10)
+	// 8 run series at 0, last result, last success, max gap.
+	if got := all(); got != base+11 {
+		t.Errorf("%d series after trackMirror, want %d", got, base+11)
 	}
 	if got := valueOf(scheduleMaxGap.WithLabelValues(ns, name)); got != 72*3600 {
 		t.Errorf("interval %v", got)
@@ -208,5 +209,70 @@ func TestTargetDeleteDropsDurationSeries(t *testing.T) {
 	}
 	if got := seriesCount(syncDuration); got != n-1 {
 		t.Errorf("%d duration series after the target was deleted, want %d", got, n-1)
+	}
+}
+
+func TestLastResultSeries(t *testing.T) {
+	const ns, name = "result-ns", "result-m"
+	t.Cleanup(func() { forgetMirror(ns, name) })
+	m := &mirrorv1alpha1.ArtifactMirror{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name}}
+	m.Spec.Schedule = "0 6 * * *"
+	set := func(reason string) {
+		meta.SetStatusCondition(&m.Status.Conditions, metav1.Condition{Type: ConditionSynced, Status: metav1.ConditionFalse, Reason: reason})
+	}
+	has := func(reason string) bool {
+		ch := make(chan prometheus.Metric, 64)
+		lastResult.Collect(ch)
+		close(ch)
+		for mt := range ch {
+			var d dto.Metric
+			_ = mt.Write(&d)
+			l := map[string]string{}
+			for _, p := range d.Label {
+				l[p.GetName()] = p.GetValue()
+			}
+			if l["namespace"] == ns && l["mirror"] == name && l["result"] == reason {
+				return d.Gauge.GetValue() == 1
+			}
+		}
+		return false
+	}
+	count := func() int {
+		n := 0
+		for _, r := range append(syncResults, "x") {
+			if has(r) {
+				n++
+			}
+		}
+		return n
+	}
+
+	trackMirror(m)
+	if count() != 0 {
+		t.Fatal("series before the first sync")
+	}
+	set(ReasonSyncFailed)
+	trackMirror(m)
+	set(ReasonSynced)
+	trackMirror(m)
+	if !has(ReasonSynced) || has(ReasonSyncFailed) || count() != 1 {
+		t.Errorf("a changed result must replace the series: synced %v failed %v", has(ReasonSynced), has(ReasonSyncFailed))
+	}
+	// Failover: a new process starts with no series and reads the status.
+	lastResult.Reset()
+	trackMirror(m)
+	if !has(ReasonSynced) {
+		t.Error("series not repopulated from status")
+	}
+	m.Spec.Suspend = true
+	trackMirror(m)
+	if count() != 0 {
+		t.Error("series kept for a suspended mirror")
+	}
+	m.Spec.Suspend = false
+	trackMirror(m)
+	forgetMirror(ns, name)
+	if count() != 0 {
+		t.Error("series kept after delete")
 	}
 }
