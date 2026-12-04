@@ -7,10 +7,87 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
-### API review before v1 (TW-15, TW-16)
+## [0.2.0-rc.1](https://github.com/r-gawronski/tagwarden/compare/v0.1.1...v0.2.0-rc.1) (2026-12-04)
+
+### Highlights
+
+Two breaking changes: the chart now requires Kubernetes 1.33 or newer, and the CRDs store objects as `mirror.tagwarden.dev/v1` (`v1alpha1` still works but is deprecated; no downgrade to 0.1.x once upgraded). Read the upgrade notes below before upgrading. New: mirroring classic Helm repositories, cosign signature verification before a tag is copied, signed SBOM attestations published as OCI referrers, safer Harbor tag deletion, caps on running sync Jobs, readiness metrics with alerts, and an optional Grafana dashboard. The go-jose dependency is updated to 4.1.6 (GHSA-mgcc-cww5-fp2q).
+
+### Breaking changes
+
+* Kubernetes floor 1.33, e2e on the oldest and newest version ([#164](https://github.com/r-gawronski/tagwarden/pull/164))
+* **api:** add API version v1, stored, v1alpha1 deprecated (TW-18, 1/2) ([#166](https://github.com/r-gawronski/tagwarden/pull/166))
+
+### API
+
+#### Features
+
+* add API version v1, stored, v1alpha1 deprecated (TW-18, 1/2) ([#166](https://github.com/r-gawronski/tagwarden/pull/166)) ([e93be55](https://github.com/r-gawronski/tagwarden/commit/e93be557deb2c42c0bc643b9d88d19709f0b48b8))
+* additive API v1 prep: observedGeneration, categories, columns, ECR region rule (TW-15, TW-16) ([#162](https://github.com/r-gawronski/tagwarden/pull/162)) ([d942f66](https://github.com/r-gawronski/tagwarden/commit/d942f66e29bf73127ae180db0713f707befd9c48))
+* cosign verification policy and offline trusted root (TW-2, 1/3) ([#152](https://github.com/r-gawronski/tagwarden/pull/152)) ([b503aad](https://github.com/r-gawronski/tagwarden/commit/b503aad2b2926acf39acfceef66dcd15e2311b29))
+* sourceVerification on ClusterMirrorTarget, HelmRepo source semantics (TW-1) ([#149](https://github.com/r-gawronski/tagwarden/pull/149)) ([99421a1](https://github.com/r-gawronski/tagwarden/commit/99421a145476b98034d4315cff5b9ba624c50480))
+
+### Controller
+
+#### Features
+
+* cap running sync Jobs globally and per registry ([#147](https://github.com/r-gawronski/tagwarden/pull/147)) ([1a8f376](https://github.com/r-gawronski/tagwarden/commit/1a8f376506980a3db484031671399db4986a5ea7))
+* check the SBOM signing key and mount it into signing Jobs (TW-3, 2/3) ([#161](https://github.com/r-gawronski/tagwarden/pull/161)) ([0f00cd9](https://github.com/r-gawronski/tagwarden/commit/0f00cd9f0ef5de5065a951d1e6f33fa90d0c2bd5))
+* configurable reconcile concurrency, scale test, sizing guide ([#143](https://github.com/r-gawronski/tagwarden/pull/143)) ([11d1b28](https://github.com/r-gawronski/tagwarden/commit/11d1b283c87cbd23a1fead7fb0389f057be4480f))
+* enforce cosign policy, status, Events, metrics, docs and e2e (TW-2, 3/3) ([#154](https://github.com/r-gawronski/tagwarden/pull/154)) ([6137b19](https://github.com/r-gawronski/tagwarden/commit/6137b19d10d144c05f09c0a6708d9077f2bdc2c8))
+* migrate stored objects to API version v1 (TW-18, 2/2) ([#169](https://github.com/r-gawronski/tagwarden/pull/169)) ([ff494e6](https://github.com/r-gawronski/tagwarden/commit/ff494e6614d29111fbef91f1e96265afe4cb5e1d))
+* mirror classic Helm repositories, docs and e2e (TW-1) ([#151](https://github.com/r-gawronski/tagwarden/pull/151)) ([0f428ec](https://github.com/r-gawronski/tagwarden/commit/0f428ecbf4bb09f701c7d1745c0b2d1d789163bb))
+
+#### Bug fixes
+
+* treat a HelmRepo source as distinct in the path collision check (TW-6) ([#148](https://github.com/r-gawronski/tagwarden/pull/148)) ([3af4e8a](https://github.com/r-gawronski/tagwarden/commit/3af4e8a2bccc0f0159bf9b3f60d9ce58918cf412))
+
+### Sync
+
+#### Features
+
+* mirror classic Helm repositories (TW-1, sync engine) ([#150](https://github.com/r-gawronski/tagwarden/pull/150)) ([dd2abe3](https://github.com/r-gawronski/tagwarden/commit/dd2abe379fa253e58422d8cc5c4fdb3e82444a67))
+* sign generated SBOMs as in-toto attestations and publish them as referrers (TW-3, 3/3) ([#163](https://github.com/r-gawronski/tagwarden/pull/163)) ([ebbb7fe](https://github.com/r-gawronski/tagwarden/commit/ebbb7fe1a468337b3f7cbe5b05cee0d62bc836c4))
+* verify cosign signatures before copying a tag (TW-2, 2/3) ([#153](https://github.com/r-gawronski/tagwarden/pull/153)) ([f9b9e79](https://github.com/r-gawronski/tagwarden/commit/f9b9e799bb5912bfbe57ae0c782a88280b742075))
+
+### Registry
+
+#### Features
+
+* harden Harbor tag delete and prove it on a real Harbor (TW-4) ([#157](https://github.com/r-gawronski/tagwarden/pull/157)) ([c339aff](https://github.com/r-gawronski/tagwarden/commit/c339affd14216beef2a09a938eec1aa33f94b7b7)), closes [#71](https://github.com/r-gawronski/tagwarden/issues/71)
+
+#### Bug fixes
+
+* honour Retry-After on 429 and 503 ([#139](https://github.com/r-gawronski/tagwarden/pull/139)) ([2539e1f](https://github.com/r-gawronski/tagwarden/commit/2539e1fe9fb65b07717cbb97923a723e670a72fc))
+
+### SBOM
+
+#### Features
+
+* sign SBOM attestations as sigstore bundle referrers (TW-3, 1/3) ([#159](https://github.com/r-gawronski/tagwarden/pull/159)) ([c0af4cb](https://github.com/r-gawronski/tagwarden/commit/c0af4cba827fd36b49d86a466eef55b25be6bcdb))
+
+### Chart
+
+#### Features
+
+* make sync Job TTL and history configurable ([#140](https://github.com/r-gawronski/tagwarden/pull/140)) ([e571c2c](https://github.com/r-gawronski/tagwarden/commit/e571c2c55341a8f65b5ea70d3c3fb52f91f60443))
+* optional manager PodDisruptionBudget and HA docs ([#141](https://github.com/r-gawronski/tagwarden/pull/141)) ([3f6d774](https://github.com/r-gawronski/tagwarden/commit/3f6d7744e9b50299ea636be9e518b91ae9214537))
+* ship optional PrometheusRule alerts and a Grafana dashboard ([#144](https://github.com/r-gawronski/tagwarden/pull/144)) ([f9e8ee8](https://github.com/r-gawronski/tagwarden/commit/f9e8ee8068347d12c6711ac8413e4fea03484bf7))
+
+### Other
+
+#### Features
+
+* add sync outcome metrics ([#142](https://github.com/r-gawronski/tagwarden/pull/142)) ([7c1749f](https://github.com/r-gawronski/tagwarden/commit/7c1749fe691d88f1fb5beb903859c9fdbdd9c1e2))
+* mirror readiness gauge and alerts for NotReady mirrors and queued sync Jobs ([#156](https://github.com/r-gawronski/tagwarden/pull/156)) ([0291e7e](https://github.com/r-gawronski/tagwarden/commit/0291e7e5611479cc50509f9a9a1b589139a6975d))
+
+#### ci
+
+* Kubernetes floor 1.33, e2e on the oldest and newest version ([#164](https://github.com/r-gawronski/tagwarden/pull/164)) ([ae0c0b8](https://github.com/r-gawronski/tagwarden/commit/ae0c0b87463f3eb7edb199c56b735759ec866dc7))
+
+### Upgrade notes
 
 * New API version `mirror.tagwarden.dev/v1` with exactly the schema of `v1alpha1`. The CRDs serve both with conversion strategy None, `v1` is the storage version and `v1alpha1` is deprecated (the API server prints a warning on use). Existing `v1alpha1` objects and manifests keep working. A downgrade to 0.1.x after objects are stored in `v1` is not supported: back up your objects before upgrading. The manager rewrites the stored objects in `v1` shortly after the upgrade (leader only, 20 writes per second) and sets `status.storedVersions` of the three CRDs to `["v1"]`; `tagwarden_storage_migration_done{kind}` reports it. The ClusterRole gains `get` on those three CRDs and `get` and `patch` on their `status`, by name only.
-
 * Naming review: no field, condition type or reason is renamed. Every value has one meaning, and renaming would break users for no gain.
 * Condition types and reasons are exported from `api/v1/conditions.go` with unchanged values.
 * `status.observedGeneration` on ClusterMirrorTarget and VulnerabilityException. Every condition already carried `observedGeneration`.
