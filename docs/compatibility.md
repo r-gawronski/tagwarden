@@ -2,8 +2,8 @@
 
 This page says what Tagwarden promises to keep stable, for how long, and what
 it does when it has to break something. The policy applies from release 1.0.0,
-which is the first release that serves the `v1` API. Today (below 1.0) only
-`v1alpha1` exists. See [Before 1.0](#before-10) for what applies now.
+which is the first release that serves the `v1` API. See
+[Before 1.0](#before-10) for releases before that.
 
 - [What is covered](#what-is-covered)
 - [API levels](#api-levels)
@@ -164,10 +164,9 @@ what to do.
 
 ## Before 1.0
 
-`v1` ships in the CRDs, but the project is not at 1.0.0 yet. Until then:
+Releases before 1.0.0 (`0.x`) are not covered by this policy:
 
-- The CRDs serve `v1` (stored) and `v1alpha1` (deprecated, same schema, conversion None). Write new manifests as `v1`.
 - A `0.x` minor release may change the API, and the changelog lists such
   changes under Breaking changes ([Upgrade](upgrade.md#versions-and-the-api)).
-- Only the latest minor release gets security fixes
+- They get no security fixes once 1.0.0 ships
   ([SECURITY.md](../SECURITY.md#supported-versions)).

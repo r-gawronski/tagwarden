@@ -8,17 +8,14 @@ Report it privately through GitHub: open the repository's **Security** tab and c
 
 ## Supported versions
 
-Today Tagwarden is pre-1.0 and the latest release is the only supported one.
-From 1.0.0 the policy below applies. Compatibility rules are in
-[docs/compatibility.md](docs/compatibility.md).
+Compatibility rules are in [docs/compatibility.md](docs/compatibility.md).
 
 | Version | Security fixes |
 |---------|----------------|
-| `main` (until 1.0.0) | Yes |
-| Latest release, pre-1.0 (until 1.0.0 ships) | Yes |
-| Latest 1.x minor (from 1.0.0) | Yes |
-| Previous 1.x minor (from 1.0.0) | For three months after the next minor ships |
-| Pre-1.0 releases, once 1.0.0 ships | No |
+| `main` | Yes |
+| Latest 1.x minor | Yes |
+| Previous 1.x minor | For three months after the next minor ships |
+| Pre-1.0 releases | No |
 | Older 1.x minors | No |
 
 ## Scope
