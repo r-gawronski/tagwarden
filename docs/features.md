@@ -646,9 +646,10 @@ Registries for Untag and prune:
 
 | Registry | Untag and prune | Setting |
 |----------|-----------------|---------|
-| distribution (registry:2, registry:3), zot | OCI tag delete | none |
-| Harbor | Harbor API, digest-scoped | `registryFlavor: Harbor` |
-| ACR, ECR, GAR, Quay | not verified | none |
+| registry:3, zot | OCI tag delete, tested in e2e | none |
+| Harbor | Harbor API, digest-scoped, tested in e2e | `registryFlavor: Harbor` |
+| registry:2 | not supported: it cannot delete a tag, use registry:3 | none |
+| ACR, ECR, GAR, Quay | smoke tested by hand before each final release, see [the checklist](design/cloud-smoke-test.md) | none |
 
 ### Denied CIDRs
 
