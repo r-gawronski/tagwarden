@@ -18,10 +18,10 @@ It's made for clusters that can't pull from the internet directly. Maybe
 all you have is an HTTPS proxy, and someone wants to know exactly which
 images got in. Tagwarden handles both.
 
-> **Status: alpha.** The API is `v1` (`v1alpha1` is deprecated but still served), and may change until 1.0.0
-> ([compatibility policy](docs/compatibility.md)). Images
-> and OCI charts work today. Classic Helm repositories and signature
-> verification come next.
+> **Status: stable.** The API `mirror.tagwarden.dev/v1` is stable and follows
+> the [compatibility and deprecation policy](docs/compatibility.md).
+> `v1alpha1` is still served but deprecated. It is removed as that policy
+> describes. Write new manifests as `v1`.
 
 ## Why you might want it
 
