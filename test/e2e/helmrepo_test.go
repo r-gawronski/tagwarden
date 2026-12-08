@@ -260,7 +260,7 @@ var _ = Describe("Helm repository mirroring", Ordered, Label("helmrepo"), func()
 	It("mirrors signed charts with relative and absolute URLs, keeping the .prov", func() {
 		runSync("chart-signed", "chart-signed-1", "Complete")
 		syncMessage("chart-signed", metav1.ConditionTrue, "Synced")
-		tags, err := remote.List(repo("signed"), dstOpts...)
+		tags, err := listTargetTags(repo("signed"), dstOpts)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(tags).To(ConsistOf("1.0.0", "1.1.0"))
 		for _, v := range []string{"1.0.0", "1.1.0"} {

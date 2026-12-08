@@ -92,6 +92,60 @@ jobs:
           E2E_SKIP_IMAGE_BUILD: "1"
           KIND_NODE_IMAGE: ${{ matrix.node-image }}
 
+  # The target-sensitive specs (mirror, prune, helmrepo, sbom) against the
+  # target registries other than zot. Newest Kubernetes only. Same label rule
+  # as test-e2e.
+  test-e2e-target:
+    name: test-e2e-target (${{ matrix.target }})
+    if: >-
+      github.event_name != 'pull_request' ||
+      (contains(github.event.pull_request.labels.*.name, 'e2e') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'e2e'))
+    concurrency:
+      group: ${{ github.workflow }}-target-${{ matrix.target }}-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: true
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [registry2, registry3, harbor]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            bin
+          key: go-${{ runner.os }}-${{ github.job }}-${{ hashFiles('go.sum', 'go.mod', 'Makefile') }}
+          restore-keys: go-${{ runner.os }}-${{ github.job }}-
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.1.4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Reads the layer cache test-e2e writes; no cache-to, so the two jobs do
+      # not race on the same cache entry.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: "false"
+        with:
+          context: .
+          load: true
+          tags: example.com/tagwarden:v0.0.1
+          cache-from: type=gha
+      - run: make test-e2e-target
+        env:
+          E2E_SKIP_IMAGE_BUILD: "1"
+          E2E_TARGET: ${{ matrix.target }}
+          KIND_NODE_IMAGE: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+
   # Installs a release, upgrades to this checkout and checks that the stored
   # objects survive and keep syncing. The latest release already stores v1;
   # 0.1.1 still stores v1alpha1 and covers the storage migration. No label

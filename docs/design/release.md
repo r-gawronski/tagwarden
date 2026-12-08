@@ -88,6 +88,9 @@ run off `main`, refuses a version whose tag exists, creates the annotated tag
 that tag. Only that dispatch publishes; a dispatch of `build.yaml` on a branch
 fails.
 
+Before a final release, run the [cloud smoke test](cloud-smoke-test.md) and
+record the results in the changelog pull request.
+
 Tags created with `GITHUB_TOKEN` do not trigger `push` workflows, which is why
 the Release workflow dispatches `build.yaml` explicitly (`workflow_dispatch`
 is allowed from `GITHUB_TOKEN`). The signing identity stays

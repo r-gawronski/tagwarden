@@ -1,0 +1,66 @@
+# CNCF distribution (registry:2 or registry:3) as the e2e target registry.
+# The test replaces IMAGE_PLACEHOLDER with a digest-pinned image. Same
+# contract as target-zot.yaml: Service target:5000 with TLS from target-tls.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: target
+  namespace: e2e-infra
+spec:
+  selector:
+    matchLabels: {app: target}
+  template:
+    metadata:
+      labels: {app: target}
+    spec:
+      containers:
+        - name: registry
+          image: IMAGE_PLACEHOLDER
+          env:
+            - {name: REGISTRY_HTTP_ADDR, value: ":5000"}
+            - {name: REGISTRY_HTTP_TLS_CERTIFICATE, value: /tls/tls.crt}
+            - {name: REGISTRY_HTTP_TLS_KEY, value: /tls/tls.key}
+            - {name: REGISTRY_AUTH, value: htpasswd}
+            - {name: REGISTRY_AUTH_HTPASSWD_REALM, value: e2e}
+            - {name: REGISTRY_AUTH_HTPASSWD_PATH, value: /auth/htpasswd}
+            - {name: REGISTRY_STORAGE_DELETE_ENABLED, value: "true"}
+          ports: [{containerPort: 5000}]
+          readinessProbe:
+            tcpSocket: {port: 5000}
+            periodSeconds: 2
+          volumeMounts:
+            - {name: tls, mountPath: /tls}
+            - {name: auth, mountPath: /auth}
+            - {name: data, mountPath: /var/lib/registry}
+      volumes:
+        - {name: tls, secret: {secretName: target-tls}}
+        - {name: auth, secret: {secretName: htpasswd}}
+        - {name: data, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: target
+  namespace: e2e-infra
+spec:
+  selector: {app: target}
+  ports: [{port: 5000, targetPort: 5000}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sync-egress-target
+  namespace: tagwarden-system
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: tagwarden.dev/mirror, operator: Exists}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: e2e-infra}
+          podSelector:
+            matchLabels: {app: target}
+      ports:
+        - {port: 5000, protocol: TCP}

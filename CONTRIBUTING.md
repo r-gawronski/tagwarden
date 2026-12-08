@@ -50,6 +50,16 @@ the source, start sync Jobs with `kubectl create job --from=cronjob/...`
 and check the target, the referrers and the mirror status. CI needs no
 internet access beyond pulling images.
 
+`E2E_TARGET` picks the target registry: `zot` (default), `registry2`,
+`registry3` or `harbor`. `make test-e2e-target E2E_TARGET=harbor` runs only the
+specs that depend on the target (labels `mirror`, `prune`, `helmrepo` and
+`sbom`: pushes, referrers, token auth, Helm OCI, tag delete) against that
+backend; signatures, admission, HA, gate and upgrade stay on zot. registry:2
+cannot delete a tag, so its prune spec asserts the failure is reported.
+Harbor runs from its chart, which `make` downloads into `bin/` and checks
+against `test/e2e/testdata/harbor-chart.sha256`. Its images are amd64 only and
+it needs a Docker with about 8 GB of memory, so on Apple Silicon use CI.
+
 The SBOM tests (Ginkgo label `sbom`) use the same infrastructure. Each kind
 node pulls the pinned Trivy image from ghcr.io as the generator. They need
 no vulnerability DB.
@@ -97,6 +107,9 @@ On pull requests the e2e workflow runs only when the pull request has the
 `e2e` label: when the label is added and on every push after that. Without
 the label the job is skipped, and a skipped check shows as success in the
 pull request. It always runs on pushes to `main` and weekly.
+
+The three `test-e2e-target` jobs (registry:2, registry:3, Harbor, newest
+Kubernetes only) follow the same `e2e` label rule.
 
 The upgrade test is a separate job of the e2e workflow. It runs on every
 pull request, label or not, and in parallel with the labelled job.
