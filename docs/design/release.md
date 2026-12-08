@@ -26,8 +26,8 @@ definition for `make docker-build` and the e2e tests.
 | Trigger | Result |
 |---------|--------|
 | Pull request | Skipped when only docs changed. Otherwise both platforms built, not pushed. Trivy scans the `linux/amd64` image and fails on fixed CRITICAL or HIGH findings. The release chart is packaged and linted with version `0.0.0-ci.<shortsha>`. A newer push cancels the older run. |
-| Push to `main` | Skipped when only docs changed (no new image). Otherwise image `ghcr.io/<owner>/tagwarden:main-<shortsha>`, scanned per platform, signed, with an SBOM attestation per platform. |
-| Tag `v<semver>` (pushed, or dispatched by the Release workflow) | Always runs. Image `ghcr.io/<owner>/tagwarden:<version>` as for `main`, and chart `oci://ghcr.io/<owner>/charts/tagwarden:<version>`, signed. Then a GitHub Release for the tag (see below). |
+| Push to `main` | Skipped when only docs changed (no new image). Otherwise image `ghcr.io/<owner>/tagwarden:main-<shortsha>`, scanned per platform, signed, with an SBOM attestation per platform and SLSA provenance for the image index. |
+| Tag `v<semver>` (pushed, or dispatched by the Release workflow) | Always runs. Image `ghcr.io/<owner>/tagwarden:<version>` as for `main`, and chart `oci://ghcr.io/<owner>/charts/tagwarden:<version>`, signed. The image index and the chart also get SLSA provenance. Then a GitHub Release for the tag (see below). |
 
 `<owner>` is the lowercased repository owner and `<version>` is the tag
 without the leading `v`. The job fails for a tag that is not strict
@@ -103,8 +103,8 @@ a read-only token, and the default workflow token is read-only.
 
 ## GitHub Release
 
-For a `v*` tag, the `release` job runs after `publish` succeeds, that is
-after the scan, signing and verification. It is the only job with
+For a `v*` tag, the `release` job runs after `publish` and both provenance jobs
+succeed, that is after the scan, signing, verification and provenance. It is the only job with
 `contents: write`. It runs
 `gh release create <tag> --verify-tag`, with `--prerelease` when the version
 has a pre-release suffix (`v0.1.0-rc.1`).
@@ -114,9 +114,9 @@ per platform, `tagwarden_<version>_linux_<arch>.spdx.json`. `publish` hands
 them over as a workflow artifact. The notes are the `CHANGELOG.md` section of that version, heading
 included, followed by Artifacts and verification: a table of the image and
 chart digests and the SBOM files, and commands that verify the image
-signature, the SBOM attestation of each platform image and the chart
-signature against the tag's exact identity, then install the chart by
-digest. A tag
+signature, the SBOM attestation of each platform image, the chart
+signature and the provenance of the image index and the chart, then install
+the chart by digest. A tag
 pushed by hand without a changelog section still gets a release: the job
 warns and falls back to GitHub generated notes, grouped by label through
 `.github/release.yml`. Those miss commits from before the history rewrite,
@@ -151,11 +151,50 @@ cosign verify-attestation --type spdxjson ghcr.io/<owner>/tagwarden@<platform-di
 
 cosign verify ghcr.io/<owner>/charts/tagwarden:<version> \
   --certificate-identity-regexp "$IDENTITY" --certificate-oidc-issuer "$ISSUER"
+
+# SLSA provenance is signed by provenance.yaml, not build.yaml.
+PROVENANCE='^https://github\.com/<owner>/tagwarden/\.github/workflows/provenance\.yaml@refs/tags/v.+$'
+cosign verify-attestation --type slsaprovenance1 ghcr.io/<owner>/tagwarden:<version> \
+  --certificate-identity-regexp "$PROVENANCE" --certificate-oidc-issuer "$ISSUER"
+gh attestation verify oci://ghcr.io/<owner>/tagwarden:<version> --repo <owner>/tagwarden \
+  --signer-workflow <owner>/tagwarden/.github/workflows/provenance.yaml
 ```
 
 For `main` images, use `@refs/heads/main$` at the end of the identity. Pin
 the digest that `cosign verify` reports when you deploy.
 
-## Later
+## Provenance
 
-Phase 6 adds goreleaser and SLSA L3 provenance.
+Each publish attests SLSA build provenance to the image index. A tag also
+attests it to the chart. The reusable workflow
+`.github/workflows/provenance.yaml` does it with `actions/attest`. The
+attestation is a Sigstore bundle stored as an OCI referrer in GHCR and in
+the repository attestations API. Tagwarden copies referrers, so a mirrored
+image carries its provenance into an air-gapped registry.
+
+Why this is SLSA Build L3:
+
+- The provenance job is a separate job on a fresh GitHub-hosted runner. Its
+  only inputs are the artifact name and digest. It checks out nothing and
+  runs no repository code.
+- Fulcio binds the certificate to `job_workflow_ref`, here
+  `provenance.yaml@<caller ref>`. A local reusable workflow takes the
+  caller's ref, for example `refs/tags/v1.0.0`.
+- The `publish` job runs the Dockerfile, syft and helm and holds
+  `id-token: write`. It can only mint `build.yaml` identities, so nothing it
+  signs verifies against the `provenance.yaml` identity. Build steps cannot
+  forge the provenance.
+
+Limits:
+
+- `provenance.yaml` trusts the digest that `publish` hands it.
+- `publish` must not use a shared build cache (`cache-from: gha`), or an
+  earlier run could poison the build.
+- Only the image index and the chart carry provenance, not the platform
+  images. Add them if a policy engine needs them.
+- BuildKit's own provenance stays off (`provenance: false`). It is unsigned
+  and adds unknown/unknown manifests to the index.
+
+`slsa-github-generator` is not used: it was archived on 2026-12-02 and its
+maintainers point to artifact attestations. goreleaser is not used: nothing
+here needs it, the Dockerfile and `make chart-package` build everything.
