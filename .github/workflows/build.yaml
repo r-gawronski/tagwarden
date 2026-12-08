@@ -1,7 +1,8 @@
 # Builds the operator image and the chart. Pull requests build and scan only.
 # Pushes to main publish the image; v* tags (pushed, or dispatched by
 # release.yaml) publish the image and the chart,
-# both signed keylessly, with an SPDX SBOM attestation per image platform.
+# both signed keylessly, with an SPDX SBOM attestation per image platform and
+# SLSA build provenance for the image index and the chart (provenance.yaml).
 # A tag also gets a GitHub Release. See docs/design/release.md.
 name: Build
 
@@ -110,6 +111,11 @@ jobs:
       contents: read
       packages: write
       id-token: write # keyless signing
+    outputs:
+      image: ${{ steps.meta.outputs.image }}
+      digest: ${{ steps.build.outputs.digest }}
+      chart-name: ${{ steps.chart.outputs.name }}
+      chart-digest: ${{ steps.chart.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -155,7 +161,7 @@ jobs:
         with:
           context: .
           platforms: linux/amd64,linux/arm64
-          provenance: false
+          provenance: false # signed SLSA provenance comes from provenance.yaml
           sbom: false
           push: true
           build-args: VERSION=${{ steps.meta.outputs.version }}
@@ -218,7 +224,11 @@ jobs:
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no chart digest in helm push output"; exit 1; }
           ref="ghcr.io/$OWNER/charts/tagwarden@$digest"
           cosign sign --yes "$ref"
-          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          {
+            echo "ref=$ref"
+            echo "name=ghcr.io/$OWNER/charts/tagwarden"
+            echo "digest=$digest"
+          } >> "$GITHUB_OUTPUT"
       - name: Verify signatures and SBOM attestations
         env:
           REPO: ${{ github.repository }}
@@ -258,7 +268,7 @@ jobs:
           | Helm chart | \`oci://${CHART_REF%@*}\` version \`$VERSION\`, \`${CHART_REF#*@}\` |
           | SBOMs | \`tagwarden_${VERSION}_linux_amd64.spdx.json\` and \`tagwarden_${VERSION}_linux_arm64.spdx.json\`, attached |
 
-          The release workflow scanned both platform images (linux/amd64 and linux/arm64) with Trivy, signed the image index and each platform image keyless with cosign, attested a signed SPDX SBOM to each platform image and signed the chart. The chart pulls the image by the tag \`$VERSION\`, so verify by digest, never by tag. The commands below check all of it again. You need [Docker](https://docs.docker.com/engine/install/), jq and [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) 3.x or later (the signatures are stored as Sigstore bundles, which cosign 2.x does not find). Details: [release design](https://github.com/$REPO/blob/v$VERSION/docs/design/release.md).
+          The release workflow scanned both platform images (linux/amd64 and linux/arm64) with Trivy, signed the image index and each platform image keyless with cosign, attested a signed SPDX SBOM to each platform image and signed the chart. The provenance workflow then attested SLSA build provenance to the image index and the chart. The chart pulls the image by the tag \`$VERSION\`, so verify by digest, never by tag. The commands below check all of it again. You need [Docker](https://docs.docker.com/engine/install/), jq and [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) 3.x or later (the signatures are stored as Sigstore bundles, which cosign 2.x does not find). Details: [release design](https://github.com/$REPO/blob/v$VERSION/docs/design/release.md).
 
           \`\`\`bash
           ISSUER=https://token.actions.githubusercontent.com
@@ -276,6 +286,15 @@ jobs:
           done
           cosign verify --certificate-identity-regexp "\$IDENTITY" --certificate-oidc-issuer "\$ISSUER" "\$CHART"
 
+          PROVENANCE='^https://github\\.com/$REPO/\\.github/workflows/provenance\\.yaml@refs/tags/v$version_re\$'
+          # SLSA build provenance (Build L3) of the image index and the chart.
+          cosign verify-attestation --type slsaprovenance1 --certificate-identity-regexp "\$PROVENANCE" \\
+            --certificate-oidc-issuer "\$ISSUER" "\$IMAGE" > /dev/null
+          cosign verify-attestation --type slsaprovenance1 --certificate-identity-regexp "\$PROVENANCE" \\
+            --certificate-oidc-issuer "\$ISSUER" "\$CHART" > /dev/null
+          # Or: gh attestation verify "oci://\$IMAGE" --repo $REPO \\
+          #   --signer-workflow $REPO/.github/workflows/provenance.yaml --source-ref refs/tags/v$VERSION
+
           # Install the chart you verified: the digest in the reference means nothing can move in between.
           helm install tagwarden "oci://\$CHART" \\
             --namespace tagwarden-system --create-namespace \\
@@ -290,9 +309,34 @@ jobs:
           path: release/
           if-no-files-found: error
 
-  release:
+  provenance-image:
+    needs: publish
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/provenance.yaml
+    with:
+      name: ${{ needs.publish.outputs.image }}
+      digest: ${{ needs.publish.outputs.digest }}
+
+  provenance-chart:
     if: github.ref_type == 'tag'
     needs: publish
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/provenance.yaml
+    with:
+      name: ${{ needs.publish.outputs.chart-name }}
+      digest: ${{ needs.publish.outputs.chart-digest }}
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [publish, provenance-image, provenance-chart]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
