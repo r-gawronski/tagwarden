@@ -132,13 +132,6 @@ test-e2e: setup-test-e2e manifests generate fmt vet ## Run the e2e tests. Expect
 	KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e ./test/e2e/ -v -ginkgo.v -ginkgo.label-filter='!gate && !upgrade' -timeout 30m
 	$(MAKE) cleanup-test-e2e
 
-# The specs that depend on the target registry, run against another backend.
-E2E_TARGET ?= zot
-.PHONY: test-e2e-target
-test-e2e-target: setup-test-e2e manifests generate fmt vet ## Run the target-sensitive e2e specs against E2E_TARGET (registry2, registry3, harbor).
-	KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) E2E_TARGET=$(E2E_TARGET) go test -tags=e2e ./test/e2e/ -v -ginkgo.v -ginkgo.label-filter='mirror || prune || helmrepo || sbom' -timeout 50m
-	$(MAKE) cleanup-test-e2e
-
 # The gate tests download the vulnerability DB (about 1.6 GiB unpacked) and
 # pull images from the internet, so they stay out of test-e2e.
 .PHONY: test-e2e-gate
@@ -395,6 +388,25 @@ $(PROMTOOL): $(LOCALBIN)
 	(cd "$$tmp" && { sha256sum -c sum 2>/dev/null || shasum -a 256 -c sum; }); \
 	tar -xzf "$$tmp/$$tar" -C "$$tmp" --strip-components=1 "prometheus-$(PROMETHEUS_VERSION).$$os-$$arch/promtool"; \
 	mv "$$tmp/promtool" "$@"
+
+# The Harbor chart is checked against test/e2e/testdata/harbor-chart.sha256
+# (the digest of its entry in https://helm.goharbor.io/index.yaml). To bump:
+# change HARBOR_CHART_VERSION and the sum together.
+HARBOR_CHART_VERSION ?= 1.19.5
+HARBOR_CHART ?= $(LOCALBIN)/harbor-$(HARBOR_CHART_VERSION).tgz
+
+$(HARBOR_CHART): | $(LOCALBIN)
+	@set -e; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	$(HELM) pull harbor --repo https://helm.goharbor.io --version $(HARBOR_CHART_VERSION) --destination "$$tmp"; \
+	(cd "$$tmp" && { sha256sum -c "$(CURDIR)/test/e2e/testdata/harbor-chart.sha256" 2>/dev/null || shasum -a 256 -c "$(CURDIR)/test/e2e/testdata/harbor-chart.sha256"; }); \
+	mv "$$tmp/harbor-$(HARBOR_CHART_VERSION).tgz" "$@"
+
+# The specs that depend on the target registry, run against another backend.
+E2E_TARGET ?= zot
+.PHONY: test-e2e-target
+test-e2e-target: setup-test-e2e manifests generate fmt vet $(HARBOR_CHART) ## Run the target-sensitive e2e specs against E2E_TARGET (registry2, registry3, harbor).
+	KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) E2E_TARGET=$(E2E_TARGET) HARBOR_CHART=$(HARBOR_CHART) go test -tags=e2e ./test/e2e/ -v -ginkgo.v -ginkgo.label-filter='mirror || prune || helmrepo || sbom' -timeout 50m
+	$(MAKE) cleanup-test-e2e
 
 .PHONY: chart-check
 chart-check: $(PROMTOOL) ## Lint the chart and validate its rendered output.

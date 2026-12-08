@@ -1,0 +1,23 @@
+# Harbor as the e2e target, in-cluster as target.e2e-infra.svc.cluster.local:5000
+# with TLS from target-tls (the test CA), like the zot target.
+expose:
+  type: clusterIP
+  tls:
+    enabled: true
+    certSource: secret
+    secret:
+      secretName: target-tls
+  clusterIP:
+    name: target
+    ports:
+      httpsPort: 5000
+externalURL: https://target.e2e-infra.svc.cluster.local:5000
+harborAdminPassword: e2e-admin-password # test-only
+internalTLS:
+  enabled: false
+persistence:
+  enabled: false
+trivy:
+  enabled: false
+metrics:
+  enabled: false

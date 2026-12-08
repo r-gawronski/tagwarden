@@ -88,8 +88,10 @@ var e2eTarget = cmp.Or(os.Getenv("E2E_TARGET"), "zot")
 
 // distributionImages are the registry:2 and registry:3 images of the target.
 var distributionImages = map[string]string{
-	"registry2": "docker.io/library/registry:2.8.3@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373",
-	"registry3": "docker.io/library/registry:3.1.3@sha256:29172d09b5bc18e830ee72cb587f969766f6305b479daacab52575e1bbc27469",
+	"registry2": "docker.io/library/registry:2.8.3" +
+		"@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373",
+	"registry3": "docker.io/library/registry:3.1.3" +
+		"@sha256:29172d09b5bc18e830ee72cb587f969766f6305b479daacab52575e1bbc27469",
 }
 
 // targetUser and targetPassword log in to the target registry. The test
@@ -288,12 +290,85 @@ func getMirror(g Gomega, namespace, mirror string) *mirrorv1.ArtifactMirror {
 
 // applyFile applies a manifest of testdata after replacing placeholders.
 func applyFile(path string, replace map[string]string) {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) //nolint:gosec // test-owned path
 	Expect(err).NotTo(HaveOccurred())
 	for from, to := range replace {
 		b = bytes.ReplaceAll(b, []byte(from), []byte(to))
 	}
 	kubectlApply(b)
+}
+
+// harborAdminPassword is test-only, see testdata/target-harbor-values.yaml.
+const harborAdminPassword = "e2e-admin-password" //nolint:gosec // test-only
+
+// harborProjects are the target projects of the specs that run on Harbor.
+var harborProjects = []string{"mirror", "sbom", "later"}
+
+// deployHarbor installs Harbor as the target from the chart HARBOR_CHART
+// (make test-e2e-target downloads and checks it), opens the NetworkPolicy
+// for its nginx pod and creates the projects and a robot account. The robot
+// holds the permissions the operator documents, no artifact delete.
+func deployHarbor(ca *testCA) {
+	chart := os.Getenv("HARBOR_CHART")
+	Expect(chart).NotTo(BeEmpty(), "HARBOR_CHART is unset, run make test-e2e-target")
+	//nolint:gosec // chart is the Makefile-downloaded path
+	install := exec.Command("helm", "upgrade", "--install", "target", chart, "-n", infraNamespace,
+		"-f", "test/e2e/testdata/target-harbor-values.yaml", "--wait=legacy", "--timeout", "10m")
+	_, err := utils.Run(install)
+	Expect(err).NotTo(HaveOccurred())
+	applyFile("test/e2e/testdata/target-harbor.yaml", nil)
+
+	pool := x509.NewCertPool()
+	pool.AddCert(ca.cert)
+	client := &http.Client{
+		Timeout:   30 * time.Second,
+		Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}},
+	}
+	base := "https://" + portForward("target") + "/api/v2.0"
+	// call sends a JSON request as the Harbor admin and returns the body.
+	call := func(path string, body any) (int, []byte) {
+		b, err := json.Marshal(body)
+		Expect(err).NotTo(HaveOccurred())
+		req, err := http.NewRequest(http.MethodPost, base+path, bytes.NewReader(b))
+		Expect(err).NotTo(HaveOccurred())
+		req.SetBasicAuth("admin", harborAdminPassword)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := client.Do(req)
+		if err != nil {
+			return 0, nil
+		}
+		defer func() { _ = resp.Body.Close() }()
+		out, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, out
+	}
+
+	By("creating the Harbor projects")
+	for _, p := range harborProjects {
+		Eventually(func(g Gomega) {
+			status, _ := call("/projects", map[string]any{"project_name": p, "public": false})
+			g.Expect(status).To(BeElementOf(http.StatusCreated, http.StatusConflict))
+		}, 5*time.Minute, 5*time.Second).Should(Succeed(), "creating Harbor project %s", p)
+	}
+
+	By("creating the Harbor robot account")
+	perms := make([]map[string]any, 0, len(harborProjects))
+	for _, p := range harborProjects {
+		access := make([]map[string]string, 0, 6)
+		for _, a := range [][2]string{{"repository", "pull"}, {"repository", "push"}, {"artifact", "read"},
+			{"tag", "create"}, {"tag", "delete"}, {"tag", "list"}} {
+			access = append(access, map[string]string{"resource": a[0], "action": a[1]})
+		}
+		perms = append(perms, map[string]any{"kind": "project", "namespace": p, "access": access})
+	}
+	status, out := call("/robots", map[string]any{
+		"name": "e2e", "level": "system", "duration": -1, "permissions": perms,
+	})
+	// Never log the body: it holds the secret.
+	Expect(status).To(Equal(http.StatusCreated), "creating the Harbor robot account")
+	var robot struct{ Name, Secret string }
+	Expect(json.Unmarshal(out, &robot)).To(Succeed())
+	Expect(robot.Name).NotTo(BeEmpty())
+	targetUser, targetPassword = robot.Name, robot.Secret
 }
 
 // deployInfra deploys the registries, the proxy and the NetworkPolicies of
@@ -317,8 +392,10 @@ func deployInfra(ca *testCA) {
 		applyFile("test/e2e/testdata/target-zot.yaml", nil)
 	case distribution:
 		applyFile("test/e2e/testdata/target-distribution.yaml", map[string]string{"IMAGE_PLACEHOLDER": image})
+	case e2eTarget == "harbor":
+		deployHarbor(ca)
 	default:
-		Fail(fmt.Sprintf("unknown E2E_TARGET %q, want zot, registry2 or registry3", e2eTarget))
+		Fail(fmt.Sprintf("unknown E2E_TARGET %q, want zot, registry2, registry3 or harbor", e2eTarget))
 	}
 
 	By("creating the target Secrets in the operator namespace")
