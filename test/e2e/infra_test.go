@@ -21,6 +21,8 @@ package e2e
 import (
 	"bufio"
 	"bytes"
+	"cmp"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -39,6 +41,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -77,6 +80,24 @@ const (
 	sourceIP = "10.96.100.100"
 	// probeImage runs the NetworkPolicy probe.
 	probeImage = "curlimages/curl:8.17.0@sha256:935d9100e9ba842cdb060de42472c7ca90cfe9a7c96e4dacb55e79e560b3ff40"
+)
+
+// e2eTarget picks the target registry backend: zot (default), registry2,
+// registry3 or harbor. Every backend serves target.e2e-infra:5000 over TLS.
+var e2eTarget = cmp.Or(os.Getenv("E2E_TARGET"), "zot")
+
+// distributionImages are the registry:2 and registry:3 images of the target.
+var distributionImages = map[string]string{
+	"registry2": "docker.io/library/registry:2.8.3@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373",
+	"registry3": "docker.io/library/registry:3.1.3@sha256:29172d09b5bc18e830ee72cb587f969766f6305b479daacab52575e1bbc27469",
+}
+
+// targetUser and targetPassword log in to the target registry. The test
+// user of the static htpasswd, unless the backend issues its own account.
+var (
+	targetUser, targetPassword = e2eUser, e2ePassword
+	// targetForward is the local address of the target port-forward.
+	targetForward string
 )
 
 // testCA signs the source and target registry certificates.
@@ -136,9 +157,18 @@ func (ca *testCA) remoteOpts(auth bool) []remote.Option {
 	pool.AddCert(ca.cert)
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+	// Token realms (Harbor) name the in-cluster host, which the test cannot
+	// resolve: dial the port-forward instead.
+	dialer := &net.Dialer{}
+	t.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if addr == targetHost && targetForward != "" {
+			addr = targetForward
+		}
+		return dialer.DialContext(ctx, network, addr)
+	}
 	opts := []remote.Option{remote.WithTransport(t)}
 	if auth {
-		opts = append(opts, remote.WithAuth(&authn.Basic{Username: e2eUser, Password: e2ePassword}))
+		opts = append(opts, remote.WithAuth(&authn.Basic{Username: targetUser, Password: targetPassword}))
 	}
 	return opts
 }
@@ -182,7 +212,18 @@ func portForward(svc string) string {
 	var port int
 	_, err = fmt.Sscanf(line, "Forwarding from 127.0.0.1:%d", &port)
 	Expect(err).NotTo(HaveOccurred(), "unexpected port-forward output %q", line)
-	return fmt.Sprintf("localhost:%d", port)
+	addr := fmt.Sprintf("localhost:%d", port)
+	if svc == "target" {
+		targetForward = addr
+	}
+	return addr
+}
+
+// listTargetTags lists the tags of a target repository without the sha256-*
+// fallback tags registry:2 and registry:3 get for referrers.
+func listTargetTags(repo name.Repository, opts []remote.Option) ([]string, error) {
+	tags, err := remote.List(repo, opts...)
+	return slices.DeleteFunc(tags, func(t string) bool { return strings.HasPrefix(t, "sha256-") }), err
 }
 
 // pushRelease pushes a two-platform index as repo:tag with a cosign-style
@@ -245,6 +286,16 @@ func getMirror(g Gomega, namespace, mirror string) *mirrorv1.ArtifactMirror {
 	return &m
 }
 
+// applyFile applies a manifest of testdata after replacing placeholders.
+func applyFile(path string, replace map[string]string) {
+	b, err := os.ReadFile(path)
+	Expect(err).NotTo(HaveOccurred())
+	for from, to := range replace {
+		b = bytes.ReplaceAll(b, []byte(from), []byte(to))
+	}
+	kubectlApply(b)
+}
+
 // deployInfra deploys the registries, the proxy and the NetworkPolicies of
 // e2e-infra, the target and proxy Secrets of the operator namespace and the
 // tenant namespaces, and waits until the Deployments are available.
@@ -260,9 +311,19 @@ func deployInfra(ca *testCA) {
 			map[string][]byte{corev1.TLSCertKey: crt, corev1.TLSPrivateKeyKey: key})
 	}
 
+	By("deploying the " + e2eTarget + " target registry")
+	switch image, distribution := distributionImages[e2eTarget]; {
+	case e2eTarget == "zot":
+		applyFile("test/e2e/testdata/target-zot.yaml", nil)
+	case distribution:
+		applyFile("test/e2e/testdata/target-distribution.yaml", map[string]string{"IMAGE_PLACEHOLDER": image})
+	default:
+		Fail(fmt.Sprintf("unknown E2E_TARGET %q, want zot, registry2 or registry3", e2eTarget))
+	}
+
 	By("creating the target Secrets in the operator namespace")
 	applySecret(namespace, "e2e-ca", corev1.SecretTypeOpaque, map[string][]byte{"ca.crt": ca.pem})
-	auth := base64.StdEncoding.EncodeToString([]byte(e2eUser + ":" + e2ePassword))
+	auth := base64.StdEncoding.EncodeToString([]byte(targetUser + ":" + targetPassword))
 	dockerConfig, err := json.Marshal(map[string]any{
 		"auths": map[string]any{targetHost: map[string]string{"auth": auth}},
 	})

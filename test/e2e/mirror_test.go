@@ -93,7 +93,7 @@ var _ = Describe("Mirroring", Ordered, Label("mirror"), func() {
 	// expectTargetHoldsTags checks that the target has exactly the tags, by
 	// the source digests, each with its signature referrer.
 	expectTargetHoldsTags := func(tags ...string) {
-		listed, err := remote.List(dstRepo, dstOpts...)
+		listed, err := listTargetTags(dstRepo, dstOpts)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(listed).To(ConsistOf(tags))
 		for _, tag := range tags {

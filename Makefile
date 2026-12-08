@@ -110,7 +110,7 @@ KIND_NODE_IMAGE_OLDEST := kindest/node:v1.33.12@sha256:3f5c8443c620245e4d355cfe0
 KIND_NODE_IMAGE ?= $(KIND_NODE_IMAGE_OLDEST)
 # The kind targets use their own kubeconfig, never ~/.kube/config: kind rewrites
 # its current-context, and parallel runs or other contexts there must not be hit.
-E2E_TARGETS = setup-test-e2e test-e2e test-e2e-gate test-e2e-upgrade cleanup-test-e2e
+E2E_TARGETS = setup-test-e2e test-e2e test-e2e-target test-e2e-gate test-e2e-upgrade cleanup-test-e2e
 $(E2E_TARGETS): export KUBECONFIG = $(LOCALBIN)/kubeconfig-$(KIND_CLUSTER)
 
 .PHONY: setup-test-e2e
@@ -130,6 +130,13 @@ setup-test-e2e: kind ## Set up a Kind cluster for e2e tests if it does not exist
 .PHONY: test-e2e
 test-e2e: setup-test-e2e manifests generate fmt vet ## Run the e2e tests. Expected an isolated environment using Kind.
 	KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e ./test/e2e/ -v -ginkgo.v -ginkgo.label-filter='!gate && !upgrade' -timeout 30m
+	$(MAKE) cleanup-test-e2e
+
+# The specs that depend on the target registry, run against another backend.
+E2E_TARGET ?= zot
+.PHONY: test-e2e-target
+test-e2e-target: setup-test-e2e manifests generate fmt vet ## Run the target-sensitive e2e specs against E2E_TARGET (registry2, registry3, harbor).
+	KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) E2E_TARGET=$(E2E_TARGET) go test -tags=e2e ./test/e2e/ -v -ginkgo.v -ginkgo.label-filter='mirror || prune || helmrepo || sbom' -timeout 50m
 	$(MAKE) cleanup-test-e2e
 
 # The gate tests download the vulnerability DB (about 1.6 GiB unpacked) and

@@ -1,0 +1,81 @@
+# zot as the e2e target registry (default). Same contract as the other
+# target manifests: Service target:5000 with TLS from target-tls.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: zot-target
+  namespace: e2e-infra
+data:
+  target.json: |
+    {
+      "distSpecVersion": "1.1.1",
+      "storage": {"rootDirectory": "/var/lib/registry"},
+      "http": {
+        "address": "0.0.0.0",
+        "port": "5000",
+        "tls": {"cert": "/tls/tls.crt", "key": "/tls/tls.key"},
+        "auth": {"htpasswd": {"path": "/auth/htpasswd"}},
+        "compat": ["docker2s2"]
+      },
+      "log": {"level": "info"}
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: target
+  namespace: e2e-infra
+spec:
+  selector:
+    matchLabels: {app: target}
+  template:
+    metadata:
+      labels: {app: target}
+    spec:
+      containers:
+        - name: zot
+          image: ghcr.io/project-zot/zot-minimal:v2.1.15@sha256:346cefc8dd90c6ffe1e714460ba4bb5f867eacae9b40ca87da3c2e7e034ad31a
+          args: ["serve", "/etc/zot/target.json"]
+          ports: [{containerPort: 5000}]
+          readinessProbe:
+            tcpSocket: {port: 5000}
+            periodSeconds: 2
+          volumeMounts:
+            - {name: config, mountPath: /etc/zot}
+            - {name: tls, mountPath: /tls}
+            - {name: auth, mountPath: /auth}
+            - {name: data, mountPath: /var/lib/registry}
+      volumes:
+        - {name: config, configMap: {name: zot-target}}
+        - {name: tls, secret: {secretName: target-tls}}
+        - {name: auth, secret: {secretName: htpasswd}}
+        - {name: data, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: target
+  namespace: e2e-infra
+spec:
+  selector: {app: target}
+  ports: [{port: 5000, targetPort: 5000}]
+---
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sync-egress-target
+  namespace: tagwarden-system
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: tagwarden.dev/mirror, operator: Exists}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: e2e-infra}
+          podSelector:
+            matchLabels: {app: target}
+      ports:
+        - {port: 5000, protocol: TCP}
