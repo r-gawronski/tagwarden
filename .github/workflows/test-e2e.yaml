@@ -92,12 +92,18 @@ jobs:
           E2E_SKIP_IMAGE_BUILD: "1"
           KIND_NODE_IMAGE: ${{ matrix.node-image }}
 
-  # Installs the latest release, upgrades to this checkout and checks that the
-  # stored objects survive and keep syncing. No label gate: it runs on every
-  # pull request the workflow triggers on (docs-only changes are ignored).
+  # Installs a release, upgrades to this checkout and checks that the stored
+  # objects survive and keep syncing. The latest release already stores v1;
+  # 0.1.1 still stores v1alpha1 and covers the storage migration. No label
+  # gate: it runs on every pull request the workflow triggers on (docs-only
+  # changes are ignored).
   test-e2e-upgrade:
+    strategy:
+      fail-fast: false
+      matrix:
+        from: ["", "0.1.1"] # "" = latest final release
     concurrency:
-      group: ${{ github.workflow }}-upgrade-${{ github.event.pull_request.number || github.ref }}
+      group: ${{ github.workflow }}-upgrade-${{ matrix.from || 'latest' }}-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -133,4 +139,5 @@ jobs:
           cache-from: type=gha
       - run: make test-e2e-upgrade
         env:
+          E2E_UPGRADE_FROM: ${{ matrix.from }}
           E2E_SKIP_IMAGE_BUILD: "1"

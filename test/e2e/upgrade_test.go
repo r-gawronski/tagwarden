@@ -117,6 +117,9 @@ var _ = Describe("Upgrade from the last release", Ordered, Label(upgradeLabel), 
 		srcOpts, dstOpts                     []remote.Option
 		from                                 string
 		before                               map[string]string
+		// pending counts the CRDs that still store v1alpha1 before the upgrade:
+		// 3 for a release before v1 storage, 0 after it.
+		pending int
 	)
 
 	SetDefaultEventuallyTimeout(3 * time.Minute)
@@ -264,6 +267,14 @@ var _ = Describe("Upgrade from the last release", Ordered, Label(upgradeLabel), 
 
 	var upgradedAt time.Time
 	It("upgrades to the chart and image of this checkout", func() {
+		for _, crd := range []string{"clustermirrortargets", "artifactmirrors", "vulnerabilityexceptions"} {
+			out, err := utils.RunOut(exec.Command("kubectl", "get", "crd", crd+".mirror.tagwarden.dev",
+				"-o", "jsonpath={.status.storedVersions}"))
+			Expect(err).NotTo(HaveOccurred())
+			if strings.Contains(out, "v1alpha1") {
+				pending++
+			}
+		}
 		upgradedAt = time.Now()
 		repo, tag, _ := strings.Cut(managerImage, ":")
 		By("upgrading with the same values and the new image")
@@ -365,7 +376,7 @@ var _ = Describe("Upgrade from the last release", Ordered, Label(upgradeLabel), 
 		out, err := utils.Run(exec.Command("kubectl", "logs", "-n", namespace, "-l", "control-plane=controller-manager",
 			"--since-time", upgradedAt.UTC().Format(time.RFC3339), "--tail=-1"))
 		Expect(err).NotTo(HaveOccurred())
-		Expect(strings.Count(out, "Recorded storage version v1")).To(Equal(3), "manager log:\n%s", out)
+		Expect(strings.Count(out, "Recorded storage version v1")).To(Equal(pending), "manager log:\n%s", out)
 		// Only the RBAC resourceNames of the chart's ClusterRole are proven by a real API server.
 		Expect(strings.ToLower(out)).NotTo(ContainSubstring("forbidden"))
 		expectAllReady()
