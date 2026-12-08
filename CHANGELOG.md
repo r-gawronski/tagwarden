@@ -7,6 +7,12 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [1.0.0-rc.1](https://github.com/r-gawronski/tagwarden/compare/v0.2.0...v1.0.0-rc.1) (2026-12-08)
+
+### Highlights
+
+First release candidate for 1.0. The operator code is the same as 0.2.0. Tagwarden is now stable: API v1 follows the compatibility and deprecation policy in `docs/compatibility.md`. The image index and the chart carry signed SLSA Build L3 provenance, and the release notes show how to verify it. The e2e suite now also runs against registry:2, registry:3 and Harbor. registry:2 cannot delete a tag, so prune and Untag need registry:3, zot or Harbor.
+
 ## [0.2.0](https://github.com/r-gawronski/tagwarden/compare/v0.1.1...v0.2.0) (2026-12-07)
 
 ### Highlights
