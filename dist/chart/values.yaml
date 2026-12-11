@@ -206,6 +206,9 @@ prometheus:
     noSuccessRuns: 3
     ## Failing, no-success and gauge alerts must hold this long before they fire.
     for: 15m
+    ## TagwardenTrustedRootExpiring: alert when a trusted root expires within
+    ## this many days.
+    trustedRootExpiryDays: 14
 
   ## Grafana dashboard in a ConfigMap, picked up by the Grafana sidecar.
   dashboard:

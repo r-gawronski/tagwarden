@@ -136,6 +136,7 @@ See [argocd.md](argocd.md).
 | `prometheus.rules.labels` | map | `{}` | Labels on the PrometheusRule, for example the rule selector label of your Prometheus. |
 | `prometheus.rules.runbookUrl` | string | repo `docs/alerts.md` | Base of the `runbook_url` annotation. The alert name in lower case is appended as anchor. |
 | `prometheus.rules.noSuccessRuns` | number | `3` | `TagwardenNoRecentSuccess` fires after this many times the longest gap of the mirror's schedule without a success. |
+| `prometheus.rules.trustedRootExpiryDays` | number | `14` | `TagwardenTrustedRootExpiring` fires when a trusted root expires within this many days. |
 | `prometheus.rules.for` | duration | `15m` | How long the failing, no-success, no-tags and unconfigured alerts must hold. `TagwardenOperatorDown` uses a fixed 10m. |
 | `prometheus.dashboard.enabled` | bool | `false` | Grafana dashboard in a ConfigMap. |
 | `prometheus.dashboard.labels` | map | `grafana_dashboard: "1"` | ConfigMap labels, the selector of the Grafana sidecar. |
