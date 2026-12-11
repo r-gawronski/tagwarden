@@ -257,6 +257,32 @@ tests:
               summary: "Sync Jobs for registry r1 have been queued for 1 hour"
               description: "At least one sync Job of registry r1 has been waiting for a free slot under the concurrency cap without a break for an hour. The cap is too low for the schedules, or the admitter is stuck."
               runbook_url: "https://github.com/r-gawronski/tagwarden/blob/main/docs/alerts.md#tagwardensyncjobsqueued"
+  - name: signature verification failures and trusted root expiry
+    interval: 1m
+    input_series:
+      - series: 'tagwarden_signature_verification_failures_total{target="t1",reason="NoSignature",pod="p1"}'
+        values: "_x10 1x30"
+      - series: 'tagwarden_trusted_root_not_after_timestamp_seconds{target="t1",pod="p1"}'
+        values: "1209600x40"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: TagwardenSignatureVerificationFailures
+        exp_alerts:
+          - exp_labels: {severity: warning, target: t1, reason: NoSignature}
+            exp_annotations:
+              summary: "Signature verification fails on target t1 (reason NoSignature)"
+              description: "Tags were not copied because their cosign signature did not verify."
+              runbook_url: "https://github.com/r-gawronski/tagwarden/blob/main/docs/alerts.md#tagwardensignatureverificationfailures"
+      - eval_time: 10m
+        alertname: TagwardenTrustedRootExpiring
+      - eval_time: 25m
+        alertname: TagwardenTrustedRootExpiring
+        exp_alerts:
+          - exp_labels: {severity: warning, target: t1}
+            exp_annotations:
+              summary: "Trusted root of target t1 expires in less than 14 days"
+              description: "The trusted root of target t1 stops being accepted in 13d 23h 35m 0s. After that keyless verification fails. A negative time means it has already passed."
+              runbook_url: "https://github.com/r-gawronski/tagwarden/blob/main/docs/alerts.md#tagwardentrustedrootexpiring"
   # The follower reports 0, the leader 1; when the leader vanishes and nobody
   # takes over (or nothing is scraped) the alert fires after 10m.
   - name: operator down and leader lease

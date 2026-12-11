@@ -246,6 +246,7 @@
             "labels": { "$ref": "#/definitions/stringMap" },
             "runbookUrl": { "type": "string" },
             "noSuccessRuns": { "type": "number", "exclusiveMinimum": 0 },
+            "trustedRootExpiryDays": { "type": "number", "exclusiveMinimum": 0 },
             "for": { "$ref": "#/definitions/promDuration" }
           }
         },

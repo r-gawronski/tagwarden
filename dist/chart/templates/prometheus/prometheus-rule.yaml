@@ -108,6 +108,26 @@ spec:
         summary: {{ `Sync Jobs for registry {{ $labels.registry }} have been queued for 1 hour` | quote }}
         description: {{ `At least one sync Job of registry {{ $labels.registry }} has been waiting for a free slot under the concurrency cap without a break for an hour. The cap is too low for the schedules, or the admitter is stuck.` | quote }}
         runbook_url: {{ printf "%s#tagwardensyncjobsqueued" $r.runbookUrl | quote }}
+    - alert: TagwardenSignatureVerificationFailures
+      expr: |
+        sum by (target, reason) (increase(tagwarden_signature_verification_failures_total[1h])) > 0
+        or
+        sum by (target, reason) (tagwarden_signature_verification_failures_total unless tagwarden_signature_verification_failures_total offset 1h)
+      labels:
+        severity: warning
+      annotations:
+        summary: {{ `Signature verification fails on target {{ $labels.target }} (reason {{ $labels.reason }})` | quote }}
+        description: Tags were not copied because their cosign signature did not verify.
+        runbook_url: {{ printf "%s#tagwardensignatureverificationfailures" $r.runbookUrl | quote }}
+    - alert: TagwardenTrustedRootExpiring
+      expr: min by (target) (tagwarden_trusted_root_not_after_timestamp_seconds) - time() < {{ $r.trustedRootExpiryDays }} * 86400
+      for: {{ $r.for }}
+      labels:
+        severity: warning
+      annotations:
+        summary: {{ printf `Trusted root of target {{ $labels.target }} expires in less than %v days` $r.trustedRootExpiryDays | quote }}
+        description: {{ `The trusted root of target {{ $labels.target }} stops being accepted in {{ $value | humanizeDuration }}. After that keyless verification fails. A negative time means it has already passed.` | quote }}
+        runbook_url: {{ printf "%s#tagwardentrustedrootexpiring" $r.runbookUrl | quote }}
 {{- if $.Values.prometheus.enabled }}
     - alert: TagwardenOperatorDown
       expr: absent(max(leader_election_master_status{namespace={{ .Release.Namespace | quote }}, name="7cfdf066.tagwarden.dev"}) == 1)

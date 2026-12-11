@@ -30,7 +30,9 @@ by the label in `prometheus.dashboard.labels`. Use `annotations` for a folder.
 The data source is a variable. Panels: sync results over time, failing
 mirrors, time since last success (seconds and in schedule gaps), duration per
 target (heatmap and p95), last duration per mirror, tags copied, selected
-tags, and the gate and SBOM counters.
+tags, the gate and SBOM counters, mirror state (not Ready, last result), the
+sync Job queue (running, waiting, p95 wait), signature verification failures
+and trusted root expiry, and storage migration.
 
 ## Alerts
 
@@ -115,6 +117,22 @@ If the running Jobs sit at the cap, raise it or spread the schedules. If
 fewer Jobs run than the cap allows, check the leader's logs and that exactly
 one pod holds the Lease. See [sync-job-admission](design/sync-job-admission.md)
 and the `SyncQueued` condition of the waiting mirrors.
+
+### TagwardenSignatureVerificationFailures
+
+`tagwarden_signature_verification_failures_total` grew in the last hour for a
+target and reason. Tags whose cosign signature did not verify are not copied.
+The `reason` label is one of `NoSignature`, `IdentityMismatch`,
+`InvalidSignature`, `NoTimestamp` and `TrustedRootExpired`. Compare it with
+`spec.sourceVerification` of the target and the Job logs. Like the scanner and
+SBOM alerts it also fires for a series that did not exist an hour ago.
+
+### TagwardenTrustedRootExpiring
+
+The trusted root of a target (`spec.trustedRoot.notAfter`) passes in less than
+`prometheus.rules.trustedRootExpiryDays` days (14 by default). After that
+keyless verification fails with `TrustedRootExpired`. Replace the trusted root
+before the date. The alert keeps firing after the date has passed.
 
 ### TagwardenOperatorDown
 
