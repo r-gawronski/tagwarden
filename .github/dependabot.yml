@@ -12,6 +12,9 @@ updates:
       # toolchain bump (the CI pins go1.26.12 for gofmt output).
       - dependency-name: github.com/sigstore/sigstore-go
         versions: [">= 1.4.0"]
+      # sigstore 1.10.10 and 1.11.x need go 1.27 (1.10.11 does not).
+      - dependency-name: github.com/sigstore/sigstore
+        versions: ["1.10.10", ">= 1.11.0"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
