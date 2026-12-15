@@ -7,6 +7,25 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [1.0.0](https://github.com/r-gawronski/tagwarden/compare/v0.2.0...v1.0.0) (2026-12-15)
+
+### Highlights
+
+Same code as 1.0.0-rc.2. Tagwarden is now stable: API v1 follows the compatibility and deprecation policy in `docs/compatibility.md`. Compared with 0.2.0, the image index and the chart carry signed SLSA Build L3 provenance, and the e2e suite runs against registry:2, registry:3 and Harbor (registry:2 cannot delete a tag, so prune and Untag need registry:3, zot or Harbor). The chart dashboard gains panels for mirror state, sync queue and signature checks, with matching alerts. The image is built with Go 1.26.12 and golang.org/x/net v0.64.0, which fix GO-2026-7037, GO-2026-7039, GO-2026-7051, GO-2026-7052 and three more standard library issues in net/http and mime/multipart. Kubernetes client libraries move to 0.37.3 and controller-runtime to 0.25.3.
+
+### Chart
+
+#### Features
+
+* add dashboard panels and alerts for mirror state, queue and signatures ([#179](https://github.com/r-gawronski/tagwarden/pull/179)) ([e8c7f79](https://github.com/r-gawronski/tagwarden/commit/e8c7f7976f6512c2fc19555f13494c1ea3ccd82f))
+
+### Dependencies
+
+#### Bug fixes
+
+* bump Go module minor and patch versions, hold sigstore below go 1.27 ([#182](https://github.com/r-gawronski/tagwarden/pull/182)) ([1b4bf2b](https://github.com/r-gawronski/tagwarden/commit/1b4bf2b8fd3999080e29d19483123d94e89230e5))
+* bump Go to 1.26.12 and golang.org/x/net to v0.64.0 ([#180](https://github.com/r-gawronski/tagwarden/pull/180)) ([817c52d](https://github.com/r-gawronski/tagwarden/commit/817c52d877e4d652e0045ef3f55dfa2483ad5248))
+
 ## [1.0.0-rc.2](https://github.com/r-gawronski/tagwarden/compare/v1.0.0-rc.1...v1.0.0-rc.2) (2026-12-14)
 
 ### Highlights
